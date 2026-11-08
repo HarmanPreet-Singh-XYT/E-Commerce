@@ -18,7 +18,7 @@ const CategoryBanner = ({banners}:{banners:string[]}) => {
           style={{ transform: `translateX(-${currentIndex * 100}%)` }}
         >
           {banners.map((each, index) => (
-            <div key={index} className='flex-shrink-0 w-full'>
+            <div key={index} className='shrink-0 w-full'>
               <div className='relative'>
                 <img
                   className='max-h-[450px] z-10 rounded-xl object-cover w-full'
@@ -31,13 +31,13 @@ const CategoryBanner = ({banners}:{banners:string[]}) => {
         </div>
       </div>
       <button
-        className='absolute left-4 top-1/2 transform -translate-y-1/2 bg-black bg-opacity-50 text-white px-2 py-1 rounded focus:outline-none'
+        className='absolute left-4 top-1/2 transform -translate-y-1/2 bg-black/50 text-white px-2 py-1 rounded-sm focus:outline-hidden'
         onClick={prevSlide}
       >
         &#10094;
       </button>
       <button
-        className='absolute right-4 top-1/2 transform -translate-y-1/2 bg-black bg-opacity-50 text-white px-2 py-1 rounded focus:outline-none'
+        className='absolute right-4 top-1/2 transform -translate-y-1/2 bg-black/50 text-white px-2 py-1 rounded-sm focus:outline-hidden'
         onClick={nextSlide}
       >
         &#10095;

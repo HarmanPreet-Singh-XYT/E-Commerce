@@ -14,16 +14,19 @@ const Account = () => {
     router.push('/signed-out');
   }
   return (
-    <div onMouseEnter={()=>setDropdownVisible(true)} onMouseLeave={()=>setDropdownVisible(false)} className="relative mx-auto my-auto">
-      <button className='mb-2'>
-        <UserIcon width={40}/>
+    <div onMouseEnter={()=>setDropdownVisible(true)} onMouseLeave={()=>setDropdownVisible(false)}
+      onFocus={()=>setDropdownVisible(true)} onBlur={(e)=>{ if(!e.currentTarget.contains(e.relatedTarget as Node)) setDropdownVisible(false); }}
+      onKeyDown={(e)=>{ if(e.key==='Escape') setDropdownVisible(false); }}
+      className="relative mx-auto my-auto">
+      <button className='mb-2' aria-label='Account menu' aria-haspopup='menu' aria-expanded={isDropdownVisible} onClick={()=>setDropdownVisible(v=>!v)}>
+        <UserIcon width={40} aria-hidden/>
       </button>
       {(isDropdownVisible && appState.loggedIn) && (
-        <div id="dropdownAvatar" className="z-30 bg-white divide-y divide-gray-100 rounded-lg absolute drop-shadow-custom-xl w-44">
+        <div id="dropdownAvatar" className="z-30 bg-white divide-y divide-gray-100 rounded-lg absolute shadow-sm w-44">
           <div className="px-4 py-3 text-sm text-gray-500 ">
             <div>{userName}</div>
           </div>
-          <ul className="py-2 text-sm text-gray-700 dark:text-gray-200" aria-labelledby="dropdownUserAvatarButton">
+          <ul className="py-2 text-sm text-gray-700" aria-labelledby="dropdownUserAvatarButton">
             <li>
               <a href="/account-settings" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Settings</a>
             </li>
@@ -37,12 +40,12 @@ const Account = () => {
         </div>
       )}
       {(isDropdownVisible && !appState.loggedIn) && (
-        <div id="dropdownAvatar" className="z-30 bg-white divide-y divide-gray-100 rounded-lg absolute drop-shadow-custom-xl w-44">
+        <div id="dropdownAvatar" className="z-30 bg-white divide-y divide-gray-100 rounded-lg absolute shadow-sm w-44">
           <div className="px-4 py-3 text-sm text-gray-500 flex gap-2">
             <div>New User?</div>
             <a href='/sign-up' className='text-primary-800'>Register</a>
           </div>
-          <ul className="py-2 text-sm text-gray-700 dark:text-gray-200" aria-labelledby="dropdownUserAvatarButton">
+          <ul className="py-2 text-sm text-gray-700" aria-labelledby="dropdownUserAvatarButton">
             <li>
               <a href="/sign-in" className="block px-4 py-2 text-primary-800 hover:bg-gray-100">Sign In</a>
             </li>

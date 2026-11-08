@@ -11,13 +11,14 @@ import { AppProvider } from '@/Helpers/AccountDialog'
 import { Provider } from 'react-redux'
 import { store } from '@/app/store'
 import Session from '../Session'
+import VerifyBanner from '../VerifyBanner'
 interface ParentComponentProps {
   Component: React.ComponentType;
 }
 const Common: React.FC<ParentComponentProps> = ({Component}) => {
   return (
     <Provider store={store}>
-      <div className='overflow-x-hidden w-screen h-screen flex flex-col items-center'>
+      <div className='overflow-x-hidden w-screen min-h-screen flex flex-col items-center'>
         <MenuProvider>
           <AppProvider>
             <Session/>
@@ -25,6 +26,7 @@ const Common: React.FC<ParentComponentProps> = ({Component}) => {
             <Cart/>
             <Favourite/>
             <Sidebar/>
+            <VerifyBanner/>
             <Navbar/>
             <Component/>
             <Footer/>

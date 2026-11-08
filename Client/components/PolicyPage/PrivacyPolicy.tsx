@@ -1,14 +1,15 @@
+import { ContactBlock, SupportLink } from './ContactBlock';
 import React from 'react'
 
 const PrivacyPolicy = () => {
   return (
-    <div className='border-t-[1px]'>
+    <div className='border-t'>
         <div className="container mx-auto px-4 py-8 w-[80%]">
             <h1 className="text-4xl font-bold border-b-2 border-gray-300 pb-2 mb-8">Privacy Policy</h1>
 
             <section className="mb-8">
                 <h2 className="text-2xl font-semibold mb-2">1. Introduction</h2>
-                <p>We are committed to protecting your personal information and your right to privacy. If you have any questions or concerns about this privacy policy, or our practices with regards to your personal information, please contact us at <a href="mailto:support@yourwebsite.com" className="text-blue-500">support@yourwebsite.com</a>.</p>
+                <p>We are committed to protecting your personal information and your right to privacy. If you have any questions or concerns about this privacy policy, or our practices with regards to your personal information, please contact us at <SupportLink/>.</p>
                 <p>When you visit our website and use our services, you trust us with your personal information. We take your privacy very seriously. In this privacy policy, we describe our privacy policy. We seek to explain to you in the clearest way possible what information we collect, how we use it, and what rights you have in relation to it. We hope you take some time to read through it carefully, as it is important. If there are any terms in this privacy policy that you do not agree with, please discontinue use of our sites and our services.</p>
             </section>
 
@@ -62,15 +63,15 @@ const PrivacyPolicy = () => {
 
             <section className="mb-8">
                 <h2 className="text-2xl font-semibold mb-2">7. Do We Collect Information From Minors?</h2>
-                <p>We do not knowingly solicit data from or market to children under 18 years of age. By using the website, you represent that you are at least 18 or that you are the parent or guardian of such a minor and consent to such minor dependent’s use of the website. If we learn that personal information from users less than 18 years of age has been collected, we will deactivate the account and take reasonable measures to promptly delete such data from our records. If you become aware of any data we have collected from children under age 18, please contact us at <a href="mailto:support@yourwebsite.com" className="text-blue-500">support@yourwebsite.com</a>.</p>
+                <p>We do not knowingly solicit data from or market to children under 18 years of age. By using the website, you represent that you are at least 18 or that you are the parent or guardian of such a minor and consent to such minor dependent’s use of the website. If we learn that personal information from users less than 18 years of age has been collected, we will deactivate the account and take reasonable measures to promptly delete such data from our records. If you become aware of any data we have collected from children under age 18, please contact us at <SupportLink/>.</p>
             </section>
 
             <section className="mb-8">
                 <h2 className="text-2xl font-semibold mb-2">8. What Are Your Privacy Rights?</h2>
                 <p>In some regions (like the European Economic Area), you have certain rights under applicable data protection laws. These may include the right (i) to request access and obtain a copy of your personal information, (ii) to request rectification or erasure; (iii) to restrict the processing of your personal information; and (iv) if applicable, to data portability. In certain circumstances, you may also have the right to object to the processing of your personal information. To make such a request, please use the contact details provided below. We will consider and act upon any request in accordance with applicable data protection laws.</p>
                 <p>If we are relying on your consent to process your personal information, you have the right to withdraw your consent at any time. Please note however that this will not affect the lawfulness of the processing before its withdrawal, nor will it affect the processing of your personal information conducted in reliance on lawful processing grounds other than consent.</p>
-                <p>If you are a resident in the European Economic Area and you believe we are unlawfully processing your personal information, you also have the right to complain to your local data protection supervisory authority. You can find their contact details here: <a href="https://ec.europa.eu/justice/data-protection/bodies/authorities/index_en.htm" className="text-blue-500" target="_blank">https://ec.europa.eu/justice/data-protection/bodies/authorities/index_en.htm</a>.</p>
-                <p>If you are a resident in Switzerland, the contact details for the data protection authorities are available here: <a href="https://www.edoeb.admin.ch/edoeb/en/home.html" className="text-blue-500" target="_blank">https://www.edoeb.admin.ch/edoeb/en/home.html</a>.</p>
+                <p>If you are a resident in the European Economic Area and you believe we are unlawfully processing your personal information, you also have the right to complain to your local data protection supervisory authority. You can find their contact details here: <a href="https://ec.europa.eu/justice/data-protection/bodies/authorities/index_en.htm" className="text-primary-700" target="_blank">https://ec.europa.eu/justice/data-protection/bodies/authorities/index_en.htm</a>.</p>
+                <p>If you are a resident in Switzerland, the contact details for the data protection authorities are available here: <a href="https://www.edoeb.admin.ch/edoeb/en/home.html" className="text-primary-700" target="_blank">https://www.edoeb.admin.ch/edoeb/en/home.html</a>.</p>
             </section>
 
             <section className="mb-8">
@@ -91,13 +92,8 @@ const PrivacyPolicy = () => {
 
             <section className="mb-8">
                 <h2 className="text-2xl font-semibold mb-2">12. How Can You Contact Us About This Policy?</h2>
-                <p>If you have questions or comments about this policy, you may email us at <a href="mailto:support@yourwebsite.com" className="text-blue-500">support@yourwebsite.com</a> or by post to:</p>
-                <address className="not-italic">
-                    Your Company Name<br></br>
-                    123 Your Street<br></br>
-                    Your City, Your State, Your ZIP Code<br></br>
-                    Your Country
-                </address>
+                <p>If you have questions or comments about this policy, you may email us at <SupportLink/> or by post to:</p>
+                <ContactBlock/>
             </section>
 
         </div>

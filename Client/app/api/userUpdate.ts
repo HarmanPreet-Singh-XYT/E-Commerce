@@ -1,5 +1,7 @@
 "use server"
-import backendClient from '../../Helpers/backendClient';
+import { userClient } from '../../Helpers/backendClient';
+import { setSessionCookie } from '../../Helpers/session';
+import { cookies } from 'next/headers';
 
 interface propForm{
     userID:number;
@@ -8,6 +10,7 @@ interface propForm{
   mobile_number: number |boolean;
   dob: string|boolean;
   password:string|boolean;
+  currentPassword?:string;
 }
 interface Address {
     addressType:string;
@@ -21,9 +24,11 @@ interface Address {
     userName:string;
 }
 
-export async function userUpdateHandler({ userID,userName, email, mobile_number, dob,password }:propForm) {
+export async function userUpdateHandler({ userID,userName, email, mobile_number, dob,password,currentPassword }:propForm) {
   try {
-    const response = await backendClient.put(`/api/update/user`, { userID, userName, email, mobile_number, dob,password });
+    const response = await (await userClient()).put(`/api/update/user`, { userID, userName, email, mobile_number, dob,password,currentPassword });
+    // Changing the password signs out every session; this one is handed a fresh token.
+    if (response.data?.token) await setSessionCookie(response.data.token);
     return {status:response.status}
   } catch (error: any) {
     if (error.response) {
@@ -34,8 +39,8 @@ export async function userUpdateHandler({ userID,userName, email, mobile_number,
 };
 export async function userAddressUpdateHandler({ addressType,contactNumber,addressLine1,addressLine2,city,state,country,postalCode,userName }:Address,userID:number,addressID:number) {
     try {
-      const response = await backendClient.put(`/api/update/user/update/address`, { userID,addressID,addressType,contactNumber,addressLine1,addressLine2,city,state,country,postalCode,userName });
-      return {status:response.status}
+      const response = await (await userClient()).put(`/api/update/user/update/address`, { userID,addressID,addressType,contactNumber,addressLine1,addressLine2,city,state,country,postalCode,userName });
+      return {status:response.status, addressID: response.data?.addressid as number|undefined}
     } catch (error: any) {
       if (error.response) {
         return { status: error.response.status, data: error.response.data };
@@ -45,7 +50,7 @@ export async function userAddressUpdateHandler({ addressType,contactNumber,addre
 };
 export async function userAddressAddHandler({ addressType,contactNumber,addressLine1,addressLine2,city,state,country,postalCode,userName }:Address,userID:number) {
   try {
-    const response = await backendClient.post(`/api/update/user/insert/address`, { addressType,userID,contactNumber,addressLine1,addressLine2,city,state,country,postalCode,userName });
+    const response = await (await userClient()).post(`/api/update/user/insert/address`, { addressType,userID,contactNumber,addressLine1,addressLine2,city,state,country,postalCode,userName });
     return {status:response.status,addressID:response.data.addressid}
   } catch (error: any) {
     if (error.response) {
@@ -56,7 +61,7 @@ export async function userAddressAddHandler({ addressType,contactNumber,addressL
 };
 export async function userAddressDeleteHandler(addressID:number,userID:number) {
   try {
-    const response = await backendClient.delete(`/api/update/user/delete/address`, {
+    const response = await (await userClient()).delete(`/api/update/user/delete/address`, {
       data:{ addressID, userID }
     });
     return {status:response.status}
@@ -69,7 +74,7 @@ export async function userAddressDeleteHandler(addressID:number,userID:number) {
 };
 export async function userAddressDefaultHandler(addressID:number,userID:number) {
   try {
-    const response = await backendClient.post(`/api/update/user/set-default-address`,{ addressID, userID });
+    const response = await (await userClient()).post(`/api/update/user/set-default-address`,{ addressID, userID });
     return {status:response.status}
   } catch (error: any) {
     if (error.response) {
@@ -80,7 +85,7 @@ export async function userAddressDefaultHandler(addressID:number,userID:number) 
 };
 export async function cartQuantityHandler(cartItemID:number,productID:number,userID:number,action:string) {
   try {
-    const response = await backendClient.post(`/api/update/user/cart-quantity`,{ cartItemID,productID,userID,action });
+    const response = await (await userClient()).post(`/api/update/user/cart-quantity`,{ cartItemID,productID,userID,action });
     return {status:response.status}
   } catch (error: any) {
     if (error.response) {
@@ -89,3 +94,55 @@ export async function cartQuantityHandler(cartItemID:number,productID:number,use
     return { status: 500, error: 'Internal Server Error' };
   }
 };
+
+export async function resendVerificationHandler() {
+  try {
+    const response = await (await userClient()).post(`/api/user/resend-verification`, {});
+    return { status: response.status };
+  } catch (error: any) {
+    if (error.response) return { status: error.response.status, data: error.response.data };
+    return { status: 500, error: 'Internal Server Error' };
+  }
+}
+
+export async function exportMyDataHandler() {
+  try {
+    const response = await (await userClient()).post(`/api/user/export`, {}, { responseType: 'text', transformResponse: r => r });
+    return { status: response.status, json: response.data as string };
+  } catch (error: any) {
+    if (error.response) return { status: error.response.status, data: error.response.data };
+    return { status: 500, error: 'Internal Server Error' };
+  }
+}
+
+export async function deleteAccountHandler(password: string) {
+  try {
+    const response = await (await userClient()).post(`/api/user/delete-account`, { password });
+    // The account (and so the session) is gone: drop the cookie too.
+    (await cookies()).delete('sessionhold');
+    return { status: response.status };
+  } catch (error: any) {
+    if (error.response) return { status: error.response.status, data: error.response.data };
+    return { status: 500, error: 'Internal Server Error' };
+  }
+}
+
+export async function emailStatusHandler() {
+  try {
+    const token = (await cookies()).get('sessionhold')?.value;
+    if (!token) return { status: 401 };
+    const response = await (await userClient()).post(`/api/user/session-check`, { token });
+    return { status: response.status, verified: !!response.data?.userData?.emailVerified, promotional: !!response.data?.userData?.promotional };
+  } catch (error: any) {
+    return { status: error.response?.status ?? 500 };
+  }
+}
+
+export async function setPromotionalHandler(promotional: boolean) {
+  try {
+    const response = await (await userClient()).post(`/api/user/preferences`, { promotional });
+    return { status: response.status, promotional: !!response.data?.promotional };
+  } catch (error: any) {
+    return { status: error.response?.status ?? 500 };
+  }
+}

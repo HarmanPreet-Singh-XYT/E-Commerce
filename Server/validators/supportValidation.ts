@@ -1,16 +1,9 @@
 import { checkSchema } from "express-validator";
+import { PHONE_RE } from "./addressRules";
 
 
 const contactSchema = checkSchema({
-    name: {
-        in: ['body'],
-        errorMessage: 'The userName must be at least 4 characters',
-        isLength: { options: { min: 4,max:64 } },
-        escape:true,
-        notEmpty:true,
-        isString:true,
-        trim:true
-    },
+    name: { in: ['body'], isString: true, trim: true, isLength: { options: { min: 2, max: 64 } }, errorMessage: 'Please enter your name' },
     email: {
         in: ['body'],
         isLength: { options: { min: 5,max:128 } },
@@ -21,16 +14,7 @@ const contactSchema = checkSchema({
         isString:true,
         trim:true
     },
-    phone: {
-        in: ['body'],
-        errorMessage: 'The number must be at least 10 digit and max 10 digit',
-        isLength: { options: { min: 10,max:10 } },
-        escape:true,
-        notEmpty:true,
-        isInt:true,
-        isMobilePhone:true,
-        trim:true
-    },
+    phone: { in: ['body'], isString: true, trim: true, matches: { options: PHONE_RE }, errorMessage: 'Enter a valid phone number (7-15 digits, an optional leading +)' },
     method: {
         in: ['body'],
         isString: true,

@@ -33,9 +33,9 @@ const TrendSection = () => {
     }, [])
     
   return (
-    <div className='flex-wrap xl:w-[100%] w-auto flex justify-center'>
+    <div className='flex-wrap xl:w-full w-auto flex justify-center'>
             <div className='sm:ml-4'>
-                    <p className='border-b-[1px] font-semibold text-lg leading-[50px] '>New Arrivals</p>
+                    <p className='border-b font-semibold text-lg leading-[50px] '>New Arrivals</p>
                     <div className='flex max-w-[310px] overflow-x-auto snap-x snap-mandatory'>
                         <div className='snap-center relative'>
                         {loading && <div className='w-[310px] h-[450px]'>{loading && <div className='absolute left-0 right-8 top-20 z-50'><Loading/></div>}</div> }
@@ -48,7 +48,7 @@ const TrendSection = () => {
                     </div>
             </div>
             <div className='sm:ml-4 font-semibold text-[18px]'>
-                    <p className='border-b-[1px] leading-[50px] '>Trending</p>
+                    <p className='border-b leading-[50px] '>Trending</p>
                     <div className='flex max-w-[310px] overflow-x-auto snap-x snap-mandatory'>
                         <div className='snap-center relative'>
                         {loading && <div className='w-[310px] h-[450px]'>{loading && <div className='absolute left-0 right-8 top-20 z-50'><Loading/></div>}</div> }
@@ -61,7 +61,7 @@ const TrendSection = () => {
                     </div>
             </div>
             <div className='sm:ml-4 font-semibold text-[18px]'>
-                    <p className='border-b-[1px] leading-[50px] '>Top Rated</p>
+                    <p className='border-b leading-[50px] '>Top Rated</p>
                     <div className='flex max-w-[310px]  overflow-x-auto snap-x snap-mandatory'>
                         <div className='snap-center relative'>
                         {loading && <div className='w-[310px] h-[450px]'>{loading && <div className='absolute left-0 right-8 top-20 z-50'><Loading/></div>}</div> }

@@ -1,6 +1,6 @@
 import React,{ useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Stars from './Stars'
-import { ShoppingCartIcon, ReceiptRefundIcon, HeartIcon, CurrencyRupeeIcon, GlobeAltIcon } from '@heroicons/react/24/outline'
+import { ShoppingCartIcon, ReceiptRefundIcon, HeartIcon, BanknotesIcon, GlobeAltIcon } from '@heroicons/react/24/outline'
 import { useAppDispatch,useAppSelector } from '@/app/hooks'
 import { addItemToCart,addItemToWishlist } from '@/features/UIUpdates/CartWishlist'
 import ReviewSection from './Product/ReviewSection'
@@ -10,9 +10,11 @@ import { useParams, useRouter } from 'next/navigation'
 import Loading from '../Loading'
 import Options from './Product/Options'
 import { cartAddHandler,wishlistAddHandler } from '@/app/api/itemLists'
+import userData from '@/controllers/userData'
 import { useApp } from '@/Helpers/AccountDialog'
 import ProductDialogs from './ProductDialogs'
 import Link from 'next/link'
+import { money } from '@/components/Admin/format'
 // Interface for individual reviews
 interface Review {
   reviewid: number;
@@ -70,6 +72,7 @@ interface Product {
   colors: ProductColor[] | [];
   sizes: ProductSize[] | [];
   reviews: Review[] | [];
+  ratingcounts?: Record<number, number>;
 }
 const defaultData = {
   productid:1,
@@ -93,11 +96,15 @@ const IDGenerator = ()=>{
   const ID = Math.round(Math.random() * 1000 * 1000 * 100);
   return ID;
 }
+const MAX_PER_ORDER = 9;
+const DELIVERY_DAYS = Number(process.env.NEXT_PUBLIC_DELIVERY_DAYS) || 5;
+const deliveryBy = () => { const d = new Date(); d.setDate(d.getDate() + DELIVERY_DAYS); return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }); };
 const ProductPage = () => {
   const { appState } = useApp();
   const router = useRouter();
   const isLogged = appState.loggedIn;
     const [btnLoading, setbtnLoading] = useState(false);
+    const [wishLoading, setWishLoading] = useState(false);
     const ref = useRef<any>(null);
     const colRef = useRef<string>('Default');
     const sizeRef = useRef<string>('Default');
@@ -111,11 +118,14 @@ const ProductPage = () => {
     const [selectedSize, setSelectedSize] = useState<ProductSize>({sizeid:0,sizename:'Default',instock:true});
     const [selectedImage, setselectedImage] = useState({imgLink:'',imgAlt:''});
     const [quantity, setQuantity] = useState<number>(1);
+    const [wishPrompt, setWishPrompt] = useState(false);
+    const [notice, setNotice] = useState<{kind:'ok'|'error',text:string}|null>(null);
     const params = useParams<{ productID: string }>()
     const [dataChecked, setdataChecked] = useState<boolean>(false);
     const [loading, setloading] = useState<boolean>(false);
     const [dialogType, setdialogType] = useState<null|string>(null)
     const dispatch = useAppDispatch();
+    const { grabUserData } = userData();
     const defaultAccount = useAppSelector((state) => state.userState.defaultAccount)
     const listID = {cartItemID:IDGenerator(),wishlistItemID:IDGenerator()};
     let cartItemData = {
@@ -124,9 +134,11 @@ const ProductPage = () => {
       productImg:data.imglink,
       productAlt:data.imgalt,
       productName:data.title,
-      productPrice:parseInt(data.discountedprice),
+      productPrice:parseFloat(data.discountedprice),
       productColor:colRef.current,
       productSize:sizeRef.current,
+      colorID:selectedColor.colorid,
+      sizeID:selectedSize.sizeid,
       quantity: quantity,
     };
     let wishlistItem = {
@@ -135,7 +147,7 @@ const ProductPage = () => {
       productImg:data.imglink,
       productAlt:data.imgalt,
       productName:data.title,
-      productPrice:parseInt(data.discountedprice),
+      productPrice:parseFloat(data.discountedprice),
     };
     async function dataRequest(){
       const response = await productDataHandler({productID:params.productID});
@@ -146,7 +158,8 @@ const ProductPage = () => {
         if(response.data.data != undefined) totalQuantity.current=response.data.data.stock;
         setdataChecked(true);
         break;
-        case 500:
+        default:
+          // 404 (gone/archived) or a server error: show the not-found state rather than spinning forever.
           found.current = false;
           setdataChecked(true);
           break;
@@ -155,7 +168,7 @@ const ProductPage = () => {
     async function setUpData(){
       if(data != undefined){
         data.colors.length > 0 && setSelectedColor(data.colors[0]);
-        data.sizes.length > 0 && setSelectedSize(data.sizes[0]);
+        data.sizes.length > 0 && setSelectedSize(data.sizes.find(sz => sz.instock) ?? data.sizes[0]);
         setselectedImage({imgLink:data.imglink,imgAlt:data.imgalt})
         if(data.sizes.length > 0 && data.colors.length > 0){
           cartItemData.productColor = data.colors[0].colorname;
@@ -174,7 +187,9 @@ const ProductPage = () => {
     const changeValue = (action:string)=>{
       switch (action) {
         case 'increase':
-          (totalQuantity.current > quantity && 9 > quantity) && setQuantity(quantity+1);
+          if(quantity >= totalQuantity.current) setNotice({kind:'error',text:`Only ${totalQuantity.current} in stock.`});
+          else if(quantity >= MAX_PER_ORDER) setNotice({kind:'error',text:`You can order up to ${MAX_PER_ORDER} of this item at a time.`});
+          else setQuantity(quantity+1);
           break;
         case 'decrease':
           quantity>1 && setQuantity(quantity-1);
@@ -191,21 +206,39 @@ const ProductPage = () => {
       return Math.round(percentageDiff);
     }
     async function itemStateUpdate(key:string){
-      setbtnLoading(true);
+      if(key==='cart') setbtnLoading(true);
+      setNotice(null);
       switch (key) {
         case 'cart':
-        isLogged && await cartAddHandler({cartItemID:listID.cartItemID,userID:defaultAccount.userID,productID:data.productid,productPrice:parseInt(data.discountedprice),colorID:selectedColor.colorid,sizeID:selectedSize.sizeid,quantity})
-        dispatch(addItemToCart(cartItemData));
+        if(selectedSize.sizeid !== 0 && !selectedSize.instock){ setNotice({kind:'error',text:'That size is out of stock. Please choose another.'}); setbtnLoading(false); return; }
+        if(isLogged){
+          const added = await cartAddHandler({cartItemID:listID.cartItemID,userID:defaultAccount.userID,productID:data.productid,productPrice:parseFloat(data.discountedprice),colorID:selectedColor.colorid,sizeID:selectedSize.sizeid,quantity});
+          if(added.status !== 200){
+            setNotice({kind:'error',text:(added as any).data?.error ?? 'We could not add this to your cart. It may be out of stock.'});
+            setbtnLoading(false);
+            return;
+          }
+          await grabUserData(); // pick up the server's row ids so +/- and remove hit the right line
+        }else{
+          dispatch(addItemToCart({...cartItemData,productColor:selectedColor.colorname,productSize:selectedSize.sizename}));
+        }
+        setNotice({kind:'ok',text:`Added ${quantity > 1 ? quantity + ' x ' : ''}${data.title} to your cart.`});
         setbtnLoading(false)
           break;
         case 'wishlist':
-        isLogged && await wishlistAddHandler({wishlistItemID:listID.wishlistItemID,userID:defaultAccount.userID,productID:data.productid})
-        dispatch(addItemToWishlist(wishlistItem));
         setbtnLoading(false);
+        if(!isLogged){ setWishPrompt(true); return; }
+        setWishLoading(true);
+        const saved = await wishlistAddHandler({wishlistItemID:listID.wishlistItemID,userID:defaultAccount.userID,productID:data.productid});
+        setWishLoading(false);
+        if(saved.status !== 200){ setNotice({kind:'error',text:(saved as any).data?.error ?? 'We could not save this to your wishlist. Please try again.'}); return; }
+        dispatch(addItemToWishlist(wishlistItem));
+        setNotice({kind:'ok',text:'Added to your wishlist.'});
           break;
       }
     }
-    function categoryLink(maincategory:string,category:string){
+    function categoryLink(maincategory?:string|null,category?:string|null){
+      if(!maincategory || !category) return '/'; // uncategorised product: nowhere more specific to go
       const splitCat = category.split(' ').join('-');
       return `/sub-category/${maincategory}/${splitCat}`
     }
@@ -213,17 +246,17 @@ const ProductPage = () => {
       <>
       {loading && <div className='w-full h-[500px]'>{loading && <div className='absolute left-0 right-0 top-[30%] z-50'><Loading/></div>}</div> }
       <ProductDialogs dialogType={dialogType} setdialogType={setdialogType} setloading={setloading} productID={data.productid} selectedReview={selectedReview} selectedRating={selectedRating} setselectedRating={setselectedRating}/>
-    <div className='flex flex-col gap-5 border-t-[1px] w-[100%]'>
+    <div className='flex flex-col gap-5 border-t w-full'>
       {!dataChecked && <Loading/>}
       {(dataChecked && data!=undefined) && <>{found.current && <>
       <div className='flex items-center flex-col justify-center'>
             <div className='w-[80%] mb-5 mt-5'>
-                <p>{data.categories.maincategory} {'>'} {data.categories.subcategory}</p>
+                {data.categories.maincategory && data.categories.subcategory && <p>{data.categories.maincategory} {'>'} {data.categories.subcategory}</p>}
             </div>
         </div>
         <div className='flex justify-center gap-10 flex-col items-center lg:flex-row'>
             <div className='flex img-wrapper flex-col gap-5 w-[90%] md:w-[60%] px-2 lg:w-[600px] lg:h-[600px] rounded-xl items-center'>
-                <img className='border-[1px] rounded-xl w-[100%] lg:w-[600px] lg:h-[600px] hover-zoom' src={selectedImage.imgLink || data.imglink || undefined} alt={selectedImage.imgAlt || data.imgalt}/>
+                <img className='border rounded-xl w-full lg:w-[600px] lg:h-[600px] hover-zoom' src={selectedImage.imgLink || data.imglink || undefined} alt={selectedImage.imgAlt || data.imgalt}/>
                 <div className='flex gap-5 justify-center'>
                 {data.imgcollection.map((each, index) => (
                     <img 
@@ -232,7 +265,7 @@ const ProductPage = () => {
                         alt={each.imgalt}
                         height={75}
                         width={75}
-                        className="rounded-md border-[1px] hover:drop-shadow-custom-xl mb-6"
+                        className="rounded-md border hover:shadow-sm mb-6"
                         onClick={() => {
                             const imageDetails = { imgLink: each.imglink, imgAlt: each.imgalt };
                             setselectedImage(imageDetails);
@@ -241,24 +274,28 @@ const ProductPage = () => {
                 ))}
                 </div>
             </div>
-            <div className='flex flex-col gap-5 border-[1px] py-10 px-10 max-w-[90%] rounded-xl lg:max-w-[50%] w-auto'>
-                <div className='border-b-[1px] pb-5 mb-2'>
-                    <p className='text-3xl max-w-[600px] font-medium'>{data.title}</p>
+            <div className='flex flex-col gap-5 border py-10 px-10 max-w-[90%] rounded-xl lg:max-w-[50%] w-auto'>
+                <div className='border-b pb-5 mb-2'>
+                    <h1 className='text-3xl max-w-[600px] font-medium'>{data.title}</h1>
                     <p className='text-silver'>By {data.seller}</p>
                     <div className="flex items-center">
                         <p className='mr-1 text-sm'>{data.stars}</p>
                         <Stars stars={data.stars}/>
-                        <button onClick={handleClick} className="ml-3 text-sm font-medium text-indigo-600 hover:text-indigo-500">
+                        <button onClick={handleClick} className="ml-3 text-sm font-medium text-primary-700 hover:text-primary-500">
                             {data.reviewcount} reviews
                         </button>
                     </div>
                 </div>
                 <div className='flex gap-5 items-center'>
-                    <p className='font-bold text-3xl'>$ {data.discountedprice}</p>
-                    <p className='line-through'>$ {data.price}</p>
-                    <p className='text-yellow-500'>{percentageDifference(parseInt(data.discountedprice),parseInt(data.price))}% off</p>
+                    <p className='font-bold text-3xl'>{money(data.discountedprice)}</p>
+                    <p className='line-through'>{money(data.price)}</p>
+                    <p className='text-yellow-500'>{percentageDifference(parseFloat(data.discountedprice),parseFloat(data.price))}% off</p>
                 </div>
-                <p><span className='font-semibold'>In stock</span>: Dispatch in 5 working days</p>
+                {data.stock <= 0
+                  ? <p role='status' className='text-red-600'><span className='font-semibold'>Out of stock</span>: this item is currently unavailable.</p>
+                  : data.stock <= 5
+                    ? <p role='status' className='text-amber-600'><span className='font-semibold'>Only {data.stock} left</span>: order soon. Dispatch in {DELIVERY_DAYS} working days</p>
+                    : <p><span className='font-semibold'>In stock</span>: Dispatch in {DELIVERY_DAYS} working days</p>}
                 <div className='flex gap-10 items-center'>
                     <p>Quantity</p>
                     <div className='flex items-center justify-center rounded-xl bg-gray-100'>
@@ -272,26 +309,23 @@ const ProductPage = () => {
                   <Options sizes={data.sizes} colors={data.colors} selectedColor={selectedColor} setSelectedColor={setSelectedColor} selectedSize={selectedSize} setSelectedSize={setSelectedSize} colRef={colRef} sizeRef={sizeRef} cartItemData={cartItemData}/>
                 {/*  */}
                 <div className='flex gap-5'>
-                    <button disabled={btnLoading} onClick={()=>itemStateUpdate('cart')} className='w-[200px] h-[50px] bg-yellow-400 rounded-lg hover:border-yellow-400 hover:border-2 hover:bg-white transition-colors duration-300 font-semibold'>
+                    <button disabled={btnLoading || data.stock <= 0} onClick={()=>itemStateUpdate('cart')} className='w-[200px] h-[50px] bg-yellow-400 rounded-lg hover:border-yellow-400 hover:border-2 hover:bg-white transition-colors duration-300 font-semibold'>
                     {btnLoading ? <div className="relative"><div className=''>
-        <div className='drop-shadow-custom-xl rounded-xl w-[120px] mx-auto'>
-            <div className="border-gray-300 my-auto mx-auto h-8 w-8 animate-spin rounded-full border-8 border-t-blue-600" />
+        <div className='shadow-sm rounded-xl w-[120px] mx-auto'>
+            <div className="border-gray-300 my-auto mx-auto h-8 w-8 animate-spin rounded-full border-8 border-t-primary-600" />
         </div>
         
-    </div></div> : "ADD TO CART"}
+    </div></div> : data.stock <= 0 ? "SOLD OUT" : "ADD TO CART"}
                       </button>
-                    <button onClick={()=>router.push(`/checkout/${data.productid}/${selectedSize.sizeid}/${selectedColor.colorid}`)} className='w-[200px] h-[50px] rounded-lg font-semibold border-yellow-400 hover:bg-yellow-400 transition-colors duration-300 border-[2px]'>BUY NOW</button>
+                    <button disabled={data.stock <= 0 || (selectedSize.sizeid !== 0 && !selectedSize.instock)} onClick={()=>router.push(`/checkout/${data.productid}/${selectedSize.sizeid}/${selectedColor.colorid}?qty=${quantity}`)} className='w-[200px] h-[50px] rounded-lg font-semibold border-yellow-400 hover:bg-yellow-400 transition-colors duration-300 border-2'>BUY NOW</button>
                 </div>
-                <div className='flex gap-10 text-silver text-sm border-b-[1px] pb-10'>
-                    <button disabled={btnLoading} onClick={()=>itemStateUpdate('wishlist')} className='flex hover:text-yellow-400 transition-colors duration-300 items-center gap-1 cursor-pointer'>
+                {notice && <p role={notice.kind==='error'?'alert':'status'} className={`text-sm ${notice.kind==='error'?'text-red-600':'text-green-600'}`}>{notice.text}</p>}
+                <div className='flex gap-10 text-silver text-sm border-b pb-10'>
+                    <button disabled={wishLoading} onClick={()=>itemStateUpdate('wishlist')} className='flex hover:text-yellow-400 transition-colors duration-300 items-center gap-1 cursor-pointer'>
                         <HeartIcon width={25}/>
-                        <div>{btnLoading ? <div className="relative"><div className=''>
-                        <div className='drop-shadow-custom-xl rounded-xl w-[120px] mx-auto'>
-                            <div className="border-gray-300 my-auto mx-auto h-8 w-8 animate-spin rounded-full border-8 border-t-blue-600" />
-                        </div>
-                        
-                      </div></div> : "Add to wishlist"}</div>
+                        <div>{wishLoading ? 'Saving…' : "Add to wishlist"}</div>
                     </button>
+                    {wishPrompt && <p role='status' className='text-sm text-gray-700'>Sign in to save favourites. <Link href='/sign-in' className='font-semibold text-primary-700 underline'>Sign in</Link></p>}
                     <Link href={categoryLink(data.categories.maincategory,data.categories.subcategory)} className='flex hover:text-yellow-400 transition-colors duration-300 items-center gap-1 cursor-pointer'>
                         <GlobeAltIcon width={25}/>
                         <p>Find alternate products</p>
@@ -302,12 +336,12 @@ const ProductPage = () => {
                     <input className='bg-gray-100 w-[200px] h-[35px] rounded-md' type='number'/>
                     <p>The product is deliverable to this pincode</p>
                 </div> */}
-                <div className='flex gap-4 flex-wrap mb-10 border-b-[1px] pb-5 text-sm'>
+                <div className='flex gap-4 flex-wrap mb-10 border-b pb-5 text-sm'>
                     <div className='flex gap-2'>
                         <div className='bg-yellow-300 rounded-full px-2 py-2'>
                         <ShoppingCartIcon width={30}/>
                         </div>
-                        <p className='w-[135px]'>Get it by Thu, 20 Aug</p>
+                        <p className='w-[135px]'>Get it by {deliveryBy()}</p>
                     </div>
                     <div className='flex gap-2'>
                         <div className='bg-yellow-300 rounded-full px-2 py-2'>
@@ -317,20 +351,20 @@ const ProductPage = () => {
                     </div>
                     <div className='flex gap-1'>
                         <div className='bg-yellow-300 rounded-full px-2 py-2'>
-                        <CurrencyRupeeIcon width={30}/>
+                        <BanknotesIcon width={30}/>
                         </div>
                         <p className='w-[135px]'>Cash on delivery available</p>
                     </div>
                 </div>
                 <div className='flex flex-col gap-5'>
                     <p className='font-semibold'>Description:</p>
-                    <p className='w-[600px]'>{data.description}</p>
+                    <p className='max-w-[600px] w-full'>{data.description}</p>
                 </div>
                 
             </div>
         </div>
         <div ref={ref}>
-        <ReviewSection data={data.reviews} setdialogType={setdialogType} setloading={setloading} reviewCount={data.reviewcount} setselectedReview={setselectedReview}  setselectedRating={setselectedRating} allReview={false} productID={data.productid}/>
+        <ReviewSection data={data.reviews} setdialogType={setdialogType} setloading={setloading} reviewCount={data.reviewcount} setselectedReview={setselectedReview}  setselectedRating={setselectedRating} allReview={false} productID={data.productid} ratingCounts={data.ratingcounts}/>
         </div></>
         }</>}
         {(dataChecked && !found.current) && <ProductNotFound/>}

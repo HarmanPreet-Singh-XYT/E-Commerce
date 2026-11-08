@@ -1,6 +1,5 @@
 "use server"
 import backendClient from '../../Helpers/backendClient';
-import { cookies } from 'next/headers';
 
 interface propForm{
   userName: string;
@@ -13,18 +12,21 @@ interface propForm{
 export default async function signUpHandler({ userName, email, password, mobile_number, dob }:propForm,promotional:boolean) {
   try {
     const response = await backendClient.post(`/api/user/signup/${promotional}`, { userName, email, password, mobile_number, dob });
-    (await cookies()).set({
-      name: 'sessionhold',
-      value: response.data.token,
-      httpOnly: true,
-      secure:true,
-      maxAge:24 * 60 * 60 * 1000 * 7
-    })
     return { status: response.status, data: response.data };
   } catch (error: any) {
     if (error.response) {
       return { status: error.response.status, data: error.response.data };
     }
     return { status: 500, error: 'Internal Server Error' };
+  }
+}
+
+/** Asks for a fresh confirmation link. The answer never depends on whether the address is registered. */
+export async function resendConfirmationHandler(email: string) {
+  try {
+    const response = await backendClient.post(`/api/user/resend-confirmation`, { email });
+    return { status: response.status };
+  } catch (error: any) {
+    return { status: error.response?.status ?? 500 };
   }
 }

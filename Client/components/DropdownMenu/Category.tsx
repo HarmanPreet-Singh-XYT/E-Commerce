@@ -21,12 +21,12 @@ const Category = () => {
       }} className='xl:min-h-[450px] xl:min-w-[1280px] min-h-[400px] min-w-[1000px] xl:-left-40 z-30 absolute bg-white flex gap-5 rounded-lg drop-shadow-md px-8 py-8'>
         {categoryDropDown.map((each,index)=>
             <div key={index}>
-                <div className='border-b-[1px] pb-3'>
+                <div className='border-b pb-3'>
                 <a href={`/categories/${each.catLink}`} className='font-semibold text-base'>{each.title}</a>
                 </div>
                 <div className='flex flex-col gap-2 mb-8 mt-5'>
                     {each.subCategories.map((each,index)=>
-                        <a href={each.link} className='text-silver hover:text-salmon' key={index}>{each.title}</a>
+                        <a href={each.link} className='text-silver hover:text-primary-700' key={index}>{each.title}</a>
                     )}
                 </div>
                 <a href={each.imgRedirectLink}><img height={80} width={300} className='rounded-lg' src={each.imgLink}/></a>

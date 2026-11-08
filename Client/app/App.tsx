@@ -15,6 +15,8 @@ import Banner from '@/components/Banner'
 import { AppProvider } from '@/Helpers/AccountDialog'
 import { store } from './store'
 import Session from '@/components/Session'
+import { STORE_NAME } from '@/Helpers/store'
+import VerifyBanner from '@/components/VerifyBanner'
 const App = () => {
 
   return (
@@ -22,10 +24,12 @@ const App = () => {
       <MenuProvider>
         <AppProvider>
           <Session/>
-          <main className='h-screen w-screen flex items-center flex-col overflow-x-hidden'>
+          <main className='min-h-screen w-screen flex items-center flex-col overflow-x-hidden'>
+              <h1 className='sr-only'>{STORE_NAME}: shop new arrivals, best sellers and deals</h1>
               <Cart/>
               <Favourite/>
               <Menubar/>
+              <VerifyBanner/>
               <Navbar/>
               <Banner/>
               <Trends/>

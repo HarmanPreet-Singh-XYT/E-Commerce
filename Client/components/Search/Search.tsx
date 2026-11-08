@@ -54,11 +54,13 @@ const Search = () => {
     const productsData = useRef<Product[]>([]);
     const dataChecked = useRef(false);
     const [clear, setClear] = useState(false);
+    const [failed, setFailed] = useState(false);
     const [isMenu, setIsMenu] = useState(false);
     async function filterSubmit(e:any){
       e.preventDefault();
       productsData.current = [];
       dataChecked.current = false;
+      setFailed(false);
       setloading(true);
       const values = {
         minPrice:e.target.pricefrom.value,
@@ -72,11 +74,17 @@ const Search = () => {
           dataChecked.current = true;
           setloading(false);
           break;
+        default:
+          dataChecked.current = true;
+          setFailed(true);
+          setloading(false);
+          break;
       }
     }
     async function fetchData(){
       if(productsData.current.length != 0) productsData.current=[];
       if(!loading) setloading(true);
+      setFailed(false);
         const response = await searchProductHandler({productName:specificCategory});
         switch (response.status) {
             case 200:
@@ -85,6 +93,9 @@ const Search = () => {
                 setloading(false);
                 break;
             default:
+                dataChecked.current = true;
+                setFailed(true);
+                setloading(false);
                 break;
         }
     }
@@ -111,12 +122,17 @@ const Search = () => {
         </div>
         <button
         onClick={()=>setIsMenu(true)}
-            className="rounded-full lg:hidden px-2 py-2 border-2 font-semibold text-md text-primary-600 whitespace-nowrap w-[200px] mx-auto text-center shadow-sm shadow-transparent transition-all duration-500 hover:bg-indigo-500 hover:text-white">Filter Products</button>
+            className="rounded-full lg:hidden px-2 py-2 border-2 font-semibold text-md text-primary-700 whitespace-nowrap w-[200px] mx-auto text-center shadow-xs shadow-transparent transition-all duration-500 hover:bg-primary-500 hover:text-white">Filter Products</button>
         <section className='flex'>
             <div className='relative ml-4'>
             <FilterSidebar dataChecked={dataChecked.current} filterSubmit={filterSubmit} toggleClear={toggleClear} mobileMode={false}/>
             </div>
-            <SearchProducts dataChecked={dataChecked.current} products={productsData.current} loading={loading}/>
+            {failed
+              ? <div role='alert' className='mx-auto my-10 text-center'>
+                  <p className='font-medium'>We couldn&rsquo;t load the results.</p>
+                  <button onClick={toggleClear} className='mt-3 rounded-lg border px-4 py-2 text-sm font-medium text-primary-700 hover:bg-gray-50'>Try again</button>
+                </div>
+              : <SearchProducts dataChecked={dataChecked.current} products={productsData.current} loading={loading}/>}
         </section>
     </section>
     </>

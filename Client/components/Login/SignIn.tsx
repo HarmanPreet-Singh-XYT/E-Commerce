@@ -6,10 +6,18 @@ import { Checkbox } from '@headlessui/react'
 import useAuth from '@/controllers/Authentication';
 import { useGoogleLogin } from '@react-oauth/google';
 import Loading from '../Loading';
+import { resendConfirmationHandler } from '@/app/api/signup';
 const SignIn = () => {
     const [enabled, setEnabled] = useState(false)
     const {checkLogin,checkAuthLogin} = useAuth();
     const [loading, setloading] = useState(false);
+    const [resendNote, setResendNote] = useState<string|null>(null);
+    async function resendConfirmation(){
+        const email = (document.getElementById('email') as HTMLInputElement | null)?.value.trim();
+        if(!email){ setResendNote('Enter your email address above first.'); return; }
+        const r = await resendConfirmationHandler(email);
+        setResendNote(r.status === 200 ? 'If that address still needs confirming, a new link is on its way.' : 'Too many requests. Please wait a while and try again.');
+    }
     async function login(e:any,remember:boolean){
         e.preventDefault();
         setloading(true);
@@ -41,8 +49,8 @@ const SignIn = () => {
                 <div className='flex lg:h-[650px] justify-between items-center gap-10'>
                     <div className='h-full lg:flex lg:flex-col w-auto hidden lg:justify-between'>
                         <div>
-                            <Link href="#" className="flex items-center text-2xl mb-2 font-semibold text-gray-900">
-                                <img className="w-12 h-12 mr-2" src="https://www.strivemindz.com/images/offerings/icons/ecommerce.png" alt="logo"/>
+                            <Link href="/" className="flex items-center text-2xl mb-2 font-semibold text-gray-900">
+                                <img className="w-12 h-12 mr-2" src="/assets/ecommerce.png" alt="logo"/>
                                 H-Comm    
                             </Link>
                             <div className='flex flex-col gap-5'>
@@ -65,19 +73,19 @@ const SignIn = () => {
                         </div>
                         
                     </div>
-                    <div className="flex flex-col items-center justify-center min-w-[500px] px-6 py-8 mx-auto md:h-screen lg:py-0">
-                    <Link href="#" className="flex items-center text-2xl font-semibold text-gray-900 dark:text-white lg:hidden">
-                        <img className="w-12 h-12 mr-2" src="https://www.strivemindz.com/images/offerings/icons/ecommerce.png" alt="logo"/>
+                    <div className="flex flex-col items-center justify-center sm:min-w-[500px] px-6 py-8 mx-auto md:h-screen lg:py-0">
+                    <Link href="/" className="flex items-center text-2xl font-semibold text-gray-900 lg:hidden">
+                        <img className="w-12 h-12 mr-2" src="/assets/ecommerce.png" alt="logo"/>
                         H-Comm    
                     </Link>
-                        <div className="w-full bg-white rounded-lg shadow md:mt-0 sm:max-w-md xl:p-0">
+                        <div className="w-full bg-white rounded-lg shadow-sm md:mt-0 sm:max-w-md xl:p-0">
                             <div className="p-6 space-y-4 md:space-y-6 sm:p-8">
                                 <h1 className="text-xl font-bold leading-tight tracking-tight text-gray-900 md:text-2xl">
                                     Welcome back
                                 </h1>
                                 <h1 className='font-semibold'>Sign in With</h1>
                                 <div className='flex justify-between gap-2'>
-                                    <button onClick={()=>{setloading(true);googleLogin()}} className='px-6 w-4/6 mx-auto py-3 border-[1px] border-gray-200 rounded-lg text-sm font-medium transition-colors duration-150 hover:bg-gray-700 hover:text-white'>
+                                    <button onClick={()=>{setloading(true);googleLogin()}} className='px-6 w-4/6 mx-auto py-3 border border-gray-200 rounded-lg text-sm font-medium transition-colors duration-150 hover:bg-gray-700 hover:text-white'>
                                         <div className='flex items-center justify-center gap-2'>
                                             <svg className="w-5 h-5" viewBox="0 0 48 48">
                                                 <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
@@ -98,11 +106,11 @@ const SignIn = () => {
                                     </div>
                                     <div data-validate = "Enter Email">
                                         <label className="block mb-2 text-sm font-medium text-gray-900">Email</label>
-                                        <input maxLength={128} minLength={5} required type="email" name="email" id="email" className="bg-gray-50 border border-gray-300 text-gray-900 sm:text-sm rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5" placeholder="Enter your email"/>
+                                        <input aria-label="Email address" autoComplete="email" maxLength={128} minLength={5} required type="email" name="email" id="email" className="bg-gray-50 border border-gray-300 text-gray-900 sm:text-sm rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5" placeholder="Enter your email"/>
                                     </div>
                                     <div data-validate = "Enter Password">
                                         <label className="block mb-2 text-sm font-medium text-gray-900">Password</label>
-                                        <input minLength={8} maxLength={32} required type="password" name="password" id="password" placeholder="••••••••" className="bg-gray-50 border border-gray-300 text-gray-900 sm:text-sm rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5"/>
+                                        <input aria-label="Password" autoComplete="current-password" minLength={8} maxLength={32} required type="password" name="password" id="password" placeholder="••••••••" className="bg-gray-50 border border-gray-300 text-gray-900 sm:text-sm rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5"/>
                                     </div>
                                     <div className="flex items-center justify-between">
                                         <div className="flex items-start">
@@ -110,9 +118,9 @@ const SignIn = () => {
                                             <Checkbox
                                             checked={enabled}
                                             onChange={setEnabled}
-                                            className="group block size-5 rounded border bg-white data-[checked]:bg-blue-500 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[checked]:data-[disabled]:bg-gray-500"
+                                            className="group block size-5 rounded-sm border bg-white data-checked:bg-primary-600 data-disabled:cursor-not-allowed data-disabled:opacity-50 data-checked:data-disabled:bg-gray-500"
                                             >
-                                            <svg className="stroke-white opacity-0 group-data-[checked]:opacity-100" viewBox="0 0 14 14" fill="none">
+                                            <svg className="stroke-white opacity-0 group-data-checked:opacity-100" viewBox="0 0 14 14" fill="none">
                                                 <path d="M3 8L6 11L11 3.5" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
                                             </svg>
                                             </Checkbox>
@@ -121,11 +129,15 @@ const SignIn = () => {
                                                 <label className="text-gray-500">Remember me</label>
                                             </div>
                                         </div>
-                                        <Link href="/forgot-password" className="text-sm font-medium text-primary-600 hover:underline">Forgot password?</Link>
+                                        <Link href="/forgot-password" className="text-sm font-medium text-primary-700 hover:underline">Forgot password?</Link>
                                     </div>
-                                    <button type="submit" className="w-full text-white bg-primary-600 hover:bg-primary-700 focus:ring-4 focus:outline-none focus:ring-primary-300 font-medium rounded-lg text-sm px-5 py-2.5 text-center">Sign in to your account</button>
+                                    <div>
+                                        <button type="button" onClick={resendConfirmation} className="text-sm text-gray-600 hover:underline">Just signed up? Send the confirmation link again</button>
+                                        {resendNote && <p role="status" className="mt-1 text-sm text-gray-600">{resendNote}</p>}
+                                    </div>
+                                    <button type="submit" className="w-full text-white bg-primary-600 hover:bg-primary-700 focus:ring-4 focus:outline-hidden focus:ring-primary-300 font-medium rounded-lg text-sm px-5 py-2.5 text-center">Sign in to your account</button>
                                     <p className="text-sm font-light text-gray-500">
-                                        Don’t have an account yet? <Link href="/sign-up" className="font-medium text-primary-600 hover:underline">Sign up</Link>
+                                        Don’t have an account yet? <Link href="/sign-up" className="font-medium text-primary-700 hover:underline">Sign up</Link>
                                     </p>
                                 </form>
                             </div>

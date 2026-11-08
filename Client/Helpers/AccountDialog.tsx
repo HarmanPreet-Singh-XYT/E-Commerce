@@ -12,6 +12,8 @@ interface AppState {
   AccNotExistent: boolean;
   backgroundBlur: boolean;
   serverError: boolean;
+  /** A specific message to show instead of the generic errors (rate limit, validation, ...). */
+  authMessage: string | null;
 }
 
 // Define the type for the context value
@@ -28,6 +30,7 @@ interface AppContextProps {
   toggleBackgroundBlur: () => void;
   toggleServerError: () => void;
   setLoggedIn: (value: boolean) => void;
+  showMessage: (text: string | null) => void;
 }
 
 // Create a Context with a default value
@@ -50,6 +53,7 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
     AccNotExistent: false,
     backgroundBlur: false,
     serverError: false,
+    authMessage: null,
   });
 
   const toggleState = (key: keyof AppState) => {
@@ -66,6 +70,7 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
   const toggleAccNotExistent = () => toggleState('AccNotExistent');
   const toggleBackgroundBlur = () => toggleState('backgroundBlur');
   const toggleServerError = () => toggleState('serverError');
+  const showMessage = (text: string | null) => setAppState(prevState => ({ ...prevState, authMessage: text }));
   const setLoggedIn = (value: boolean) => setAppState(prevState => ({ ...prevState, loggedIn: value }));
 
   return (
@@ -81,7 +86,8 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
       setLoggedIn,
       toggleAccNotExistent,
       toggleBackgroundBlur,
-      toggleServerError
+      toggleServerError,
+      showMessage
     }}>
       {children}
     </AppContext.Provider>

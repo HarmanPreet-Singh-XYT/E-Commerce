@@ -1,3 +1,4 @@
+import { addressRules, PHONE_RE } from './addressRules';
 import { checkSchema } from "express-validator";
 const customValidation = (value:any, { req, location, path }:{req:any,location:any,path:any}) => {
     if (value === 'false') {
@@ -7,18 +8,23 @@ const customValidation = (value:any, { req, location, path }:{req:any,location:a
 };
 
 const userUpdateSchema = checkSchema({
+    currentPassword: {
+        in: ['body'],
+        optional: { options: { nullable: true, checkFalsy: true } },
+        isString: true,
+        isLength: { options: { max: 128 } },
+    },
     userName: {
         in: ['body'],
         custom: {
             options: customValidation
         },
-        isLength: { options: { min: 4, max: 64 } },
-        escape: true,
+        isLength: { options: { min: 2, max: 64 } },
         optional: { options: { nullable: true, checkFalsy: true } },
         isString: true,
         notEmpty: true,
         trim: true,
-        errorMessage: 'The userName must be at least 4 characters'
+        errorMessage: 'The userName must be at least 2 characters'
     },
     email: {
         in: ['body'],
@@ -26,7 +32,6 @@ const userUpdateSchema = checkSchema({
             options: customValidation
         },
         isLength: { options: { min: 5, max: 128 } },
-        escape: true,
         isEmail: { bail: true },
         matches: { options: /[@]/ },
         notEmpty: true,
@@ -41,29 +46,13 @@ const userUpdateSchema = checkSchema({
             options: customValidation
         },
         isLength: { options: { min: 8, max: 32 } },
-        escape: true,
         notEmpty: true,
         isString: true,
         optional: { options: { nullable: true, checkFalsy: true } },
         trim: true,
         errorMessage: 'The password must be at least 8 characters'
     },
-    mobile_number: {
-        in: ['body'],
-        custom: {
-            options: (value) => {
-                if (value === 'false') {
-                    return true; // Skip validation if 'false'
-                } else if (/^\d{10}$/.test(value)) {
-                    return true; // Valid 10-digit number
-                }
-                return false;
-            },
-            errorMessage: 'Mobile number must be either "false" or a valid 10-digit number'
-        },
-        optional: { options: { nullable: true, checkFalsy: true } },
-        trim: true
-    },
+    mobile_number: { in: ['body'], optional: { options: { nullable: true, checkFalsy: true } }, isString: true, trim: true, matches: { options: PHONE_RE }, errorMessage: 'Enter a valid phone number (7-15 digits, an optional leading +)' },
     dob: {
         in: ['body'],
         custom: {
@@ -107,182 +96,9 @@ const AddressUpdateSchema = checkSchema({
         escape:true,
         errorMessage:'Address ID must be provided'
     },
-    addressType: {
-        in: ['body'],
-        isString: true,
-        notEmpty: true,
-        escape:true,
-        isLength:{options:{min:4,max:4}},
-        trim:true,
-        errorMessage: 'Address type must be a non-empty string'
-    },
-    contactNumber: {
-        in: ['body'],
-        errorMessage: 'The number must be at least 10 digit and max 10 digit',
-        isLength: { options: { min: 10,max:10 } },
-        escape:true,
-        notEmpty:true,
-        isInt:true,
-        isMobilePhone:true,
-        trim:true
-    },
-    addressLine1: {
-        in: ['body'],
-        isString: true,
-        notEmpty: true,
-        escape:true,
-        isLength:{options:{min:2,max:128}},
-        trim:true,
-        errorMessage: 'address must be a non-empty string'
-    },
-    addressLine2: {
-        in: ['body'],
-        isString: true,
-        notEmpty: true,
-        escape:true,
-        optional:true,
-        isLength:{options:{min:2,max:128}},
-        trim:true,
-        errorMessage: 'address must be a non-empty string'
-    },
-    city: {
-        in: ['body'],
-        isString: true,
-        notEmpty: true,
-        escape:true,
-        isLength:{options:{min:2,max:60}},
-        trim:true,
-        errorMessage: 'City must be a non-empty string'
-    },
-    state: {
-        in: ['body'],
-        isString: true,
-        notEmpty: true,
-        escape:true,
-        isLength:{options:{min:2,max:16}},
-        trim:true,
-        errorMessage: 'State must be a non-empty string'
-    },
-    country: {
-        in: ['body'],
-        isString: true,
-        notEmpty: true,
-        escape:true,
-        isLength:{options:{min:2,max:56}},
-        trim:true,
-        errorMessage: 'Country must be a non-empty string'
-    },
-    postalCode: {
-        in: ['body'],
-        isPostalCode: {
-            options: 'IN', // Change this to the appropriate locale
-            errorMessage: 'Invalid postal code format'
-        },
-        isInt:true,
-        notEmpty: true,
-        escape:true,
-        isLength:{options:{min:6,max:8}},
-        trim:true,
-        errorMessage: 'Postal code must be a non-empty string'
-    },
-    userName: {
-        in: ['body'],
-        errorMessage: 'The userName must be at least 4 characters',
-        isLength: { options: { min: 4,max:64 } },
-        escape:true,
-        notEmpty:true,
-        isString:true,
-        trim:true
-    },
+    ...addressRules(),
 });
 const insertAddressSchema = checkSchema({
-    addressType: {
-        in: ['body'],
-        isString: true,
-        notEmpty: true,
-        escape: true,
-        isLength: { options: { min: 4, max: 4 } },
-        trim: true,
-        errorMessage: 'Address type must be a non-empty string'
-    },
-    contactNumber: {
-        in: ['body'],
-        isLength: { options: { min: 10, max: 10 } },
-        escape: true,
-        notEmpty: true,
-        isInt: true,
-        isMobilePhone: {
-            options: 'any',
-            errorMessage: 'The number must be a valid 10-digit mobile number'
-        },
-        trim: true
-    },
-    addressLine1: {
-        in: ['body'],
-        isString: true,
-        notEmpty: true,
-        escape: true,
-        isLength: { options: { min: 2, max: 128 } },
-        trim: true,
-        errorMessage: 'Address Line 1 must be a non-empty string'
-    },
-    addressLine2: {
-        in: ['body'],
-        isString: true,
-        optional: true,
-        escape: true,
-        isLength: { options: { min: 2, max: 128 } },
-        trim: true,
-        errorMessage: 'Address Line 2 must be a non-empty string'
-    },
-    city: {
-        in: ['body'],
-        isString: true,
-        notEmpty: true,
-        escape: true,
-        isLength: { options: { min: 2, max: 60 } },
-        trim: true,
-        errorMessage: 'City must be a non-empty string'
-    },
-    state: {
-        in: ['body'],
-        isString: true,
-        notEmpty: true,
-        escape: true,
-        isLength: { options: { min: 2, max: 16 } },
-        trim: true,
-        errorMessage: 'State must be a non-empty string'
-    },
-    country: {
-        in: ['body'],
-        isString: true,
-        notEmpty: true,
-        escape: true,
-        isLength: { options: { min: 2, max: 56 } },
-        trim: true,
-        errorMessage: 'Country must be a non-empty string'
-    },
-    postalCode: {
-        in: ['body'],
-        isPostalCode: {
-            options: 'IN',
-            errorMessage: 'Invalid postal code format'
-        },
-        notEmpty: true,
-        escape: true,
-        isLength: { options: { min: 6, max: 8 } },
-        trim: true,
-        errorMessage: 'Postal code must be a non-empty string'
-    },
-    userName: {
-        in: ['body'],
-        isLength: { options: { min: 4, max: 64 } },
-        escape: true,
-        notEmpty: true,
-        isString: true,
-        trim: true,
-        errorMessage: 'The userName must be at least 4 characters'
-    },
     userID: {
         in: ['body'],
         isInt: true,
@@ -292,6 +108,7 @@ const insertAddressSchema = checkSchema({
         trim: true,
         escape: true
     },
+    ...addressRules(),
 });
 const defaultUpdateSchema = checkSchema({
     addressID: {

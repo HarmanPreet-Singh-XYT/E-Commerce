@@ -1,3 +1,4 @@
+import { money } from '@/components/Admin/format';
 import { useEffect, useRef, useState } from 'react'
 import { Dialog, DialogPanel, Radio, RadioGroup, Transition, TransitionChild } from '@headlessui/react'
 import { XMarkIcon } from '@heroicons/react/24/outline'
@@ -6,6 +7,7 @@ import { addItemToCart } from '@/features/UIUpdates/CartWishlist'
 import Link from 'next/link'
 import { useApp } from '@/Helpers/AccountDialog'
 import { cartAddHandler } from '@/app/api/itemLists'
+import userData from '@/controllers/userData'
 import Stars from './Stars'
 function classNames(...classes:string[]) {
   return classes.filter(Boolean).join(' ')
@@ -36,6 +38,7 @@ interface Product {
     category: string;
     price: string;
     discount: string;
+    stock?: number;
     stars: number;
     isnew: boolean;
     issale: boolean;
@@ -59,10 +62,14 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
   const colRef = useRef<string>('Default');
   const sizeRef = useRef<string>('Default');
   const [btnLoading, setbtnLoading] = useState(false);
-  const [selectedColor, setSelectedColor] = useState(product.colors.length===0 ? {colorid:0,name:'Default',colorname:'Default',colorclass:''} : product.colors[0]);
-  const [selectedSize, setSelectedSize] = useState(product.sizes.length===0 ? {sizeid:0,name:'Default',sizename:'Default',instock:true} : product.sizes[0]);
+  // Products without options have empty colour/size lists: fall back to the "no option" placeholder (id 0).
+  const NO_COLOR = {colorid:0,name:'Default',colorname:'Default',colorclass:''};
+  const NO_SIZE = {sizeid:0,name:'Default',sizename:'Default',instock:true};
+  const [selectedColor, setSelectedColor] = useState(product.colors[0] ?? NO_COLOR);
+  const [selectedSize, setSelectedSize] = useState(product.sizes[0] ?? NO_SIZE);
   const { appState } = useApp();
   const dispatch = useAppDispatch();
+  const { grabUserData } = userData();
   const defaultAccount = useAppSelector((state) => state.userState.defaultAccount)
   const listID = {cartItemID:IDGenerator()};
   let cartItemData = {
@@ -71,21 +78,29 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
     productImg:product.images.imglink,
     productAlt:product.images.imgalt,
     productName:product.title,
-    productPrice:parseInt(product.discount),
+    productPrice:parseFloat(product.discount),
     productColor:colRef.current,
     productSize:sizeRef.current,
+    colorID:selectedColor.colorid,
+    sizeID:selectedSize.sizeid,
     quantity: 1,
   };
   const isLogged = appState.loggedIn;
+  const soldOut = product.stock !== undefined && product.stock <= 0;
   async function addCart(){
+    if (soldOut) return;
     setbtnLoading(true);
-    isLogged && await cartAddHandler({cartItemID:listID.cartItemID,userID:defaultAccount.userID,productID:product.productid,productPrice:parseInt(product.discount),colorID:selectedColor.colorid,sizeID:selectedSize.sizeid,quantity:1})
-    dispatch(addItemToCart(cartItemData));
+    if(isLogged){
+      await cartAddHandler({cartItemID:listID.cartItemID,userID:defaultAccount.userID,productID:product.productid,productPrice:parseInt(product.discount),colorID:selectedColor.colorid,sizeID:selectedSize.sizeid,quantity:1});
+      await grabUserData(); // pick up the server's row ids so +/- and remove hit the right line
+    }else{
+      dispatch(addItemToCart({...cartItemData,productColor:selectedColor.colorname,productSize:selectedSize.sizename}));
+    }
     setbtnLoading(false);
   }
   useEffect(() => {
-    setSelectedColor(product.colors[0]);
-    setSelectedSize(product.sizes[0]);
+    setSelectedColor(product.colors[0] ?? NO_COLOR);
+    setSelectedSize(product.sizes[0] ?? NO_SIZE);
   }, [open])
   
   return (
@@ -99,7 +114,7 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
           leaveFrom="opacity-100"
           leaveTo="opacity-0"
         >
-          <div className="fixed inset-0 hidden bg-gray-500 bg-opacity-75 transition-opacity md:block" />
+          <div className="fixed inset-0 hidden bg-gray-500/75 transition-opacity md:block" />
         </TransitionChild>
 
         <div className="fixed inset-0 z-10 w-screen overflow-y-auto">
@@ -135,7 +150,7 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
                           Product information
                         </h3>
 
-                        <p className="text-2xl text-gray-900">${product.discount}</p>
+                        <p className="text-2xl text-gray-900">{money(product.discount)}</p>
 
                         {/* Reviews */}
                         <div className="mt-6">
@@ -143,7 +158,7 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
                           <div className="flex items-center">
                             <Stars stars={product.stars}/>
                             <p className="sr-only">{product.stars} out of 5 stars</p>
-                            <Link href={`/all-reviews/${product.productid}`} className="ml-3 text-sm font-medium text-indigo-600 hover:text-indigo-500">
+                            <Link href={`/all-reviews/${product.productid}`} className="ml-3 text-sm font-medium text-primary-700 hover:text-primary-500">
                               {product.reviewCount} reviews
                             </Link>
                           </div>
@@ -173,9 +188,9 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
                                   className={({ focus, checked }) =>
                                     classNames(
                                       color.colorclass,
-                                      focus && checked ? 'ring ring-offset-1' : '',
+                                      focus && checked ? 'ring-3 ring-offset-1' : '',
                                       !focus && checked ? 'ring-2' : '',
-                                      'relative -m-0.5 flex cursor-pointer items-center justify-center rounded-full p-0.5 focus:outline-none'
+                                      'relative -m-0.5 flex cursor-pointer items-center justify-center rounded-full p-0.5 focus:outline-hidden'
                                     )
                                   }
                                 >
@@ -195,9 +210,6 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
                           {product.sizes.length != 0 &&<fieldset className="mt-10" aria-label="Choose a size">
                             <div className="flex items-center justify-between">
                               <div className="text-sm font-medium text-gray-900">Size</div>
-                              <a href="#" className="text-sm font-medium text-indigo-600 hover:text-indigo-500">
-                                Size guide
-                              </a>
                             </div>
 
                             <RadioGroup
@@ -213,10 +225,10 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
                                   className={({ focus }) =>
                                     classNames(
                                       size.instock
-                                        ? 'cursor-pointer bg-white text-gray-900 shadow-sm'
+                                        ? 'cursor-pointer bg-white text-gray-900 shadow-xs'
                                         : 'cursor-not-allowed bg-gray-50 text-gray-200',
-                                      focus ? 'ring-2 ring-indigo-500' : '',
-                                      'group relative flex items-center justify-center rounded-md border py-3 px-4 text-sm font-medium uppercase hover:bg-gray-50 focus:outline-none sm:flex-1'
+                                      focus ? 'ring-2 ring-primary-500' : '',
+                                      'group relative flex items-center justify-center rounded-md border py-3 px-4 text-sm font-medium uppercase hover:bg-gray-50 focus:outline-hidden sm:flex-1'
                                     )
                                   }
                                 >
@@ -226,7 +238,7 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
                                       {size.instock ? (
                                         <span
                                           className={classNames(
-                                            checked ? 'border-indigo-500' : 'border-transparent',
+                                            checked ? 'border-primary-500' : 'border-transparent',
                                             focus ? 'border' : 'border-2',
                                             'pointer-events-none absolute -inset-px rounded-md'
                                           )}
@@ -256,17 +268,18 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
 }
                           <button
                             onClick={addCart}
-                            className="mt-6 flex w-full items-center justify-center rounded-md border border-transparent bg-indigo-600 px-8 py-3 text-base font-medium text-white hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+                            disabled={btnLoading || soldOut}
+                            className="mt-6 flex w-full items-center justify-center rounded-md border border-transparent bg-primary-600 px-8 py-3 text-base font-medium text-white hover:bg-primary-700 focus:outline-hidden focus:ring-2 focus:ring-primary-600 focus:ring-offset-2"
                           >
                             {btnLoading ? <div className="relative"><div className=''>
-                            <div className='drop-shadow-custom-xl rounded-xl w-[120px] mx-auto'>
-                                <div className="border-gray-300 my-auto mx-auto h-8 w-8 animate-spin rounded-full border-8 border-t-blue-600" />
+                            <div className='shadow-sm rounded-xl w-[120px] mx-auto'>
+                                <div className="border-gray-300 my-auto mx-auto h-8 w-8 animate-spin rounded-full border-8 border-t-primary-600" />
                             </div>
                             
-                        </div></div> : "Add to bag"}
+                        </div></div> : soldOut ? "Sold out" : "Add to bag"}
                           </button>
                           <div className='w-full flex justify-center mt-2'>
-                          <Link href={`/product/${product.productid}`} className="text-sm font-medium text-indigo-600 hover:text-indigo-500">
+                          <Link href={`/product/${product.productid}`} className="text-sm font-medium text-primary-700 hover:text-primary-500">
                               Go to Product Site
                           </Link>
                           </div>

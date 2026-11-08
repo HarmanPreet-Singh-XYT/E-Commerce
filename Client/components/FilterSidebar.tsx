@@ -3,14 +3,14 @@ import ReactStars from 'react-stars'
 const FilterSidebar = ({dataChecked,filterSubmit,toggleClear,mobileMode}:{dataChecked:boolean,filterSubmit:(e:any)=>void,toggleClear:()=>void,mobileMode:boolean}) => {
   return (
     // <form action="#" method="get" id="drawer-example"
-    //     className="fixed top-0 left-0 z-40 w-full h-screen max-w-xs p-4 overflow-y-auto transition-transform -translate-x-full bg-white dark:bg-gray-800"
+    //     className="fixed top-0 left-0 z-40 w-full h-screen max-w-xs p-4 overflow-y-auto transition-transform -translate-x-full bg-white"
     //      aria-labelledby="drawer-label">
     //     <h5 id="drawer-label"
-    //         className="inline-flex items-center mb-4 text-base font-semibold text-gray-500 uppercase dark:text-gray-400">
+    //         className="inline-flex items-center mb-4 text-base font-semibold text-gray-500 uppercase">
     //         Apply filters
     //     </h5>
     //     <button type="button" data-drawer-dismiss="drawer-example" aria-controls="drawer-example"
-    //         className="text-gray-400 bg-transparent hover:bg-gray-200 hover:text-gray-900 rounded-lg text-sm p-1.5 absolute top-2.5 right-2.5 inline-flex items-center dark:hover:bg-gray-600 dark:hover:text-white">
+    //         className="text-gray-400 bg-transparent hover:bg-gray-200 hover:text-gray-900 rounded-lg text-sm p-1.5 absolute top-2.5 right-2.5 inline-flex items-center">
     //         <svg aria-hidden="true" className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"
     //             xmlns="http://www.w3.org/2000/svg">
     //             <path fill-rule="evenodd"
@@ -23,16 +23,16 @@ const FilterSidebar = ({dataChecked,filterSubmit,toggleClear,mobileMode}:{dataCh
         <form onSubmit={filterSubmit} className="flex flex-col justify-between flex-1">
             <div className="space-y-6">
                 {/* <div className="space-y-2">
-                    <h6 className="text-base font-medium text-black dark:text-white">
+                    <h6 className="text-base font-medium text-black">
                         Categories
                     </h6>
                     {
                         availableCategories.map((each,index)=>
                             <div key={index} className="flex items-center mb-4">
                                 <input id={each.title} type="checkbox" 
-                                    className="w-4 h-4 bg-gray-100 border-gray-300 rounded text-primary-600 focus:ring-primary-500 dark:focus:ring-primary-600 dark:ring-offset-gray-800 focus:ring-2 dark:bg-gray-700 dark:border-gray-600" />
+                                    className="w-4 h-4 bg-gray-100 border-gray-300 rounded-sm text-primary-700 focus:ring-primary-600 focus:ring-2" />
 
-                                <label className="ml-2 text-sm font-medium text-gray-900 dark:text-gray-300">
+                                <label className="ml-2 text-sm font-medium text-gray-900">
                                     {each.title}
                                 </label>
                             </div>
@@ -40,48 +40,48 @@ const FilterSidebar = ({dataChecked,filterSubmit,toggleClear,mobileMode}:{dataCh
                     }
                     
                     <a href="#"
-                        className="flex items-center text-sm font-medium text-primary-600 dark:text-primary-500 hover:underline">
+                        className="flex items-center text-sm font-medium text-primary-700 hover:underline">
                         View all
                     </a>
                 </div> */}
 
                 <div className="space-y-2">
-                    <h6 className="text-base font-medium text-black dark:text-white">
+                    <h6 className="text-base font-medium text-black">
                         Prices
                     </h6>
                     <div className="flex items-center justify-between col-span-2 space-x-3">
                         <div className="w-full">
                             <label
-                                className="block mb-2 text-sm font-medium text-gray-900 dark:text-white">
+                                className="block mb-2 text-sm font-medium text-gray-900">
                                 From
                             </label>
 
-                            <input type="number" id="pricefrom" name='pricefrom' defaultValue={0} min="0" max="10000"
-                                className="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-primary-500 focus:border-primary-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-primary-500 dark:focus:border-primary-500"
+                            <input type="number" aria-label="Minimum price" id="pricefrom" name='pricefrom' defaultValue={0} min="0" max="10000"
+                                className="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5"
                                 placeholder="minimum price" required/>
                         </div>
 
                         <div className="w-full">
                             <label
-                                className="block mb-2 text-sm font-medium text-gray-900 dark:text-white">
+                                className="block mb-2 text-sm font-medium text-gray-900">
                                 To
                             </label>
 
-                            <input type="number" id="priceto" name='priceto' defaultValue={10000} min="1" max="10000"
-                                className="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-primary-500 focus:border-primary-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-primary-500 dark:focus:border-primary-500"
+                            <input type="number" aria-label="Maximum price" id="priceto" name='priceto' defaultValue={10000} min="1" max="10000"
+                                className="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5"
                                 placeholder="max price" required/>
                         </div>
                     </div>
                 </div>
 
                 <div className="space-y-2">
-                    <h6 className="text-base font-medium text-black dark:text-white">
+                    <h6 className="text-base font-medium text-black">
                         Minimum Rating
                     </h6>
 
                     <div className="flex items-center">
-                        <input id="five-stars" type="radio"  name="rating" value={5} defaultChecked
-                            className="w-4 h-4 bg-gray-100 accent-primary-500 border-gray-300 text-primary-600 focus:ring-primary-500 dark:focus:ring-primary-600 dark:ring-offset-gray-800 focus:ring-2 dark:bg-gray-700 dark:border-gray-600"/>
+                        <input id="five-stars" aria-label="5 stars and up" type="radio"  name="rating" value={5} defaultChecked
+                            className="w-4 h-4 bg-gray-100 accent-primary-500 border-gray-300 text-primary-700 focus:ring-primary-600 focus:ring-2"/>
                         <label className="flex items-center ml-2">
                         <ReactStars
                         count={5}
@@ -94,8 +94,8 @@ const FilterSidebar = ({dataChecked,filterSubmit,toggleClear,mobileMode}:{dataCh
                     </div>
 
                     <div className="flex items-center">
-                        <input id="four-stars" type="radio"  name="rating" value={4}
-                            className="w-4 h-4 bg-gray-100 accent-primary-500 border-gray-300 text-primary-600 focus:ring-primary-500 dark:focus:ring-primary-600 dark:ring-offset-gray-800 focus:ring-2 dark:bg-gray-700 dark:border-gray-600"/>
+                        <input id="four-stars" aria-label="4 stars and up" type="radio"  name="rating" value={4}
+                            className="w-4 h-4 bg-gray-100 accent-primary-500 border-gray-300 text-primary-700 focus:ring-primary-600 focus:ring-2"/>
                         <label className="flex items-center ml-2">
                             <ReactStars
                             count={5}
@@ -108,8 +108,8 @@ const FilterSidebar = ({dataChecked,filterSubmit,toggleClear,mobileMode}:{dataCh
                     </div>
 
                     <div className="flex items-center">
-                        <input id="three-stars" type="radio"  name="rating" value={3}
-                            className="w-4 h-4 bg-gray-100 accent-primary-500 border-gray-300 text-primary-600 focus:ring-primary-500 dark:focus:ring-primary-600 dark:ring-offset-gray-800 focus:ring-2 dark:bg-gray-700 dark:border-gray-600"/>
+                        <input id="three-stars" aria-label="3 stars and up" type="radio"  name="rating" value={3}
+                            className="w-4 h-4 bg-gray-100 accent-primary-500 border-gray-300 text-primary-700 focus:ring-primary-600 focus:ring-2"/>
                         <label className="flex items-center ml-2">
                             <ReactStars
                             count={5}
@@ -122,8 +122,8 @@ const FilterSidebar = ({dataChecked,filterSubmit,toggleClear,mobileMode}:{dataCh
                     </div>
 
                     <div className="flex items-center">
-                        <input id="two-stars" type="radio"  name="rating"  value={2}
-                            className="w-4 h-4 bg-gray-100 accent-primary-500 border-gray-300 text-primary-600 focus:ring-primary-500 dark:focus:ring-primary-600 dark:ring-offset-gray-800 focus:ring-2 dark:bg-gray-700 dark:border-gray-600"/>
+                        <input id="two-stars" aria-label="2 stars and up" type="radio"  name="rating"  value={2}
+                            className="w-4 h-4 bg-gray-100 accent-primary-500 border-gray-300 text-primary-700 focus:ring-primary-600 focus:ring-2"/>
                         <label className="flex items-center ml-2">
                             <ReactStars
                             count={5}
@@ -136,8 +136,8 @@ const FilterSidebar = ({dataChecked,filterSubmit,toggleClear,mobileMode}:{dataCh
                     </div>
 
                     <div className="flex items-center">
-                        <input id="one-star" type="radio"  name="rating"  value={1}
-                            className="w-4 h-4 bg-gray-100 accent-primary-500 border-gray-300 text-primary-600 focus:ring-primary-500 dark:focus:ring-primary-600 dark:ring-offset-gray-800 focus:ring-2 dark:bg-gray-700 dark:border-gray-600"/>
+                        <input id="one-star" aria-label="1 stars and up" type="radio"  name="rating"  value={1}
+                            className="w-4 h-4 bg-gray-100 accent-primary-500 border-gray-300 text-primary-700 focus:ring-primary-600 focus:ring-2"/>
                         <label className="flex items-center ml-2">
                             <ReactStars
                             count={5}
@@ -154,13 +154,13 @@ const FilterSidebar = ({dataChecked,filterSubmit,toggleClear,mobileMode}:{dataCh
             <div className="bottom-0 left-0 flex justify-center w-full pb-4 mt-6 space-x-4 md:px-4 ">
                 <button type="submit"
                 disabled={!dataChecked}
-                    className="w-full px-5 py-2 text-sm font-medium text-center text-white rounded-lg bg-primary-700 hover:bg-primary-800 focus:ring-4 focus:outline-none focus:ring-primary-300 dark:bg-primary-700 dark:hover:bg-primary-800 dark:focus:ring-primary-800">
+                    className="w-full px-5 py-2 text-sm font-medium text-center text-white rounded-lg bg-primary-700 hover:bg-primary-800 focus:ring-4 focus:outline-hidden focus:ring-primary-300">
                     Apply filters
                 </button>
                 <button type="button"
                 onClick={toggleClear}
                 disabled={!dataChecked}
-                    className="w-full px-5 py-2 text-sm font-medium text-gray-900 bg-white border border-gray-200 rounded-lg focus:outline-none hover:bg-gray-100 hover:text-primary-700 focus:z-10 focus:ring-4 focus:ring-gray-200 dark:focus:ring-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:border-gray-600 dark:hover:text-white dark:hover:bg-gray-700">
+                    className="w-full px-5 py-2 text-sm font-medium text-gray-900 bg-white border border-gray-200 rounded-lg focus:outline-hidden hover:bg-gray-100 hover:text-primary-700 focus:z-10 focus:ring-4 focus:ring-gray-200">
                     Clear all
                 </button>
             </div>

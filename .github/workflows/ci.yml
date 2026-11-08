@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PGPASSWORD: postgres
+
+jobs:
+  server:
+    name: Server (typecheck, build, tests)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DB_HOST: localhost
+      DB_PORT: '5432'
+      DB_USER: postgres
+      DB_PASS: postgres
+      DB_NAME: ecommerce_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Server/package-lock.json
+      - name: Restore the seed schema into the test database
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+          createdb -h localhost -U postgres ecommerce_test
+          pg_restore -h localhost -U postgres -d ecommerce_test --no-owner --no-privileges ecommerce.sql
+      - run: npm ci
+        working-directory: Server
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: Server
+      - run: npm run typecheck
+        working-directory: Server
+      - run: npm run build
+        working-directory: Server
+      - run: npm test
+        working-directory: Server
+
+  client:
+    name: Client (typecheck, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Client/package-lock.json
+      - run: npm ci
+        working-directory: Client
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: Client
+      - run: npx tsc --noEmit
+        working-directory: Client
+      - run: npx next build
+        working-directory: Client
+        env:
+          BACKEND_URL: http://localhost:3500
+          API_SECRET: ci-secret
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_dummy
+          NEXT_PUBLIC_FRONTEND_GOOGLE_CLIENT_ID: ci
+          NEXT_PUBLIC_DOMAIN: http://localhost:3000
+
+  e2e:
+    name: End-to-end (real browser)
+    runs-on: ubuntu-latest
+    needs: [server, client]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Restore the seed schema
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+          createdb -h localhost -U postgres ecommerce
+          pg_restore -h localhost -U postgres -d ecommerce --no-owner --no-privileges ecommerce.sql
+      - run: npm ci
+        working-directory: Server
+      - run: npm ci
+        working-directory: Client
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: e2e
+      - run: ./scripts/e2e.sh
+        env:
+          DB_HOST: localhost
+          DB_PORT: '5432'
+          DB_USER: postgres
+          DB_PASS: postgres
+          DB_NAME: ecommerce
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: e2e/test-results

@@ -20,66 +20,13 @@ interface star{
     four:number;
     five:number;
 }
-const ReviewSection = ({data,reviewCount,setloading,setdialogType,setselectedReview,setselectedRating,allReview,productID}:{productID:number,data:Review[],reviewCount:number,setdialogType:React.Dispatch<React.SetStateAction<string | null>>,setloading:React.Dispatch<React.SetStateAction<boolean>>,setselectedReview:React.Dispatch<React.SetStateAction<null|Review>>,setselectedRating:React.Dispatch<React.SetStateAction<number>>,allReview:boolean}) => {
-    const [one, setone] = useState(0);
-    const [two, settwo] = useState(0);
-    const [three, setthree] = useState(0);
-    const [four, setfour] = useState(0);
-    const [five, setfive] = useState(0);
-    
+const ReviewSection = ({data,reviewCount,setloading,setdialogType,setselectedReview,setselectedRating,allReview,productID,ratingCounts}:{ratingCounts?:Record<number,number>,productID:number,data:Review[],reviewCount:number,setdialogType:React.Dispatch<React.SetStateAction<string | null>>,setloading:React.Dispatch<React.SetStateAction<boolean>>,setselectedReview:React.Dispatch<React.SetStateAction<null|Review>>,setselectedRating:React.Dispatch<React.SetStateAction<number>>,allReview:boolean}) => {
     const defaultAccount = useAppSelector((state) => state.userState.defaultAccount)
-    let stars:any = {one:0,two:0,three:0,four:0,five:0};
-    function addStars (num:number){
-        if(num < 2){
-            stars.one++;
-        }
-        else if(num < 3){
-            stars.two++;
-        }
-        else if(num < 4){
-            stars.three++;
-        }
-        else if(num < 5){
-            stars.four++;
-        }else{
-            stars.five++;
-        }
-    }
-    function varAssign(variable:string,number:number){
-        switch (variable) {
-            case 'one':
-                setone(number);
-                break;
-            case 'two':
-                settwo(number);
-                break;
-            case 'three':
-                setthree(number);
-                break;
-            case 'four':
-                setfour(number);
-                break;
-            case 'five':
-                setfive(number);
-                break;
-        }
-    }
-    async function Calculate(){
-        if(reviewCount > 0){
-            await data.map((each)=>
-                addStars(each.rating)
-            );
-            const sumTotal = Object.keys(stars).reduce((previous, key)=>{
-                return previous + stars[key];
-            }, 0);
-            Object.keys(stars).forEach(function(key){ varAssign(key,Math.round(stars[key] * 100/sumTotal)); });
-        } 
-    }
-    useEffect(() => {
-      Calculate();
-
-    }, [data]);
-    
+    // Counts per star come from the server (all reviews); the list only holds the ones on screen.
+    const counts: Record<number, number> = ratingCounts ?? data.reduce((c, r) => { const k = Math.min(5, Math.max(1, Math.round(r.rating))); c[k] = (c[k] ?? 0) + 1; return c; }, {1:0,2:0,3:0,4:0,5:0} as Record<number, number>);
+    const totalRatings = [1,2,3,4,5].reduce((n, k) => n + (counts[k] ?? 0), 0);
+    const pct = (k: number) => totalRatings > 0 ? Math.round((counts[k] ?? 0) * 100 / totalRatings) : 0;
+    const five = pct(5), four = pct(4), three = pct(3), two = pct(2), one = pct(1);
   return (
     <section className="py-24 relative">
         <div className="w-full max-w-7xl px-4 md:px-5 lg:px-6 mx-auto">
@@ -92,7 +39,7 @@ const ReviewSection = ({data,reviewCount,setloading,setdialogType,setselectedRev
                     <div className="col-span-12 xl:col-span-4 flex items-center">
                         <div className="box flex flex-col gap-y-4 w-full max-xl:max-w-3xl mx-auto">
                             <div className="flex items-center w-full">
-                                <p className="font-medium text-lg py-[1px] text-black mr-[2px]">5</p>
+                                <p className="font-medium text-lg py-px text-black mr-[2px]">5</p>
                                 <svg width="20" height="20" viewBox="0 0 20 20" fill="none"
                                     xmlns="http://www.w3.org/2000/svg">
                                     <g clipPath="url(#clip0_12042_8589)">
@@ -107,12 +54,12 @@ const ReviewSection = ({data,reviewCount,setloading,setdialogType,setselectedRev
                                     </defs>
                                 </svg>
                                 <p className="h-2 w-full sm:min-w-[278px] rounded-[30px] bg-gray-200 ml-5 mr-3">
-                                <span style={{ height: '100%', width: `${five}%`, borderRadius: '30px', backgroundColor: 'rgb(99 102 241 / var(--tw-bg-opacity))', display: 'flex' }}></span>
+                                <span style={{ height: '100%', width: `${five}%`, borderRadius: '30px', backgroundColor: 'var(--color-primary-600)', display: 'flex' }}></span>
                                 </p>
-                                <p className="font-medium text-lg py-[1px] text-black mr-[2px]">30</p>
+                                <p className="font-medium text-lg py-px text-black mr-[2px]">{counts[5] ?? 0}</p>
                             </div>
                             <div className="flex items-center w-full">
-                                <p className="font-medium text-lg py-[1px] text-black mr-[2px]">4</p>
+                                <p className="font-medium text-lg py-px text-black mr-[2px]">4</p>
                                 <svg width="20" height="20" viewBox="0 0 20 20" fill="none"
                                     xmlns="http://www.w3.org/2000/svg">
                                     <g clipPath="url(#clip0_12042_8589)">
@@ -127,12 +74,12 @@ const ReviewSection = ({data,reviewCount,setloading,setdialogType,setselectedRev
                                     </defs>
                                 </svg>
                                 <p className="h-2 w-full xl:min-w-[278px] rounded-[30px] bg-gray-200 ml-5 mr-3">
-                                <span style={{ height: '100%', width: `${four}%`, borderRadius: '30px', backgroundColor: 'rgb(99 102 241 / var(--tw-bg-opacity))', display: 'flex' }}></span>
+                                <span style={{ height: '100%', width: `${four}%`, borderRadius: '30px', backgroundColor: 'var(--color-primary-600)', display: 'flex' }}></span>
                                 </p>
-                                <p className="font-medium text-lg py-[1px] text-black mr-[2px]">40</p>
+                                <p className="font-medium text-lg py-px text-black mr-[2px]">{counts[4] ?? 0}</p>
                             </div>
                             <div className="flex items-center">
-                                <p className="font-medium text-lg py-[1px] text-black mr-[2px]">3</p>
+                                <p className="font-medium text-lg py-px text-black mr-[2px]">3</p>
                                 <svg width="20" height="20" viewBox="0 0 20 20" fill="none"
                                     xmlns="http://www.w3.org/2000/svg">
                                     <g clipPath="url(#clip0_12042_8589)">
@@ -147,12 +94,12 @@ const ReviewSection = ({data,reviewCount,setloading,setdialogType,setselectedRev
                                     </defs>
                                 </svg>
                                 <p className="h-2 w-full xl:min-w-[278px] rounded-[30px] bg-gray-200 ml-5 mr-3">
-                                <span style={{ height: '100%', width: `${three}%`, borderRadius: '30px', backgroundColor: 'rgb(99 102 241 / var(--tw-bg-opacity))', display: 'flex' }}></span>
+                                <span style={{ height: '100%', width: `${three}%`, borderRadius: '30px', backgroundColor: 'var(--color-primary-600)', display: 'flex' }}></span>
                                 </p>
-                                <p className="font-medium text-lg py-[1px] text-black mr-[2px]">20</p>
+                                <p className="font-medium text-lg py-px text-black mr-[2px]">{counts[3] ?? 0}</p>
                             </div>
                             <div className="flex items-center">
-                                <p className="font-medium text-lg py-[1px] text-black mr-[2px]">2</p>
+                                <p className="font-medium text-lg py-px text-black mr-[2px]">2</p>
                                 <svg width="20" height="20" viewBox="0 0 20 20" fill="none"
                                     xmlns="http://www.w3.org/2000/svg">
                                     <g clipPath="url(#clip0_12042_8589)">
@@ -167,12 +114,12 @@ const ReviewSection = ({data,reviewCount,setloading,setdialogType,setselectedRev
                                     </defs>
                                 </svg>
                                 <p className="h-2 w-full xl:min-w-[278px] rounded-[30px] bg-gray-200 ml-5 mr-3">
-                                    <span style={{ height: '100%', width: `${two}%`, borderRadius: '30px', backgroundColor: 'rgb(99 102 241 / var(--tw-bg-opacity))', display: 'flex' }}></span>
+                                    <span style={{ height: '100%', width: `${two}%`, borderRadius: '30px', backgroundColor: 'var(--color-primary-600)', display: 'flex' }}></span>
                                 </p>
-                                <p className="font-medium text-lg py-[1px] text-black mr-[2px]">16</p>
+                                <p className="font-medium text-lg py-px text-black mr-[2px]">{counts[2] ?? 0}</p>
                             </div>
                             <div className="flex items-center">
-                                <p className="font-medium text-lg py-[1px] text-black mr-[2px]">1</p>
+                                <p className="font-medium text-lg py-px text-black mr-[2px]">1</p>
                                 <svg width="20" height="20" viewBox="0 0 20 20" fill="none"
                                     xmlns="http://www.w3.org/2000/svg">
                                     <g clipPath="url(#clip0_12042_8589)">
@@ -187,9 +134,9 @@ const ReviewSection = ({data,reviewCount,setloading,setdialogType,setselectedRev
                                     </defs>
                                 </svg>
                                 <p className="h-2 w-full xl:min-w-[278px] rounded-[30px] bg-gray-200 ml-5 mr-3">
-                                    <span style={{ height: '100%', width: `${one}%`, borderRadius: '30px', backgroundColor: 'rgb(99 102 241 / var(--tw-bg-opacity))', display: 'flex' }}></span>
+                                    <span style={{ height: '100%', width: `${one}%`, borderRadius: '30px', backgroundColor: 'var(--color-primary-600)', display: 'flex' }}></span>
                                 </p>
-                                <p className="font-medium text-lg py-[1px] text-black mr-[2px]">8</p>
+                                <p className="font-medium text-lg py-px text-black mr-[2px]">{counts[1] ?? 0}</p>
                             </div>
                         </div>
                     </div>
@@ -221,10 +168,10 @@ const ReviewSection = ({data,reviewCount,setloading,setdialogType,setselectedRev
                                 <div className="flex items-center flex-col justify-center w-full h-full ">
                                     <button
                                     onClick={()=>setdialogType('create')}
-                                        className="rounded-full px-4 py-4 bg-indigo-600 font-semibold text-md text-white whitespace-nowrap mb-6 w-full text-center shadow-sm shadow-transparent transition-all duration-500 hover:bg-indigo-700 hover:shadow-indigo-400">Write
+                                        className="rounded-full px-4 py-4 bg-primary-600 font-semibold text-md text-white whitespace-nowrap mb-6 w-full text-center shadow-xs shadow-transparent transition-all duration-500 hover:bg-primary-700 hover:shadow-primary-400">Write
                                         A Review</button>
                                     {!allReview && <Link href={`/all-reviews/${productID}`}><button
-                                        className="rounded-full px-4 py-4 bg-white font-semibold text-md text-indigo-600 whitespace-nowrap w-full text-center shadow-sm shadow-transparent transition-all duration-500 hover:bg-indigo-100 hover:shadow-indigo-200">See
+                                        className="rounded-full px-4 py-4 bg-white font-semibold text-md text-primary-700 whitespace-nowrap w-full text-center shadow-xs shadow-transparent transition-all duration-500 hover:bg-primary-100 hover:shadow-primary-200">See
                                         All Reviews</button></Link>}
                                 </div>
                             </div>
@@ -234,9 +181,10 @@ const ReviewSection = ({data,reviewCount,setloading,setdialogType,setselectedRev
                 <div className="pb-8 border-b border-gray-200 max-xl:max-w-3xl max-xl:mx-auto">
                     <h4 className="font-manrope font-semibold text-2xl leading-10 text-black mb-6">Recent
                         Reviews</h4>
+                    {data.length === 0 && <p className="text-gray-500">No reviews yet. Bought this? Be the first to write one.</p>}
                     <div className='flex flex-col gap-5'>
                         {data.map((each,index)=>
-                            <div className='border-[1px] px-4 rounded-xl py-4' key={index}>
+                            <div className='border px-4 rounded-xl py-4' key={index}>
                             <div className="flex sm:items-center flex-col sm:flex-row justify-between  mb-4">
                                 <div className="flex gap-3 flex-col">
                                     <Stars stars={each.rating} size={40}/>
@@ -248,12 +196,12 @@ const ReviewSection = ({data,reviewCount,setloading,setdialogType,setselectedRev
                                     <h6 className="font-semibold text-lg leading-8 text-black">@{each.username}</h6>
                                     {defaultAccount.userID===each.userid && <div className='flex gap-5'><button
                                         onClick={()=>{setselectedRating(each.rating);setselectedReview(each);setdialogType('edit')}}
-                                        className="rounded-full px-4 py-2 bg-indigo-600 font-semibold text-md text-white whitespace-nowrap mb-6 w-full text-center shadow-sm shadow-transparent transition-all duration-500 hover:bg-indigo-700 hover:shadow-indigo-400">
+                                        className="rounded-full px-4 py-2 bg-primary-600 font-semibold text-md text-white whitespace-nowrap mb-6 w-full text-center shadow-xs shadow-transparent transition-all duration-500 hover:bg-primary-700 hover:shadow-primary-400">
                                         Edit Review
                                     </button>
                                     <button
                                         onClick={()=>{setselectedReview(each);setdialogType('delete')}}
-                                        className="rounded-full px-4 py-2 bg-white border-[1px] font-semibold text-md text-black whitespace-nowrap mb-6 w-full text-center shadow-sm shadow-transparent transition-all duration-500 hover:text-white hover:bg-red-400 hover:shadow-red-400">
+                                        className="rounded-full px-4 py-2 bg-white border font-semibold text-md text-black whitespace-nowrap mb-6 w-full text-center shadow-xs shadow-transparent transition-all duration-500 hover:text-white hover:bg-red-400 hover:shadow-red-400">
                                         Delete Review
                                     </button>
                                     </div>
@@ -273,20 +221,20 @@ const ReviewSection = ({data,reviewCount,setloading,setdialogType,setselectedRev
                 </div>
                 <div
                     className="flex flex-col sm:flex-row items-center justify-between pt-8  max-xl:max-w-3xl max-xl:mx-auto">
-                    {/* <p className="font-normal text-lg py-[1px] text-black">{reviewCount} reviews</p> */}
+                    {/* <p className="font-normal text-lg py-px text-black">{reviewCount} reviews</p> */}
                     {/* <form>
                         <div className="flex">
 
                             <div className="relative ">
-                                <div className=" absolute -left-0 px-2 top-0 py-2">
+                                <div className=" absolute left-0 px-2 top-0 py-2">
                                     <p className="font-normal text-lg leading-8 text-gray-500">Sort by:</p>
 
                                 </div>
                                 <input type="text"
-                                    className="block w-60 h-11 pr-4 pl-20 py-2.5 text-lg leading-8 font-medium rounded-full cursor-pointer shadow-xs text-black bg-transparent placeholder-black focus:outline-gray-200 "
+                                    className="block w-60 h-11 pr-4 pl-20 py-2.5 text-lg leading-8 font-medium rounded-full cursor-pointer shadow-2xs text-black bg-transparent placeholder-black focus:outline-gray-200 "
                                     placeholder="Most Relevant"/>
                                 <div id="dropdown-button" data-target="dropdown"
-                                    className="dropdown-toggle flex-shrink-0 cursor-pointer z-10 inline-flex items-center py-2.5 px-4 text-base font-medium text-center text-gray-900 bg-transparent absolute right-0 top-2 pl-2 "
+                                    className="dropdown-toggle shrink-0 cursor-pointer z-10 inline-flex items-center py-2.5 px-4 text-base font-medium text-center text-gray-900 bg-transparent absolute right-0 top-2 pl-2 "
                                     ><svg className="ml-2" width="12" height="7" viewBox="0 0 12 7" fill="none"
                                         xmlns="http://www.w3.org/2000/svg">
                                         <path
@@ -296,20 +244,20 @@ const ReviewSection = ({data,reviewCount,setloading,setdialogType,setselectedRev
                                     </svg>
                                 </div>
                                 <div id="dropdown"
-                                    className="absolute top-9 right-0 z-10 hidden bg-white divide-y divide-gray-100 rounded-lg shadow w-44 dark:bg-gray-700">
-                                    <ul className="py-2 text-sm text-gray-700 dark:text-gray-200"
+                                    className="absolute top-9 right-0 z-10 hidden bg-white divide-y divide-gray-100 rounded-lg shadow-sm w-44">
+                                    <ul className="py-2 text-sm text-gray-700"
                                         aria-labelledby="dropdown-button">
                                         <li>
                                             <a href="#"
-                                                className="block px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-600 dark:hover:text-white">Most Relevant</a>
+                                                className="block px-4 py-2 hover:bg-gray-100">Most Relevant</a>
                                         </li>
                                         <li>
                                             <a href="#"
-                                                className="block px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-600 dark:hover:text-white">last week</a>
+                                                className="block px-4 py-2 hover:bg-gray-100">last week</a>
                                         </li>
                                         <li>
                                             <a href="#"
-                                                className="block px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-600 dark:hover:text-white">oldest</a>
+                                                className="block px-4 py-2 hover:bg-gray-100">oldest</a>
                                         </li>
                                         
                                     </ul>

@@ -1,39 +1,32 @@
-import express, { Express, Request, Response } from 'express';
-import bodyParser from 'body-parser';
-import cors from 'cors';
-import routes from './routes';
 import 'dotenv/config';
-import helmet from 'helmet';
-import { connectDB } from './data/DB'; // Import the connectDB function
-import rateLimiterMiddleware from './middleware/rateLimit';
-import authenticateToken from './middleware/header_auth';
-const app: Express = express();
-app.set('trust proxy', true);
+import { createApp } from './app';
+import { connectDB } from './data/DB';
+import { drainEmails } from './lib/mailer';
+import { runHousekeeping } from './lib/housekeeping';
+import { migrate } from './scripts/migrate';
+import { loadSettings } from './lib/config';
+import { client } from './data/DB';
+
 const port = process.env.PORT || 3500;
 
-
-app.use(rateLimiterMiddleware);
-app.use(bodyParser.json({limit:'100kb'}));
-app.use(helmet());
-const origin_url:string = process.env.FRONTEND_SERVER_ORIGIN as string;
-const corsOptions = {
-  origin: origin_url,
-  methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
-  credentials: true, // Enable cookies and authentication headers (if needed)
-};
-app.use(express.urlencoded({ extended: false }));
-app.use(cors(corsOptions));
-app.use(authenticateToken);
-app.get('/', (req: Request, res: Response) => {
-  res.status(200).json({ message: 'Success' });
-});
-app.use('/api', routes);
-// Function to start the server
 const startServer = async () => {
   await connectDB();
-  app.listen(port, () => {
+  if (process.env.AUTO_MIGRATE !== 'false') {
+    const applied = await migrate(client);
+    if (applied.length) console.log(`[db]: applied migrations: ${applied.join(', ')}`);
+  }
+  await loadSettings();
+  // Other instances may save settings too; pick those up without a restart.
+  setInterval(() => { loadSettings().catch(err => console.error('settings refresh failed', err)); }, 60_000).unref();
+  const server = createApp().listen(port, () => {
     console.log(`[server]: Server is running at Port ${port}`);
   });
+  // Hourly: prune stale rows and send abandoned-cart reminders. Not in test runs.
+  const timer = setInterval(runHousekeeping, 60 * 60 * 1000);
+  timer.unref();
+  const shutdown = () => server.close(() => { clearInterval(timer); void drainEmails().finally(() => process.exit(0)); });
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 };
 
 startServer();

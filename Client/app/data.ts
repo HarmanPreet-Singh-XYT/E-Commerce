@@ -1,44 +1,45 @@
+import { COMPANY_ADDRESS, STORE_NAME, SUPPORT_EMAIL, SUPPORT_PHONE } from '@/Helpers/store';
 import { title } from "process";
 
 const topCat = [{
-    imgLink:'https://codewithsadee.github.io/anon-ecommerce-website/assets/images/icons/dress.svg',
+    imgLink:'/assets/dress.svg',
     name:"DRESS & FROCK",
     quantity:53,
     showLink:"/sub-category/fashion/dress-&-frock"
 },{
-    imgLink:'https://codewithsadee.github.io/anon-ecommerce-website/assets/images/icons/coat.svg',
+    imgLink:'/assets/coat.svg',
     name:"INNERWEAR",
     quantity:58,
     showLink:"/sub-category/fashion/innerwear"
 },{
-    imgLink:'https://codewithsadee.github.io/anon-ecommerce-website/assets/images/icons/glasses.svg ',
+    imgLink:'/assets/glasses.svg ',
     name:"SUNGLASSES",
     quantity:32,
     showLink:"/sub-category/men/sunglasses"
 },{
-    imgLink:'https://codewithsadee.github.io/anon-ecommerce-website/assets/images/icons/shorts.svg',
+    imgLink:'/assets/shorts.svg',
     name:"SHORTS & JEANS",
     quantity:42,
     showLink:"/sub-category/fashion/shorts-&-jeans"
 },{
-    imgLink:'https://codewithsadee.github.io/anon-ecommerce-website/assets/images/icons/tee.svg',
+    imgLink:'/assets/tee.svg',
     name:"T-SHIRTS",
     quantity:12,
     showLink:"/sub-category/fashion/TShirt"
 },
 {
-    imgLink:'https://codewithsadee.github.io/anon-ecommerce-website/assets/images/icons/jacket.svg',
+    imgLink:'/assets/jacket.svg',
     name:"JACKET",
     quantity:63,
     showLink:"/sub-category/men/jacket"
 },
 {
-    imgLink:'https://codewithsadee.github.io/anon-ecommerce-website/assets/images/icons/watch.svg',
+    imgLink:'/assets/watch.svg',
     name:"SMART WATCH",
     quantity:42,
     showLink:"/sub-category/electronics/smart-watch"
 },{
-    imgLink:'https://codewithsadee.github.io/anon-ecommerce-website/assets/images/icons/hat.svg',
+    imgLink:'/assets/hat.svg',
     name:"HAIR GEL",
     quantity:29,
     showLink:"/sub-category/cosmetics/hair-gel"
@@ -191,7 +192,7 @@ const navBtns = [
 ];
 const leftStatus = [
     {
-        imgLink:"https://codewithsadee.github.io/anon-ecommerce-website/assets/images/icons/dress.svg",
+        imgLink:"/assets/dress.svg",
         title:"Clothes",
         links:[
             {
@@ -217,7 +218,7 @@ const leftStatus = [
         ]
     },
     {
-        imgLink:"https://codewithsadee.github.io/anon-ecommerce-website/assets/images/icons/shoes.svg",
+        imgLink:"/assets/shoes.svg",
         title:"Footwear",
         links:[
             {
@@ -243,7 +244,7 @@ const leftStatus = [
         ]
     },
     {
-        imgLink:"https://codewithsadee.github.io/anon-ecommerce-website/assets/images/icons/jewelry.svg",
+        imgLink:"/assets/jewelry.svg",
         title:"Jewelry",
         links:[
             {
@@ -264,7 +265,7 @@ const leftStatus = [
         ]
     },
     {
-        imgLink:"https://codewithsadee.github.io/anon-ecommerce-website/assets/images/icons/perfume.svg",
+        imgLink:"/assets/perfume.svg",
         title:"Perfume",
         links:[
             {
@@ -285,7 +286,7 @@ const leftStatus = [
         ]
     },
     {
-        imgLink:"https://codewithsadee.github.io/anon-ecommerce-website/assets/images/icons/cosmetics.svg",
+        imgLink:"/assets/cosmetics.svg",
         title:"Cosmetics",
         links:[
             {
@@ -311,7 +312,7 @@ const leftStatus = [
         ]
     },
     {
-        imgLink:"https://codewithsadee.github.io/anon-ecommerce-website/assets/images/icons/glasses.svg",
+        imgLink:"/assets/glasses.svg",
         title:"Men",
         links:[
             {
@@ -327,7 +328,7 @@ const leftStatus = [
         ]
     },
     {
-        imgLink:"https://codewithsadee.github.io/anon-ecommerce-website/assets/images/icons/bag.svg",
+        imgLink:"/assets/bag.svg",
         title:"Bags",
         links:[
             {
@@ -465,6 +466,10 @@ const footerSections = [
                 link: "/contact"
             },
             {
+                title: "FAQ",
+                link: "/faq"
+            },
+            {
                 title: "Our Services",
                 link: "/our-services"
             }
@@ -498,9 +503,10 @@ const footerSections = [
     {
         sectionName: 'Contact',
         items: [
-            {title:'419 State 414 Rte Beaver Dams, New York(NY), 14812, USA',link:"#"},
-            {title:'(607) 936-8058',link:"#"},
-            {title:'Example@Gmail.Com',link:"#"}
+            ...(COMPANY_ADDRESS ? [{title: COMPANY_ADDRESS.split('|').map(l => l.trim()).join(', '), link: '/contact'}] : []),
+            ...(SUPPORT_PHONE ? [{title: SUPPORT_PHONE, link: `tel:${SUPPORT_PHONE}`}] : []),
+            ...(SUPPORT_EMAIL ? [{title: SUPPORT_EMAIL, link: `mailto:${SUPPORT_EMAIL}`}] : []),
+            {title: 'Send us a message', link: '/contact'}
         ]
     }
 ];
@@ -545,16 +551,16 @@ const currentEvent = {
     eventLink:''
 }
 const testimonial = {
-    imgLink:'https://codewithsadee.github.io/anon-ecommerce-website/assets/images/testimonial-1.jpg',
+    imgLink:'/assets/testimonial-1.jpg',
     name:'ALAN DOE',
     position:'CEO & Founder Invision',
-    description:'Lorem ipsum dolor sit amet consectetur Lorem ipsum dolor dolor sit amet.'
+    description:'Quality products, fair prices, and fast delivery.'
 }
 const categoryDropDown = [
     {
         title:'Electronics',
         catLink:"/electronics",
-        imgLink:"https://codewithsadee.github.io/anon-ecommerce-website/assets/images/electronics-banner-1.jpg",
+        imgLink:"/assets/electronics-banner-1.jpg",
         imgAlt:"",
         imgRedirectLink:"",
         subCategories:[
@@ -583,7 +589,7 @@ const categoryDropDown = [
     {
         title:"Men's",
         catLink:"/men",
-        imgLink:"https://codewithsadee.github.io/anon-ecommerce-website/assets/images/mens-banner.jpg",
+        imgLink:"/assets/mens-banner.jpg",
         imgAlt:"",
         imgRedirectLink:"",
         subCategories:[
@@ -612,7 +618,7 @@ const categoryDropDown = [
     {
         title:"Women's",
         catLink:"/women",
-        imgLink:"https://codewithsadee.github.io/anon-ecommerce-website/assets/images/womens-banner.jpg",
+        imgLink:"/assets/womens-banner.jpg",
         imgAlt:"",
         imgRedirectLink:"",
         subCategories:[
@@ -641,7 +647,7 @@ const categoryDropDown = [
     {
         title:'Electronics',
         catLink:"/electronics",
-        imgLink:"https://codewithsadee.github.io/anon-ecommerce-website/assets/images/electronics-banner-2.jpg",
+        imgLink:"/assets/electronics-banner-2.jpg",
         imgAlt:"",
         imgRedirectLink:"",
         subCategories:[
@@ -710,13 +716,13 @@ const aboutUS= {
     section1:[
         {
             title:"About Us",
-            description:"Welcome to [Your E-commerce Site Name], your ultimate destination for all things [your niche or industry]. Founded [year], we are passionate about delivering exceptional products and unparalleled shopping experiences to our customers worldwide.",
+            description:"Welcome to " + STORE_NAME + ", your ultimate destination for quality products at fair prices. We are passionate about delivering exceptional products and unparalleled shopping experiences to our customers worldwide.",
             imgLink:"about.jpg",
             imgAlt:""
         },
         {
             title:"Our Story",
-            description:"At [Your E-commerce Site Name], our journey began with a simple yet powerful vision: to redefine the online shopping experience. What started as a small venture has grown into a thriving e-commerce platform, serving customers across the globe with a diverse range of high-quality products.",
+            description:"At " + STORE_NAME + ", our journey began with a simple yet powerful vision: to redefine the online shopping experience. What started as a small venture has grown into a thriving e-commerce platform, serving customers across the globe with a diverse range of high-quality products.",
             imgLink:"about-1.jpg",
             imgAlt:""
         },
@@ -761,14 +767,14 @@ const aboutUS= {
         title:"Get in Touch",
         description:[
             "We value transparency and open communication with our customers. If you have any questions, feedback, or inquiries, we encourage you to reach out to our dedicated customer support team. We are here to assist you every step of the way.",
-            "Thank you for choosing [Your E-commerce Site Name]. We look forward to serving you and helping you discover the joy of shopping online."
+            "Thank you for choosing " + STORE_NAME + ". We look forward to serving you and helping you discover the joy of shopping online."
         ]
     }
 }
 const availableCategories = [
     {
         title: 'fashion',
-        banners:["https://i.pinimg.com/736x/71/c0/90/71c090c1ee401a79f7b84c086fa04063.jpg","https://www.apetogentleman.com/wp-content/uploads/2022/05/FALL-WINTER-TRENDS.jpg","https://assets.vogue.com/photos/614a24383c6a255bbac856d8/master/w_2560%2Cc_limit/00_story.jpg"],
+        banners:["/assets/71c090c1ee401a79f7b84c086fa04063.jpg","/assets/FALL-WINTER-TRENDS.jpg","/assets/00_story.jpg"],
         subcategories: [
             { title: 'T-Shirt', link: '/TShirt' },
             { title: 'Shirts', link: '/shirts' },
@@ -781,7 +787,7 @@ const availableCategories = [
     },
     {
         title: 'footwear',
-        banners:["https://www.india.com/wp-content/uploads/2017/08/footwear.jpg","https://images.moneycontrol.com/static-mcnews/2020/04/footwear-28042020.jpg?impolicy=website&width=1600&height=900","https://www.airwavesf.com/wp-content/uploads/2022/06/79589-645-collecting-sneakers-and-photography-a-collection-of-limited-editions-and-exclusive-models-combination_t20_Op1ydp.jpg"],
+        banners:["/assets/footwear.jpg","/assets/footwear-28042020.jpg","/assets/79589-645-collecting-sneakers-and-photography-a-collection-of-limited-editions-and-exclusive-models-combination_t20_Op1ydp.jpg"],
         subcategories: [
             { title: 'Sport', link: '/sport' },
             { title: 'Formal', link: '/formal' },
@@ -797,7 +803,7 @@ const availableCategories = [
     },
     {
         title: 'jewellery',
-        banners:["https://www.mygoldguide.in/sites/default/files/Indo-wester_%20look_Cocktail_parties_01.jpg","https://kiyajewellery.in/cdn/shop/files/351494422_600067025526915_1828569725887026248_n_copy.jpg?v=1713783276&width=3840","https://www.truesilver.co.in/cdn/shop/articles/6_Stunning_Jewellery_for_Western_Wear.jpg?v=1695726468"],
+        banners:["/assets/Indo-wester_-20look_Cocktail_parties_01.jpg","/assets/6_Stunning_Jewellery_for_Western_Wear.jpg"],
         subcategories: [
             { title: 'Necklace', link: '/necklace' },
             { title: 'Earrings', link: '/earrings' },
@@ -812,7 +818,7 @@ const availableCategories = [
     },
     {
         title: 'cosmetics',
-        banners:["https://www.cosmeticsdesign.com/var/wrbm_gb_food_pharma/storage/images/media/images/news-photogalleries/786041/color-cosmetics/15607895-1-eng-GB/Color-cosmetics.jpg","https://img.etimg.com/thumb/width-1600,height-900,imgsize-55008,resizemode-75,msid-102292994/industry/cons-products/fashion-/-cosmetics-/-jewellery/indians-spent-over-rs-5000-cr-on-cosmetics-sector-may-gain-as-more-women-go-to-work-study.jpg","https://lh3.googleusercontent.com/proxy/9nWZ4LOknTOPQgXzTZ0Q9VT6_WzLd8dmLgIkfZYiQgWuuOWXc7Gk6cfdzfjdUpbpiwPD6nIdy6jlIas_EUBibRUWWwxlvZxrNMJmFcSqdF1YB943"],
+        banners:["/assets/indians-spent-over-rs-5000-cr-on-cosmetics-sector-may-gain-as-more-women-go-to-work-study.jpg","https://lh3.googleusercontent.com/proxy/9nWZ4LOknTOPQgXzTZ0Q9VT6_WzLd8dmLgIkfZYiQgWuuOWXc7Gk6cfdzfjdUpbpiwPD6nIdy6jlIas_EUBibRUWWwxlvZxrNMJmFcSqdF1YB943"],
         subcategories: [
             { title: 'Shampoo', link: '/shampoo' },
             { title: 'Bodywash', link: '/bodywash' },
@@ -832,7 +838,7 @@ const availableCategories = [
     },
     {
         title: 'electronics',
-        banners:["https://i.pinimg.com/originals/d2/b9/40/d2b940959caadeaf591041c70ab7a0ab.png","https://d1csarkz8obe9u.cloudfront.net/posterpreviews/gaming-computer-banner-sale-design-template-4eee9f783ef62e0f7122e9ae7828bec1_screen.jpg?ts=1659604125","https://d1csarkz8obe9u.cloudfront.net/posterpreviews/computer-accessories-template-design-129534fcc8ab7b353cd7627bac2ec34e_screen.jpg?ts=1659516861"],
+        banners:["/assets/d2b940959caadeaf591041c70ab7a0ab.png","/assets/gaming-computer-banner-sale-design-template-4eee9f783ef62e0f7122e9ae7828bec1_screen.jpg","/assets/computer-accessories-template-design-129534fcc8ab7b353cd7627bac2ec34e_screen.jpg"],
         subcategories: [
             { title: 'Laptops', link: '/laptop' },
             { title: 'Tablets', link: '/tablet' },
@@ -869,43 +875,43 @@ const serviceFeatures = [
     {
         title: 'Worldwide Delivery',
         description: "Enjoy our comprehensive global shipping services, designed to bring your favorite products right to your doorstep, no matter where you are. We partner with top logistics companies to ensure your order reaches you safely and promptly, providing you with a seamless shopping experience from anywhere in the world.",
-        imgLink: 'https://cdn.pixabay.com/photo/2014/04/03/11/55/globe-312563_640.png',
+        imgLink: '/assets/globe-312563_640.png',
         imgAlt: 'Globe with delivery arrows',
     },
     {
         title: 'Free Shipping on Orders Over $100',
         description: "Shop to your heart's content and take advantage of our special offer: free shipping on all orders over $100. Whether you're buying gifts for loved ones or treating yourself, you'll save on shipping costs, making your shopping experience even more enjoyable. Spend more, save more with us!",
-        imgLink: 'https://img.freepik.com/premium-vector/delivery-order-illustration-modern-flat-style_529804-22.jpg',
+        imgLink: '/assets/delivery-order-illustration-modern-flat-style_529804-22.jpg',
         imgAlt: 'Shipping box with dollar sign',
     },
     {
         title: 'Next Day Delivery',
         description: "Need your items in a hurry? With our next day delivery service, you can receive your order the very next day! This service is available for orders in tier-1 cities, ensuring that you never have to wait long for your essential items. Fast, reliable, and convenient delivery right to your door.",
-        imgLink: 'https://cdn-icons-png.freepik.com/512/1254/1254262.png',
+        imgLink: '/assets/1254262.png',
         imgAlt: 'Clock with delivery truck',
     },
     {
         title: 'Next Day Delivery for Tier-1 Cities',
         description: "Our next day delivery service is exclusively available for customers in tier-1 cities. This means you can enjoy the speed and convenience of receiving your orders within 24 hours, perfect for those last-minute needs or urgent purchases. Experience the ultimate in fast delivery with our premium service.",
-        imgLink: 'https://img.freepik.com/free-vector/gradient-international-trade_23-2149150716.jpg',
+        imgLink: '/assets/gradient-international-trade_23-2149150716.jpg',
         imgAlt: 'Map highlighting tier-1 cities',
     },
     {
         title: 'Best Online Support',
         description: "Our customer support team is dedicated to providing you with the best service possible. Available from 8AM to 11PM, our knowledgeable and friendly representatives are here to assist you with any inquiries or issues you may have. We're committed to ensuring your shopping experience is smooth and enjoyable.",
-        imgLink: 'https://img.freepik.com/free-vector/hand-drawn-flat-design-omnichannel-illustration_23-2149360245.jpg?size=626&ext=jpg&ga=GA1.1.1141335507.1718496000&semt=ais_user',
+        imgLink: '/assets/hand-drawn-flat-design-omnichannel-illustration_23-2149360245.jpg',
         imgAlt: 'Headset with customer service icon',
     },
     {
         title: 'Easy & Free Return',
         description: "Shop with confidence knowing that our easy and free return policy has you covered. If you're not completely satisfied with your purchase, you can return it hassle-free. We aim to make the return process as straightforward as possible, giving you peace of mind with every order.",
-        imgLink: 'https://atlanticcourier.net/static/images/testimonials-atlantic-courier.jpg',
+        imgLink: '/assets/testimonials-atlantic-courier.jpg',
         imgAlt: 'Return package with arrow',
     },
     {
         title: '30% Money Back Guarantee',
         description: "Enjoy added assurance with our 30% money back guarantee on orders over $100. If you're not fully satisfied with your purchase, we'll refund 30% of your order value. This guarantee underscores our commitment to your satisfaction and ensures that you can shop with complete confidence.",
-        imgLink: 'https://cdni.iconscout.com/illustration/premium/thumb/cashback-3465499-2912113.png?f=webp',
+        imgLink: '/assets/cashback-3465499-2912113.png',
         imgAlt: 'Money back symbol',
     },
 ];

@@ -1,3 +1,4 @@
+import { money } from '@/components/Admin/format';
 import formatDate from '@/app/api/dateConvert';
 import { orderDetailHandler } from '@/app/api/orders';
 import React, { useLayoutEffect, useRef, useState } from 'react'
@@ -6,6 +7,7 @@ import Loading from '../Loading';
 import Link from 'next/link';
 import OrderNotFound from './OrderNotFound';
 import NotLoggedin from './NotLoggedin';
+import OrderActions from './OrderActions';
 // Interface for address
 interface Address {
   username: string;
@@ -46,6 +48,12 @@ interface Order {
   shippingaddress: Address;
   colorname: string | null;
   sizename: string | null;
+  subtotal?: string | null;
+  discount_amount?: string | null;
+  tax_amount?: string | null;
+  coupon_code?: string | null;
+  gift_card_amount?: string | null;
+  items?: { productid: number; title: string; quantity: number; unit_price: string }[];
 }
 const emptyOrder: Order = {
   orderid: 0,
@@ -108,11 +116,16 @@ const OrderDetail = () => {
     const subTotalWithoutTax = (parseFloat(data.price) * 0.82) * data.quantity; // 100% - 18% tax
     const discount = (parseFloat(data.price) - parseFloat(data.discount)) * data.quantity;
     const totalAmount = subTotalWithoutTax - discount + shipping + taxes + paymentCharge.current; // Assuming paymentCharge is 0 for simplicity
-    const formattedSubTotal = subTotalWithoutTax.toFixed(2);
+    // Orders placed since pricing was stored on the order show exactly what was charged.
+    const stored = data.subtotal != null;
+    const storedTax = parseFloat(data.tax_amount ?? '0');
+    const storedDiscount = parseFloat(data.discount_amount ?? '0');
+    const storedCodFee = stored ? Math.max(0, parseFloat(data.totalamount) - (parseFloat(data.subtotal as string) - storedDiscount + shipping + storedTax)) : 0;
+    const formattedSubTotal = stored ? parseFloat(data.subtotal as string).toFixed(2) : subTotalWithoutTax.toFixed(2);
     const formattedShipping = shipping.toFixed(2);
     const formattedTaxes = taxes.toFixed(2);
-    const formattedDiscount = discount.toFixed(2);
-    const formattedTotalAmount = totalAmount.toFixed(2);
+    const formattedDiscount = stored ? storedDiscount.toFixed(2) : discount.toFixed(2);
+    const formattedTotalAmount = stored ? parseFloat(data.totalamount).toFixed(2) : totalAmount.toFixed(2);
     const params = useParams<{ orderid: string }>()
     async function fetchData(){
       const response = await orderDetailHandler(params.orderid);
@@ -146,8 +159,8 @@ const OrderDetail = () => {
       {(dataChecked.current && !found.current && loggedIn.current) && <OrderNotFound/>}
       {(dataChecked.current && found.current && loggedIn.current) && <div className="2xl:w-4/6 mx-auto p-4 bg-white rounded-lg mt-10 mb-10">
         <h2 className="text-4xl font-medium mb-12">Your Order Details</h2>
-        <div className="text-lg font-medium mb-4">Order <span className='font-semibold'>#{data.order_code}{data.orderid}</span></div>
-        <div className="text-gray-700 mb-8 text-lg">Thank you for shipping with us!</div>
+        <div className="text-lg font-medium mb-4">Order <span className='font-semibold'>#{data.orderid}</span></div>
+        <div className="text-gray-700 mb-8 text-lg">Thank you for shopping with us!</div>
         
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8">
           <div className="border p-8 rounded-xl gap-6 flex flex-col">
@@ -192,7 +205,7 @@ const OrderDetail = () => {
               </div>
               <div className='flex flex-col gap-2'>
                 <p className='text-silver'>Phone Number</p>
-                <p className='font-medium'>+91 {data.mobile_number}</p>
+                <p className='font-medium'>{data.mobile_number}</p>
               </div>
             </div>
           </div>
@@ -213,8 +226,19 @@ const OrderDetail = () => {
           </div>
         </div>
         
-        <div className="p-4 mb-8 flex flex-col gap-4">
-          <div className="flex border-[1px] min-h-[150px] rounded-xl px-6 py-6 items-center mb-4">
+        {data.items && data.items.length > 1 && (
+          <div className="p-4 mb-8 flex flex-col gap-3">
+            <h3 className="font-semibold text-xl">Items in this order</h3>
+            {data.items.map((it) => (
+              <Link key={it.productid} href={`/product/${it.productid}`} className="flex justify-between border rounded-xl px-6 py-4 hover:bg-gray-50">
+                <span className="font-medium">{it.title} <span className="text-silver">&times; {it.quantity}</span></span>
+                <span className="font-semibold">{money((parseFloat(it.unit_price) * it.quantity).toFixed(2))}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+        <div className={`p-4 mb-8 flex flex-col gap-4 ${data.items && data.items.length > 1 ? "hidden" : ""}`}>
+          <div className="flex border min-h-[150px] rounded-xl px-6 py-6 items-center mb-4">
             <Link href={`/product/${data.productid}`}><img src={data.imglink} alt={data.imgalt} width={100} height={100} className="mr-10 bg-gray-50 rounded-xl"/></Link>
             <div className='flex flex-col gap-5 sm:gap-0 sm:flex-row justify-between w-full items-center'>
               <div className={`flex flex-col ${(data.sizename != null || data.colorname != null) ? 'gap-1' : 'gap-5'}`}>
@@ -223,40 +247,45 @@ const OrderDetail = () => {
                 {data.colorname != null && <p className='text-sm font-medium'>Color: <span className='font-semibold'>{data.colorname}</span></p>}
                 <p className='text-lg text-silver'>Quantity: <span className='text-black font-semibold'>{data.quantity}</span></p>
               </div>
-              <p className='font-medium text-3xl'>${data.discount}</p>
+              <p className='font-medium text-3xl'>{money(data.discount)}</p>
             </div>
           </div>
         </div>
         
-        <div className="flex flex-col border-[1px] rounded-xl px-6 py-6 gap-5">
+        <div className="flex flex-col border rounded-xl px-6 py-6 gap-5">
           <div className='flex justify-between'>
             <p className='text-lg text-silver'>Subtotal</p>
-            <p className='text-xl font-semibold'>${formattedSubTotal}</p>
+            <p className='text-xl font-semibold'>{money(formattedSubTotal)}</p>
           </div>
           <div className='flex justify-between'>
             <p className='text-lg text-silver'>Shipping Charge</p>
-            <p className='text-xl font-semibold'>${formattedShipping}</p>
+            <p className='text-xl font-semibold'>{money(formattedShipping)}</p>
           </div>
           {dataVar.current.paymentmethod==='Payment on Delivery' &&
           <div className='flex justify-between'>
             <p className='text-lg text-silver'>Payment Processing Charge</p>
-            <p className='text-xl font-semibold'>${paymentCharge.current}</p>
+            <p className='text-xl font-semibold'>{money(stored ? storedCodFee.toFixed(2) : paymentCharge.current)}</p>
           </div>
           }
+          {(!stored || storedTax > 0) && <div className='flex justify-between'>
+            <p className='text-lg text-silver'>{stored ? 'Sales tax' : 'Taxes'}</p>
+            <p className='text-xl font-semibold'>{money(stored ? storedTax.toFixed(2) : formattedTaxes)}</p>
+          </div>}
           <div className='flex justify-between'>
-            <p className='text-lg text-silver'>Taxes</p>
-            <p className='text-xl font-semibold'>${formattedTaxes}</p>
+            <p className='text-lg text-silver'>{stored ? `Discount${data.coupon_code ? ` (${data.coupon_code})` : ''}` : 'Discount'}</p>
+            <p className='text-xl font-semibold'>{money(formattedDiscount)}</p>
           </div>
-          <div className='flex justify-between'>
-            <p className='text-lg text-silver'>Discount</p>
-            <p className='text-xl font-semibold'>${formattedDiscount}</p>
-          </div>
-          <div className='w-full h-[1px] bg-gray-100'></div>
+          <div className='w-full h-px bg-gray-100'></div>
           <div className='flex justify-between'>
             <p className='text-2xl font-medium'>Total</p>
-            <p className='font-semibold text-2xl'>${formattedTotalAmount}</p>
+            <p className='font-semibold text-2xl'>{money(formattedTotalAmount)}</p>
           </div>
+          {parseFloat(data.gift_card_amount ?? '0') > 0 && <div className='flex justify-between'>
+            <p className='text-lg text-silver'>Paid by gift card</p>
+            <p className='text-xl font-semibold'>-${parseFloat(data.gift_card_amount as string).toFixed(2)}</p>
+          </div>}
         </div>
+        <OrderActions orderId={data.orderid} onChanged={fetchData}/>
       </div>}
       </div>
   )

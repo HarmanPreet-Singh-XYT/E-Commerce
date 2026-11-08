@@ -1,4 +1,5 @@
 "use client"
+import { money } from '@/components/Admin/format';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { leftStatus } from '@/app/data';
 import Stars from '../ProductUi/Stars';
@@ -41,14 +42,14 @@ const SidebarS = () => {
     return (
         <>
             <div className='hidden lg:flex-col lg:flex ml-auto'>
-                <div className='border-[1px] rounded-xl h-auto w-[220px] xl:w-[320px] p-[15px]'>
+                <div className='border rounded-xl h-auto w-[220px] xl:w-[320px] p-[15px]'>
                     <p className='tracking-[2px] font-semibold text-davysilver mb-4'>CATEGORY</p>
                     {leftStatus.map((stat, index) =>
                         <div key={index}>
                             <div
-                                className={`flex text-base mb-4 cursor-pointer ${collapsedIndex === index ? 'border-b-[1px]' : ''}`}
+                                className={`flex text-base mb-4 cursor-pointer ${collapsedIndex === index ? 'border-b' : ''}`}
                                 onClick={() => {handleToggle(index)}}>
-                                <div className='flex justify-between items-center w-[100%] text-[20px]'>
+                                <div className='flex justify-between items-center w-full text-[20px]'>
                                     <div className='flex justify-center items-center'>
                                         <img className='h-[20px] w-[20px] mr-2' src={stat.imgLink} alt={stat.title} />
                                         <p className='text-[16px] font-medium text-silver tracking-[1px]'>{stat.title}</p>
@@ -57,12 +58,12 @@ const SidebarS = () => {
                                 </div>
                             </div>
                             <div
-                                className={`transition-[max-height] duration-[400ms] ease-linear overflow-hidden ${
+                                className={`transition-[max-height] duration-400 ease-linear overflow-hidden ${
                                     collapsedIndex === index ? 'max-h-[160px]' : 'max-h-0'
                                 }`}
                             >
                                 {(
-                                    <div className='border-b-[1px] pb-2'>
+                                    <div className='border-b pb-2'>
                                         {stat.links.map((link, linkIndex) =>
                                             <a href={link.link} key={linkIndex} className='flex justify-between mt-1 items-center text-silver hover:text-black'>
                                                 <p className='tracking-[1px]'>{link.title}</p>
@@ -94,8 +95,8 @@ const SidebarS = () => {
                                         {each.rating > 0 && <p className='text-sm text-silver'>{each.rating}</p>}
                                     </div>
                                     <div className='flex items-center'>
-                                        <p className='text-sm line-through text-silver'>${each.price}</p>
-                                        <p className='text-base font-semibold ml-4 text-davysilver'>${each.discount}</p>
+                                        <p className='text-sm line-through text-silver'>{money(each.price)}</p>
+                                        <p className='text-base font-semibold ml-4 text-davysilver'>{money(each.discount)}</p>
                                     </div>
                                 </div>
                             </div>

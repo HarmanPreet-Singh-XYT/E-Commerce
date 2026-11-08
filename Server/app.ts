@@ -1,0 +1,37 @@
+import express, { Express, Request, Response } from 'express';
+import bodyParser from 'body-parser';
+import cors from 'cors';
+import helmet from 'helmet';
+import routes from './routes';
+import webhooks from './routes/webhooks';
+import rateLimiterMiddleware from './middleware/rateLimit';
+import authenticateToken from './middleware/header_auth';
+
+/** Builds the Express app without listening, so tests can drive it with supertest. */
+export const createApp = (): Express => {
+  const app: Express = express();
+  // Only trust X-Forwarded-For from proxies you operate (e.g. TRUST_PROXY=loopback or 1). The default
+  // trusts none, so clients can't spoof their address to dodge rate limits.
+  const trust = process.env.TRUST_PROXY;
+  app.set('trust proxy', trust === undefined || trust === '' || trust === 'false' ? false : /^\d+$/.test(trust) ? Number(trust) : trust === 'true' ? true : trust);
+
+  // Stripe calls this directly: it has no x-api-secret and needs the raw
+  // body for signature verification, so it mounts before auth and JSON parsing.
+  app.use('/api/webhooks/stripe', webhooks);
+
+  app.use(rateLimiterMiddleware);
+  app.use(bodyParser.json({ limit: '100kb' }));
+  app.use(helmet());
+  app.use(express.urlencoded({ extended: false }));
+  app.use(cors({
+    origin: process.env.FRONTEND_SERVER_ORIGIN as string,
+    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
+    credentials: true,
+  }));
+  app.use(authenticateToken);
+  app.get('/', (_req: Request, res: Response) => {
+    res.status(200).json({ message: 'Success' });
+  });
+  app.use('/api', routes);
+  return app;
+};

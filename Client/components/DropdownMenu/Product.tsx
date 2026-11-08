@@ -25,12 +25,12 @@ const Product = ({ options }:{options:option[]}) => {
         opacity: opacity,
         transition: 'margin-top 0.2s ease-in-out, opacity 0.3s ease-in-out'
       }}
-      className="z-30 bg-white divide-y divide-gray-100 rounded-lg absolute shadow drop-shadow-xl w-52 py-4 px-2"
+      className="z-30 bg-white divide-y divide-gray-100 rounded-lg absolute shadow-sm drop-shadow-xl w-52 py-4 px-2"
     >
       <ul className="py-0 text-sm" aria-labelledby="dropdownUserAvatarButton">
         {options.map((each, index) => (
           <li key={index}>
-            <a href={each.link} className="block px-4 py-2 text-base text-silver hover:text-salmon">
+            <a href={each.link} className="block px-4 py-2 text-base text-silver hover:text-primary-700">
               {each.title}
             </a>
           </li>

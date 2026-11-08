@@ -23,6 +23,26 @@ Welcome to the repository for our full-stack E-Commerce platform built using the
 - **User Dashboard & Order Tracking:** Interactive checkout tracking, transaction status, history, and detail pages.
 - **Active Review & Rating Engine:** Auto-recalculates average ratings, updates product metrics, and feeds homepage product selection algorithms dynamically.
 
+### Operations & Back Office
+- **Admin Panel (`/admin`):** dashboard (revenue, orders by status, low stock, top sellers), order management, product price/stock editing, returns queue, and coupon management. Access is role-based and re-checked against the database on every request.
+- **Order Lifecycle:** Confirmed → Processing → Shipped → Delivered, plus Cancelled / Failed / Refunded, with a full status history and tracking numbers. Customers can cancel before shipping and request returns after delivery.
+- **Payments done properly:** Stripe is the source of truth. Orders are created from a server-side snapshot of the PaymentIntent (the browser can't claim a payment succeeded), a signature-verified webhook confirms/fails payments and syncs refunds, and everything is idempotent.
+- **Inventory:** stock is decremented atomically inside the checkout transaction (no overselling under concurrency) and restored on cancellation, failed payment or received return.
+- **Refunds & Returns:** full or partial refunds (card refunds go through Stripe), return requests with an approval workflow.
+- **Coupons, Shipping & Tax:** percentage coupons (caps, minimums, usage limits, per-customer single use, free shipping), configurable flat shipping, free-shipping threshold, COD fee and tax rate. One pricing function computes quotes, charges and stored totals so they can't disagree.
+- **Gift cards:** admins issue cards (generated, unambiguous codes); customers apply one at checkout. It pays what it can, the rest goes to card or cash on delivery, and a card that covers everything completes the order without a payment step. The balance is taken atomically with the order (two checkouts can't spend the same money) and put back exactly once on cancellation, failed payment or full refund.
+- **Storefront essentials:** product listings with sorting and pagination, "Sold out" / "Only N left" states, blog with shareable article URLs, FAQ, 404/error/loading pages, per-page titles, addresses for any country, wishlist-to-cart, a one-click unsubscribe from promotional email, and admin tools to edit products after creation (images, colours, sizes), see customers and the contact inbox, and export orders/customers/products as CSV.
+- **Store identity:** set `NEXT_PUBLIC_STORE_NAME`, `NEXT_PUBLIC_COMPANY_NAME`, `NEXT_PUBLIC_SUPPORT_EMAIL`, `NEXT_PUBLIC_SUPPORT_PHONE`, `NEXT_PUBLIC_COMPANY_ADDRESS` (pipe-separated lines) and `NEXT_PUBLIC_SOCIAL_*`; unset details are left out rather than faked. These are compiled in at build time.
+- **Transactional Email:** order confirmation, shipped (with tracking), delivered, cancelled, refund, payment-failed and return updates; sends are logged in `email_log` and a mail outage never fails an order.
+- **Guest checkout & guest cart:** logged-out visitors can build a multi-item cart (kept in their browser, per colour/size, surviving reloads) and check out without an account. Each guest gets an isolated 2-hour session, the receipt goes to their email with a signed link to track the order, and no guest session can ever see another customer's data. If the visitor signs in instead, their cart is merged into their account.
+- **Accounts & privacy:** email confirmation before ordering, password changes need the current password, a reset signs out every session, and customers can download all their data or delete their account (orders are kept, anonymised, for accounting).
+- **Catalogue management:** admin UI to add products, archive/restore them (hidden from the store, order history kept) and manage categories.
+- **Shipping:** rates by destination country with free-shipping thresholds, plus carrier selection (UPS, FedEx, USPS, DHL, Royal Mail) with tracking links in emails and order pages.
+- **Documents & SEO:** PDF invoices, sitemap.xml, robots.txt, and server-rendered product metadata with schema.org structured data.
+- **Marketing:** abandoned-cart reminders to customers who opted in (one email per cart state).
+- **Currency:** one store currency, set with `CURRENCY`/`LOCALE`, used for payments, emails and invoices.
+- **Quality:** database migrations, 331 server integration tests (real Postgres, signed Stripe webhooks), 84 real-browser end-to-end tests, and CI.
+
 ### Supporting Pages
 - **Category Specific Pages & Subcategory Lists**
 - **Company Blog**
@@ -54,11 +74,15 @@ npm install
 
 ### 4. Setup Local Databases
 1. Create a PostgreSQL database named `ecommerce`.
-2. Import the initial database schema and seed data:
+2. Restore the initial schema and seed data. `ecommerce.sql` is a binary `pg_dump` archive, so it needs `pg_restore` (not `psql -f`):
    ```sh
-   # In the Server directory:
-   psql -U postgres -d ecommerce -f ecommerce.sql
+   pg_restore -U postgres -d ecommerce --no-owner --no-privileges ecommerce.sql
    ```
+3. Migrations in `Server/migrations/` bring that baseline up to date. The server applies them automatically when it starts (set `AUTO_MIGRATE=false` to disable), or run them yourself:
+   ```sh
+   cd Server && npm run migrate
+   ```
+   Migrations also grandfather existing customers as email-verified; accounts created afterwards must confirm their email before ordering.
 
 ### 5. Running in Development
 Start the Backend Express Server:
@@ -114,9 +138,63 @@ SMTP_SUPPORT=support@yourdomain.com
 
 # Stripe & Google OAuth Secrets
 STRIPE_SECRET_KEY=sk_test_your_stripe_secret_key
+STRIPE_WEBHOOK_SECRET=whsec_your_webhook_signing_secret
 GOOGLE_CLIENT_ID=your_google_client_id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=your_google_client_secret
 ```
+
+See `Server/.env.example` for the optional settings (`SHIPPING_FLAT`, `FREE_SHIPPING_THRESHOLD`, `COD_FEE`, `TAX_RATE_PERCENT`, `CURRENCY`, `LOCALE`, `STORE_NAME`/`STORE_ADDRESS`/`STORE_TAX_ID` for invoices, `CART_REMINDERS`, `TRUST_PROXY`, ...). Set `NEXT_PUBLIC_DOMAIN` so links in emails point at your storefront.
+
+**Runtime:** Node 24, PostgreSQL 16+, Next.js 16, React 19, Tailwind 4, TypeScript 7.
+
+---
+
+## Security Model
+
+- The browser never talks to the API. The Next.js server calls it with a shared `API_SECRET` **and** the customer's session token (httpOnly cookie). The API decides who is acting from that token alone: a `userID` in a request body or URL is only accepted if it is the token owner's.
+- Sessions are revocable (`token_version`): a password change or reset signs out everything else.
+- Admin access is a database role checked on every request, and every admin write is recorded in `admin_audit_log`.
+- Rate limits are per IP **and** per account/coupon/email for the things attackers guess. The visitor IP is forwarded by the Next server (`x-client-ip`) and trusted only on requests that carry the API secret.
+- **Deployment notes:** put the Next.js server behind a proxy/load balancer that overwrites `X-Forwarded-For`; keep the API on a private network reachable only from it; set `TRUST_PROXY` only for proxies you run; serve over HTTPS (the session cookie is `secure` in production).
+- Known and accepted: none of the dependencies has an open advisory (`npm audit` is clean for both packages and runs in CI).
+
+## Stripe Webhooks
+
+The webhook endpoint is `POST /api/webhooks/stripe`. It does not use the shared `API_SECRET` (Stripe can't send it); it authenticates by verifying Stripe's signature instead.
+
+```sh
+# Local development: forward events and copy the printed whsec_... into STRIPE_WEBHOOK_SECRET
+stripe listen --forward-to localhost:3500/api/webhooks/stripe
+```
+
+In production, add an endpoint in the Stripe Dashboard for these events: `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`, `charge.refunded`.
+
+---
+
+## Admin Panel
+
+1. Sign up as a normal user, then promote that account:
+   ```sh
+   cd Server && npm run make-admin -- you@example.com        # add --revoke to undo
+   ```
+2. Open `/admin`. Non-admins see an "Admins only" page; anonymous visitors are sent to sign in.
+
+---
+
+## Testing
+
+```sh
+# Server: typecheck + integration tests against a real Postgres
+cd Server
+npm run test:db     # throwaway Postgres in Docker with the schema restored (npm run test:db -- down to remove)
+npm test            # refuses to run unless DB_NAME ends in _test
+
+# End to end: boots the API + Next.js client and drives them in a real browser
+(cd e2e && npm ci && npx playwright install chromium)
+DB_PORT=55432 DB_PASS=test ./scripts/e2e.sh
+```
+
+Stripe's network calls are faked in the server tests, but webhook signatures are verified by the real Stripe library.
 
 ---
 
@@ -162,6 +240,7 @@ docker run -d -p 3500:3500 \
   -e GOOGLE_CLIENT_ID=your_google_client_id \
   -e GOOGLE_CLIENT_SECRET=your_google_client_secret \
   -e STRIPE_SECRET_KEY=sk_test_your_stripe_secret_key \
+  -e STRIPE_WEBHOOK_SECRET=whsec_your_webhook_signing_secret \
   harmanpreet27/ecommerce-backend
 ```
 
@@ -186,7 +265,7 @@ docker run -d -p 3000:3000 \
    ```
 4. Restore the initial database inside the running Postgres container:
    ```sh
-   docker exec -i $(docker compose ps -q db) psql -U postgres -d ecommerce < Server/ecommerce.sql
+   docker exec -i $(docker compose ps -q db) pg_restore -U postgres -d ecommerce --no-owner --no-privileges < ecommerce.sql
    ```
 
 ---

@@ -1,0 +1,16 @@
+{
+  "name": "ecommerce-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Browser tests that drive the real Next.js client against the real Express server and Postgres",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.64.1",
+    "@types/node": "^26.6.6",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
+    "typescript": "^7.0.2"
+  }
+}

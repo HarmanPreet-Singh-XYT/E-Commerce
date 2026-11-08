@@ -43,14 +43,15 @@ const Addresses = ({Component,setdialogType,setselectedAddress,setLoading,userID
           <button onClick={()=>setdialogType('newaddress')} className='bg-primary-600 text-white px-4 py-2 rounded-xl'>Add Address</button>
         </div>
         <div className='flex flex-col gap-4 py-2 px-2'>
+          {Component.length === 0 && <p className='text-sm text-silver'>You haven&rsquo;t saved a delivery address yet. Add one to check out faster.</p>}
           {
             Component.map((each,index)=>
               <div key={index} className='flex '>
-                <div className='border-[1px] max-w-[380px] rounded-l-xl rounded-br-xl px-4 py-4 flex flex-col gap-2 drop-shadow-custom-xl bg-white'>
+                <div className='border max-w-[380px] rounded-l-xl rounded-br-xl px-4 py-4 flex flex-col gap-2 shadow-sm bg-white'>
                   <div className='flex justify-between'>
                     <p className='text-gray-800 bg-gray-100 w-[60px] text-sm font-medium rounded-xl px-2 py-1'>{each.addressType}</p>
-                    {each.is_default && <p className='bg-salmon px-2 py-1 rounded-xl text-sm text-white'>Default</p>}
-                    {!each.is_default && <button onClick={()=>changeDefault(each.addressID,userID)} className='bg-salmon px-2 py-1 rounded-xl text-sm text-white'>Set Default</button>}
+                    {each.is_default && <p className='bg-primary-600 px-2 py-1 rounded-xl text-sm text-white'>Default</p>}
+                    {!each.is_default && <button onClick={()=>changeDefault(each.addressID,userID)} className='bg-primary-600 px-2 py-1 rounded-xl text-sm text-white'>Set Default</button>}
                   </div>
                   <div className='flex justify-between text-sm font-medium'>
                     <p>{each.userName}</p>

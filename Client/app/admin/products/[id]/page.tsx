@@ -1,0 +1,152 @@
+"use client"
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  adminAddColor, adminAddImage, adminAddSize, adminCategories, adminDeleteColor, adminDeleteImage, adminDeleteSize, adminProduct, adminSaveDetails,
+  adminList, adminSetPrimaryImage, adminUpdateColor, adminUpdateProduct, adminUpdateSize, adminAdjustStock, adminArchiveProduct,
+} from '@/app/api/admin';
+import { Badge, Button, Card, Notice, inputCls, run } from '@/components/Admin/ui';
+
+type Msg = { kind: 'error' | 'ok'; text: string } | null;
+
+export default function EditProduct() {
+  const { id } = useParams<{ id: string }>();
+  const pid = Number(id);
+  const [d, setD] = useState<any>(null);
+  const [cats, setCats] = useState<any[]>([]);
+  const [msg, setMsg] = useState<Msg>(null);
+  const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [f, setF] = useState({ title: '', description: '', tags: '', categoryID: '', price: '', discount: '', isNew: false, isSale: false, isDiscount: false, sellerID: '', delta: '' });
+  const [sellers, setSellers] = useState<any[]>([]);
+  const [img, setImg] = useState({ link: '', alt: '' });
+  const [color, setColor] = useState({ name: '', cls: '' });
+  const [size, setSize] = useState({ name: '', inStock: true });
+
+  const load = useCallback(async () => {
+    const r = await adminProduct(pid);
+    if (r.status !== 200) { setLoadError(r.status === 404 ? 'Product not found' : r.error ?? 'Could not load the product'); return; }
+    setD(r.data);
+    const p = r.data.product;
+    setF(x => ({ ...x, title: p.title, description: p.description ?? '', tags: p.tags ?? '', categoryID: String(p.categoryid ?? ''), price: String(p.price), discount: String(p.discount), isNew: !!p.isnew, isSale: !!p.issale, isDiscount: !!p.isdiscount, sellerID: p.seller_id ? String(p.seller_id) : '' }));
+  }, [pid]);
+  useEffect(() => { load(); adminCategories().then(r => r.status === 200 && setCats(r.data.categories)); adminList('sellers').then(r => r.status === 200 && setSellers(r.data.sellers)); }, [load]);
+
+  const act = async (fn: () => Promise<any>, ok: string, after?: () => void) => {
+    setBusy(true);
+    if (await run(setMsg, fn, ok)) after?.();
+    await load(); // always re-read, so a failed change snaps back to what is really saved
+    setBusy(false);
+  };
+
+  if (loadError) return <div className="space-y-3"><Notice kind="error">{loadError}</Notice><Link className="text-sm text-primary-700" href="/admin/products">&larr; Products</Link></div>;
+  if (!d) return <p className="text-sm text-gray-500">Loading&hellip;</p>;
+  const p = d.product;
+  const grouped = cats.reduce<Record<string, any[]>>((a, c) => { (a[c.maincategory ?? 'Other'] ??= []).push(c); return a; }, {});
+
+  return (
+    <div className="max-w-4xl space-y-4">
+      <Link className="text-sm text-primary-700 hover:underline" href="/admin/products">&larr; Products</Link>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-semibold text-gray-900">Edit product #{p.productid}</h1>
+        {p.archived_at && <Badge value="Cancelled" />}{p.archived_at && <span className="text-sm text-gray-500">Archived (hidden from the store)</span>}
+        <Link className="text-sm text-primary-700 hover:underline" href={`/product/${p.productid}`}>View in store</Link>
+      </div>
+      {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
+
+      <Card title="Price & stock">
+        <div className="grid gap-3 sm:grid-cols-4">
+          <label className="text-sm text-gray-700 sm:col-span-4">Title<input className={`${inputCls} mt-1 w-full`} maxLength={255} value={f.title} onChange={e => setF({ ...f, title: e.target.value })} /></label>
+          <label className="text-sm text-gray-700">List price<input type="number" step="0.01" min="0" className={`${inputCls} mt-1 w-full`} value={f.price} onChange={e => setF({ ...f, price: e.target.value })} /></label>
+          <label className="text-sm text-gray-700">Selling price<input type="number" step="0.01" min="0" className={`${inputCls} mt-1 w-full`} value={f.discount} onChange={e => setF({ ...f, discount: e.target.value })} /></label>
+          <div className="text-sm text-gray-700">In stock<div className="mt-1 py-1.5 font-medium">{p.stock}</div></div>
+          <label className="text-sm text-gray-700">Adjust stock (+/-)<input type="number" step="1" className={`${inputCls} mt-1 w-full`} value={f.delta} onChange={e => setF({ ...f, delta: e.target.value })} /></label>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button disabled={busy} onClick={() => act(() => adminUpdateProduct(pid, { title: f.title, price: Number(f.price), discount: Number(f.discount) }), 'Price and title saved')}>Save price &amp; title</Button>
+          <Button variant="ghost" disabled={busy || !f.delta || Number(f.delta) === 0} onClick={() => act(() => adminAdjustStock(pid, Number(f.delta)), 'Stock adjusted', () => setF(x => ({ ...x, delta: '' })))}>Apply stock change</Button>
+          <Button variant="ghost" disabled={busy} onClick={() => { if (p.archived_at || confirm('Archive this product? It disappears from the store but keeps its order history.')) act(() => adminArchiveProduct(pid, !p.archived_at), p.archived_at ? 'Product restored' : 'Product archived'); }}>{p.archived_at ? 'Restore' : 'Archive'}</Button>
+        </div>
+      </Card>
+
+      <Card title="Description & category">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-sm text-gray-700 sm:col-span-2">Description<textarea aria-label="Description" rows={5} maxLength={10000} className={`${inputCls} mt-1 w-full`} value={f.description} onChange={e => setF({ ...f, description: e.target.value })} /></label>
+          <label className="text-sm text-gray-700">Category
+            <select className={`${inputCls} mt-1 w-full`} value={f.categoryID} onChange={e => setF({ ...f, categoryID: e.target.value })}>
+              <option value="">(none)</option>
+              {Object.entries(grouped).map(([main, list]) => <optgroup key={main} label={main}>{list.map((c: any) => <option key={c.categoryid} value={c.categoryid}>{c.name}</option>)}</optgroup>)}
+            </select></label>
+          <label className="text-sm text-gray-700">Tags<input className={`${inputCls} mt-1 w-full`} maxLength={255} value={f.tags} onChange={e => setF({ ...f, tags: e.target.value })} /></label>
+          <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={f.isNew} onChange={e => setF({ ...f, isNew: e.target.checked })} /> New arrival</label>
+          <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={f.isSale} onChange={e => setF({ ...f, isSale: e.target.checked })} /> On sale badge</label>
+          <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={f.isDiscount} onChange={e => setF({ ...f, isDiscount: e.target.checked })} /> Show “% off” badge</label>
+          <label className="text-sm text-gray-700">Seller<select className={`${inputCls} mt-1 w-full`} value={f.sellerID} onChange={e => setF({ ...f, sellerID: e.target.value })}><option value="">(none)</option>{sellers.map(x => <option key={x.seller_id} value={x.seller_id}>{x.company_name}</option>)}</select></label>
+        </div>
+        <div className="mt-3"><Button disabled={busy || !f.description.trim()} onClick={() => act(() => adminSaveDetails(pid, { description: f.description, tags: f.tags, categoryID: f.categoryID ? Number(f.categoryID) : undefined, isNew: f.isNew, isSale: f.isSale, isDiscount: f.isDiscount, sellerID: f.sellerID ? Number(f.sellerID) : null }), 'Details saved')}>Save details</Button></div>
+      </Card>
+
+      <Card title="Images">
+        <ul className="grid gap-3 sm:grid-cols-3">
+          {d.images.map((im: any) => (
+            <li key={im.imageid} className="rounded-lg border border-gray-200 p-2 text-sm">
+              <img src={im.imglink} alt={im.imgalt} className="h-32 w-full rounded object-cover bg-gray-50" />
+              <p className="mt-1 truncate text-gray-600" title={im.imgalt}>{im.imgalt}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {im.isprimary ? <Badge value="Confirmed" /> : <Button variant="ghost" disabled={busy} onClick={() => act(() => adminSetPrimaryImage(im.imageid), 'Main image changed')}>Make main</Button>}
+                {im.isprimary && <span className="text-xs text-gray-500 self-center">Main image</span>}
+                <Button variant="ghost" disabled={busy} onClick={() => { if (confirm('Remove this image?')) act(() => adminDeleteImage(im.imageid), 'Image removed'); }}>Remove</Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <form className="mt-4 flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); act(() => adminAddImage(pid, img.link, img.alt), 'Image added', () => setImg({ link: '', alt: '' })); }}>
+          <input required type="url" aria-label="New image link" placeholder="https://..." className={`${inputCls} min-w-0 flex-1`} value={img.link} onChange={e => setImg({ ...img, link: e.target.value })} />
+          <input required aria-label="New image description" placeholder="Describe the image" maxLength={200} className={`${inputCls} w-56`} value={img.alt} onChange={e => setImg({ ...img, alt: e.target.value })} />
+          <Button disabled={busy}>Add image</Button>
+        </form>
+      </Card>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card title="Colours">
+          <ul className="space-y-2">
+            {d.colors.length === 0 && <li className="text-sm text-gray-500">No colour options.</li>}
+            {d.colors.map((c: any) => (
+              <li key={c.colorid} className="flex flex-wrap items-center gap-2 text-sm">
+                <span className={`inline-block h-5 w-5 rounded-full border ${c.colorclass}`} aria-hidden />
+                <span className="w-24 truncate">{c.colorname}</span>
+                <Button variant="ghost" disabled={busy} onClick={() => { const n = prompt('New colour name', c.colorname); if (n && n.trim()) act(() => adminUpdateColor(c.colorid, { name: n.trim() }), 'Colour renamed'); }}>Rename</Button>
+                <Button variant="ghost" disabled={busy} onClick={() => { if (confirm(`Delete ${c.colorname}?`)) act(() => adminDeleteColor(c.colorid), 'Colour removed'); }}>Delete</Button>
+              </li>
+            ))}
+          </ul>
+          <form className="mt-3 flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); act(() => adminAddColor(pid, color.name, color.cls), 'Colour added', () => setColor({ name: '', cls: '' })); }}>
+            <input required aria-label="New colour name" placeholder="Name" maxLength={50} className={`${inputCls} w-28`} value={color.name} onChange={e => setColor({ ...color, name: e.target.value })} />
+            <input required aria-label="New colour CSS class" placeholder="bg-red-500" maxLength={100} className={`${inputCls} w-32`} value={color.cls} onChange={e => setColor({ ...color, cls: e.target.value })} />
+            <Button disabled={busy}>Add</Button>
+          </form>
+        </Card>
+
+        <Card title="Sizes">
+          <ul className="space-y-2">
+            {d.sizes.length === 0 && <li className="text-sm text-gray-500">One size / no size options.</li>}
+            {d.sizes.map((s: any) => (
+              <li key={s.sizeid} className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="w-16 font-medium">{s.sizename}</span>
+                <label className="flex items-center gap-1 text-gray-700"><input type="checkbox" checked={s.instock} disabled={busy} onChange={e => { const v = e.target.checked; setD((d0: any) => ({ ...d0, sizes: d0.sizes.map((x: any) => x.sizeid === s.sizeid ? { ...x, instock: v } : x) })); act(() => adminUpdateSize(s.sizeid, { inStock: v }), `${s.sizename} ${v ? 'available' : 'unavailable'}`); }} /> Available</label>
+                <Button variant="ghost" disabled={busy} onClick={() => { if (confirm(`Delete size ${s.sizename}?`)) act(() => adminDeleteSize(s.sizeid), 'Size removed'); }}>Delete</Button>
+              </li>
+            ))}
+          </ul>
+          <form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); act(() => adminAddSize(pid, size.name, size.inStock), 'Size added', () => setSize({ name: '', inStock: true })); }}>
+            <input required aria-label="New size name" placeholder="S, M, 42&hellip;" maxLength={10} className={`${inputCls} w-24`} value={size.name} onChange={e => setSize({ ...size, name: e.target.value })} />
+            <label className="flex items-center gap-1 text-sm text-gray-700"><input type="checkbox" checked={size.inStock} onChange={e => setSize({ ...size, inStock: e.target.checked })} /> Available</label>
+            <Button disabled={busy}>Add</Button>
+          </form>
+        </Card>
+      </div>
+      <p className="text-xs text-gray-500">Colours and sizes already in customers&rsquo; carts or past orders can&rsquo;t be deleted. Mark a size unavailable instead.</p>
+    </div>
+  );
+}

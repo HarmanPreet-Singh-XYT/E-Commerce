@@ -6,8 +6,16 @@ import signInHandler from '@/app/api/signin';
 import signUpHandler from '@/app/api/signup';
 import sessionHandler from "@/app/api/sessionauth";
 import authDataHandler from "@/app/api/googleAuth";
+import { safeNext } from "@/components/Account/ReturnToCheckout";
+/** Where to go after signing in: the page that sent the visitor here (?next=), if it is a path on this site. */
+const afterLoginPath = (): string => {
+  try {
+    const raw = new URLSearchParams(window.location.search).get('next');
+    return safeNext(raw) ?? '/';
+  } catch { return '/'; }
+};
 const useAuth = () => {
-  const { toggleLoggedIn, toggleIsIncorrect, toggleIsExists, toggleServerError, setLoggedIn } = useApp();
+  const { toggleLoggedIn, toggleIsIncorrect, toggleIsExists, toggleServerError, setLoggedIn, showMessage } = useApp();
   const router = useRouter();
   const dispatch = useAppDispatch();
 
@@ -28,7 +36,7 @@ const useAuth = () => {
             dispatch(setDefaultAccount(data));
             setloading(false);
             setLoggedIn(true);
-            router.push('/');
+            router.push(afterLoginPath());
           } catch (tokenError) {
             setloading(false);
             toggleServerError(); // Optionally, handle token verification errors differently
@@ -39,6 +47,14 @@ const useAuth = () => {
         case 205:
           setloading(false);
           toggleIsIncorrect();
+          break;
+        case 429:
+          setloading(false);
+          showMessage('Too many attempts. Please wait a few minutes and try again.');
+          break;
+        case 400:
+          setloading(false);
+          showMessage('Please check your email and password (the password is 8 to 32 characters).');
           break;
         default:
           setloading(false);
@@ -67,20 +83,34 @@ const useAuth = () => {
       switch (res.status) {
         case 200:
           setloading(false);
-          setLoggedIn(true);
-          router.push('/');
+          // The answer is the same whether or not the address was already registered, and there is no session yet:
+          // the customer confirms their email, then signs in.
+          router.push(`/welcome?email=${encodeURIComponent(form.email)}`);
           break;
         case 409:
         case 205:
           setloading(false);
           toggleIsExists();
           break;
+        case 429:
+          setloading(false);
+          showMessage('Too many attempts. Please wait a few minutes and try again.');
+          break;
+        case 400: {
+          setloading(false);
+          const fields: string[] = res.data?.fields ?? [];
+          const names: Record<string, string> = { userName: 'name', email: 'email', password: 'password (8 to 32 characters)', mobile_number: 'mobile number', dob: 'date of birth' };
+          const bad = fields.map(f => names[f]).filter(Boolean);
+          showMessage(bad.length ? `Please check your ${bad.join(', ')}.` : 'Please check the details you entered.');
+          break;
+        }
         default:
           setloading(false);
           toggleServerError();
           break;
       }
     } catch (err) {
+      setloading(false);
       toggleServerError();
     }
   };
@@ -129,14 +159,25 @@ const useAuth = () => {
             dispatch(setDefaultAccount(data));
             setloading(false);
             setLoggedIn(true);
-            router.push('/');
+            router.push(afterLoginPath());
           } catch (tokenError) {
             setloading(false);
             toggleServerError(); // Optionally, handle token verification errors differently
           }
           break;
-        case 401:
         case 404:
+          setloading(false);
+          if (res.data?.signupToken) {
+            // First time with Google: collect the phone number and birthday, then the account is created.
+            try { sessionStorage.setItem('googleSignup', JSON.stringify({ token: res.data.signupToken, email: res.data.email, name: res.data.name })); } catch {}
+            router.push('/sign-up/google');
+          } else showMessage('No account uses this Google email.');
+          break;
+        case 429:
+          setloading(false);
+          showMessage('Too many attempts. Please wait a few minutes and try again.');
+          break;
+        case 401:
         case 205:
           setloading(false);
           toggleIsIncorrect();

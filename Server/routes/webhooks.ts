@@ -1,0 +1,76 @@
+import express, { Request, Response } from 'express';
+import { client } from '../data/DB';
+import { fulfillIntent, failIntent, syncRefundFromStripe } from '../lib/orders';
+import { CheckoutError } from '../lib/errors';
+import { getStripe, StripeEvent } from '../lib/stripeClient';
+
+const router = express.Router();
+
+/**
+ * Stripe is the source of truth for payment state. Signature-verified,
+ * replay-safe (stripe_events) and idempotent: the browser callback and this
+ * webhook can arrive in either order, or repeatedly, without double-ordering.
+ */
+const handle = async (event: StripeEvent): Promise<void> => {
+  switch (event.type) {
+    case 'payment_intent.succeeded': {
+      // Events can be delayed or reordered, so act on the intent's current
+      // state from Stripe rather than on the (possibly stale) payload.
+      let intent;
+      try {
+        intent = await getStripe().paymentIntents.retrieve((event.data.object as any).id);
+      } catch (err: any) {
+        if (err?.statusCode === 404 || err?.code === 'resource_missing') return;
+        throw err;
+      }
+      try {
+        await fulfillIntent(intent);
+      } catch (err) {
+        // Intents we never snapshotted (other products on the same Stripe account) are not ours.
+        if (err instanceof CheckoutError && err.code === 'NOT_FOUND') return;
+        // Stock ran out after payment: fulfillIntent already refunded it. Acknowledge so Stripe stops retrying.
+        if (err instanceof CheckoutError && (err.details as any)?.refunded) return;
+        throw err;
+      }
+      return;
+    }
+    case 'payment_intent.payment_failed':
+    case 'payment_intent.canceled':
+      await failIntent((event.data.object as any).id);
+      return;
+    case 'charge.refunded': {
+      const charge = event.data.object as any;
+      if (charge.payment_intent) await syncRefundFromStripe(String(charge.payment_intent), charge.amount_refunded);
+      return;
+    }
+    default:
+      return;
+  }
+};
+
+router.post('/', express.raw({ type: 'application/json', limit: '1mb' }), async (req: Request, res: Response) => {
+  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  const signature = req.headers['stripe-signature'];
+  if (!secret || !signature) return res.status(400).json({ error: 'Missing webhook configuration or signature' });
+
+  let event: StripeEvent;
+  try {
+    event = getStripe().webhooks.constructEvent(req.body, signature as string, secret);
+  } catch {
+    return res.status(400).json({ error: 'Invalid signature' });
+  }
+
+  try {
+    const seen = await client.query(`SELECT 1 FROM stripe_events WHERE event_id = $1`, [event.id]);
+    if (seen.rowCount) return res.status(200).json({ received: true, duplicate: true });
+    await handle(event);
+    // Recorded only after success, so a failed attempt is retried by Stripe.
+    await client.query(`INSERT INTO stripe_events (event_id, type) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [event.id, event.type]);
+    res.status(200).json({ received: true });
+  } catch (err) {
+    console.error(`Webhook ${event.type} (${event.id}) failed`, err);
+    res.status(500).json({ error: 'Webhook handler failed' });
+  }
+});
+
+export default router;

@@ -1,28 +1,11 @@
 "use server"
 import backendClient from '../../Helpers/backendClient';
-import { cookies } from 'next/headers';
+import { setSessionCookie } from '../../Helpers/session';
 
 export default async function signInHandler({email,password,remember}:{email:string,password:string,remember:boolean}) {
   try {
     const response = await backendClient.post(`/api/user/signin/${remember}`, { email, password });
-    const cookieStore = await cookies();
-    if(remember){
-      cookieStore.set({
-        name: 'sessionhold',
-        value: response.data.token,
-        httpOnly: true,
-        secure:true,
-        maxAge:24 * 60 * 60 * 1000 * 7
-      })
-    }else{
-      cookieStore.set({
-        name: 'sessionhold',
-        value: response.data.token,
-        httpOnly: true,
-        secure:true,
-        maxAge:24 * 60 * 60 * 1000
-      })
-    }
+    await setSessionCookie(response.data.token, remember);
     return { status: response.status, data: response.data };
   } catch (error: any) {
     if (error.response) {

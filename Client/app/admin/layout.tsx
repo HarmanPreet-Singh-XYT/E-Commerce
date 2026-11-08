@@ -1,0 +1,44 @@
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { adminMe } from '@/app/api/admin';
+
+export const metadata = { title: 'Admin | H-Commerce', robots: { index: false, follow: false } };
+export const dynamic = 'force-dynamic';
+
+const NAV = [
+  ['/admin', 'Dashboard'], ['/admin/orders', 'Orders'], ['/admin/customers', 'Customers'], ['/admin/messages', 'Messages'], ['/admin/products', 'Products & stock'],
+  ['/admin/products/new', 'Add product'], ['/admin/categories', 'Categories'], ['/admin/returns', 'Returns'], ['/admin/coupons', 'Coupons'], ['/admin/gift-cards', 'Gift cards'], ['/admin/shipping', 'Shipping'],
+  ['/admin/banners', 'Banners'], ['/admin/deals', 'Deals'], ['/admin/articles', 'Blog'], ['/admin/reviews', 'Reviews'], ['/admin/sellers', 'Sellers'], ['/admin/settings', 'Settings'], ['/admin/activity', 'Activity'],
+] as const;
+
+export default async function AdminLayout({ children }: { children: React.ReactNode }) {
+  const me = await adminMe();
+  if (me.status === 401) redirect('/sign-in');
+  if (me.status !== 200) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
+        <div className="max-w-md rounded-lg bg-white p-8 text-center shadow-sm">
+          <h1 className="text-xl font-semibold text-gray-900">{me.status === 403 ? 'Admins only' : 'Something went wrong'}</h1>
+          <p className="mt-2 text-sm text-gray-600">
+            {me.status === 403 ? 'Your account does not have access to the admin area.' : 'The admin service is unavailable. Please try again.'}
+          </p>
+          <Link href="/" className="mt-4 inline-block text-sm text-primary-700 hover:underline">Back to store</Link>
+        </div>
+      </main>
+    );
+  }
+  return (
+    <div className="min-h-screen bg-gray-50 md:flex">
+      <nav aria-label="Admin" className="border-b border-gray-200 bg-white md:min-h-screen md:w-56 md:border-b-0 md:border-r">
+        <div className="px-4 py-4 text-lg font-semibold text-gray-900">Admin</div>
+        <ul className="flex gap-1 overflow-x-auto px-2 pb-2 md:block md:space-y-1 md:pb-0">
+          {NAV.map(([href, label]) => (
+            <li key={href}><Link href={href} className="block whitespace-nowrap rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-100">{label}</Link></li>
+          ))}
+          <li><Link href="/" className="block whitespace-nowrap rounded-md px-3 py-2 text-sm text-gray-500 hover:bg-gray-100">&larr; Store</Link></li>
+        </ul>
+      </nav>
+      <main className="flex-1 p-4 md:p-8">{children}</main>
+    </div>
+  );
+}

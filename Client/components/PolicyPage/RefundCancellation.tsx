@@ -1,8 +1,9 @@
+import { ContactBlock, SupportLink } from './ContactBlock';
 import React from 'react'
 
 const RefundCancellation = () => {
   return (
-    <div className='border-t-[1px]'>
+    <div className='border-t'>
       <div className="container mx-auto px-4 py-8 w-[80%]">
           <h1 className="text-4xl font-bold border-b-2 border-gray-300 pb-2 mb-8">Refund and Cancellation Policy</h1>
 
@@ -14,7 +15,7 @@ const RefundCancellation = () => {
           <section className="mb-8 flex flex-col gap-4">
               <h2 className="text-2xl font-semibold mb-2">2. Cancellation Policy</h2>
               <h3 className="text-xl font-semibold mb-1">Order Cancellation</h3>
-              <p>You may cancel an order before it is shipped. To cancel an order, please contact our customer support team immediately at <a href="mailto:support@yourwebsite.com" className="text-blue-500">support@yourwebsite.com</a>. If the order has already been shipped, you will need to follow our return process to receive a refund.</p>
+              <p>You may cancel an order before it is shipped. To cancel an order, please contact our customer support team immediately at <SupportLink/>. If the order has already been shipped, you will need to follow our return process to receive a refund.</p>
               <h3 className="text-xl font-semibold mb-1">Subscription Cancellation</h3>
               <p>If you have subscribed to a service, you may cancel your subscription at any time by logging into your account or contacting our customer support team. Please note that any fees paid for the subscription period will not be refunded, and the cancellation will take effect at the end of the current billing cycle.</p>
           </section>
@@ -24,7 +25,7 @@ const RefundCancellation = () => {
               <h3 className="text-xl font-semibold mb-1">Eligibility for Refunds</h3>
               <p>To be eligible for a refund, your item must be unused and in the same condition that you received it. It must also be in the original packaging. Several types of goods are exempt from being returned, such as perishable goods, customized products, and digital downloads.</p>
               <h3 className="text-xl font-semibold mb-1">Refund Process</h3>
-              <p>To initiate a refund, please contact our customer support team at <a href="mailto:support@yourwebsite.com" className="text-blue-500">support@yourwebsite.com</a>. Include your order number, proof of purchase, and the reason for the refund request. We will review your request and notify you of the approval or rejection of your refund.</p>
+              <p>To initiate a refund, please contact our customer support team at <SupportLink/>. Include your order number, proof of purchase, and the reason for the refund request. We will review your request and notify you of the approval or rejection of your refund.</p>
           </section>
 
           <section className="mb-8">
@@ -47,12 +48,12 @@ const RefundCancellation = () => {
 
           <section className="mb-8">
               <h2 className="text-2xl font-semibold mb-2">6. Exchanges</h2>
-              <p>We only replace items if they are defective or damaged. If you need to exchange it for the same item, send us an email at <a href="mailto:support@yourwebsite.com" className="text-blue-500">support@yourwebsite.com</a> and send your item to: 123 Your Street, Your City, Your State, Your ZIP Code, Your Country.</p>
+              <p>We only replace items if they are defective or damaged. If you need to exchange it for the same item, send us an email at <SupportLink/> and we will tell you where to send your item.</p>
           </section>
 
           <section className="mb-8">
               <h2 className="text-2xl font-semibold mb-2">7. Late or Missing Refunds</h2>
-              <p>If you haven’t received a refund yet, first check your bank account again. Then contact your credit card company; it may take some time before your refund is officially posted. Next, contact your bank. There is often some processing time before a refund is posted. If you’ve done all of this and you still have not received your refund yet, please contact us at <a href="mailto:support@yourwebsite.com" className="text-blue-500">support@yourwebsite.com</a>.</p>
+              <p>If you haven’t received a refund yet, first check your bank account again. Then contact your credit card company; it may take some time before your refund is officially posted. Next, contact your bank. There is often some processing time before a refund is posted. If you’ve done all of this and you still have not received your refund yet, please contact us at <SupportLink/>.</p>
           </section>
 
           <section className="mb-8">
@@ -73,14 +74,7 @@ const RefundCancellation = () => {
           <section className="mb-8">
               <h2 className="text-2xl font-semibold mb-2">11. Contact Information</h2>
               <p>If you have any questions about our Refund and Cancellation Policy, please contact us:</p>
-              <address className="not-italic">
-                  Your Company Name<br></br>
-                  123 Your Street<br></br>
-                  Your City, Your State, Your ZIP Code<br></br>
-                  Your Country<br></br>
-                  Email: <a href="mailto:support@yourwebsite.com" className="text-blue-500">support@yourwebsite.com</a><br></br>
-                  Phone: (123) 456-7890
-              </address>
+              <ContactBlock/>
           </section>
 
       </div>

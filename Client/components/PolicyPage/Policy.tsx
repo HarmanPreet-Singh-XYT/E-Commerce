@@ -9,10 +9,10 @@ const Policy = () => {
   ]
   const [policyType, setPolicyType] = useState(policyTypes[1]);
   return (
-    <div className='flex flex-col justify-center border-t-[1px] py-5'>
+    <div className='flex flex-col justify-center border-t py-5'>
       <div className='flex gap-10 justify-center pb-5'>
       {policyTypes.map((each,index)=>
-        <button className={`py-3 px-4 text-white rounded-xl ${policyType === each ? 'bg-blueAc' : 'bg-blueIn'}`} onClick={()=>setPolicyType(each)} key={index}>{each}</button>
+        <button className={`py-2.5 px-5 rounded-lg text-sm font-medium transition-colors ${policyType === each ? 'bg-primary-600 text-white' : 'border border-gray-300 bg-white text-gray-900 hover:bg-gray-100'}`} onClick={()=>setPolicyType(each)} key={index}>{each}</button>
       )}
       </div>
       <div>

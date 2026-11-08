@@ -1,0 +1,527 @@
+import { randomUUID } from 'crypto';
+import { Pool, PoolClient } from 'pg';
+import { client, withTransaction } from '../data/DB';
+import { getConfig } from './config';
+import { AppliedCoupon, redeemCoupon, releaseCoupon, validateCoupon } from './coupons';
+import { findGiftCard, restoreGiftCard, takeGiftCard } from './giftcards';
+import { CheckoutError } from './errors';
+import { notifyOrder } from './mailer';
+import { computePricing, Pricing, toCents } from './pricing';
+import { shippingRuleFor } from './shipping';
+import { requireVerified } from './account';
+import { reserveStock, restoreStockForOrder } from './stock';
+import { getStripe, PaymentIntent } from './stripeClient';
+
+type Db = Pool | PoolClient;
+
+export interface CheckoutItem {
+  productid: number;
+  /** null/0 = the product has no colour options */
+  colorid: number | null;
+  /** null/0 = the product has no size options */
+  sizeid: number | null;
+  quantity: number;
+}
+export type PaymentMethod = 'cod' | 'card' | 'gift';
+export type OrderStatus = 'Pending' | 'Confirmed' | 'Processing' | 'Shipped' | 'Delivered' | 'Cancelled' | 'Failed' | 'Refunded';
+
+const MAX_LINE_QUANTITY = 99;
+
+export interface Quote {
+  lines: (CheckoutItem & { title: string; unit_price: number })[];
+  pricing: Pricing;
+  coupon?: AppliedCoupon;
+  gift?: { cardid: number; code: string; amount: number };
+}
+
+// ---------------------------------------------------------------- quoting
+
+export const loadCartItems = async (db: Db, userid: number): Promise<CheckoutItem[]> => {
+  const { rows } = await db.query(
+    `SELECT c.productid, c.colorid, c.sizeid, c.quantity FROM cartitems c
+     JOIN products p ON p.productid = c.productid AND p.archived_at IS NULL
+     WHERE c.userid = $1 ORDER BY c.cartitemid`, [userid]);
+  if (rows.length === 0) throw new CheckoutError('EMPTY_CART', 'cart items not found');
+  return rows;
+};
+
+/**
+ * Prices a basket from the database (never from client-supplied amounts),
+ * checks stock and applies a coupon. Used for the on-screen quote, the
+ * PaymentIntent amount and the final order, so all three agree.
+ */
+export const quote = async (
+  db: Db,
+  p: { userid: number; items: CheckoutItem[]; couponCode?: string | null; giftCardCode?: string | null; method: PaymentMethod },
+): Promise<Quote> => {
+  const lines: Quote['lines'] = [];
+  const wanted = new Map<number, number>();
+  for (const it of p.items) {
+    if (!Number.isInteger(it.quantity) || it.quantity < 1 || it.quantity > MAX_LINE_QUANTITY) throw new CheckoutError('PRODUCT_NOT_FOUND', 'Invalid quantity');
+    const { rows } = await db.query(
+      `SELECT p.title, p.discount AS unit_price, p.stock,
+              (SELECT COUNT(*) FROM productcolors WHERE productid = p.productid)::int AS ncolors,
+              (SELECT COUNT(*) FROM productsizes  WHERE productid = p.productid)::int AS nsizes,
+              EXISTS (SELECT 1 FROM productcolors WHERE productid = p.productid AND colorid = $2) AS color_ok,
+              (SELECT instock FROM productsizes WHERE productid = p.productid AND sizeid = $3) AS instock
+       FROM products p
+       WHERE p.productid = $1 AND p.archived_at IS NULL`, [it.productid, it.colorid ?? 0, it.sizeid ?? 0]);
+    const r = rows[0];
+    // A product with options needs a valid choice; one without must not be given a made-up one.
+    if (!r || (r.ncolors > 0 ? !r.color_ok : !!it.colorid) || (r.nsizes > 0 ? r.instock === null : !!it.sizeid)) {
+      throw new CheckoutError('PRODUCT_NOT_FOUND', 'Product not found');
+    }
+    if (r.nsizes > 0 && !r.instock) throw new CheckoutError('OUT_OF_STOCK', 'Selected size is out of stock', { productid: it.productid });
+    wanted.set(it.productid, (wanted.get(it.productid) ?? 0) + it.quantity);
+    if (rows[0].stock < wanted.get(it.productid)!) {
+      throw new CheckoutError('OUT_OF_STOCK', 'Insufficient stock', { productid: it.productid, available: rows[0].stock });
+    }
+    lines.push({ ...it, colorid: r.ncolors > 0 ? it.colorid : null, sizeid: r.nsizes > 0 ? it.sizeid : null, title: rows[0].title, unit_price: Number(rows[0].unit_price) });
+  }
+
+  const subtotal = lines.reduce((s, l) => s + toCents(l.unit_price) * l.quantity, 0) / 100;
+  const coupon = p.couponCode ? await validateCoupon(db, p.userid, p.couponCode, subtotal) : undefined;
+  const card = p.giftCardCode ? await findGiftCard(db, p.giftCardCode) : undefined;
+  if (p.method === 'gift' && !card) throw new CheckoutError('GIFT_CARD_INVALID', 'Enter a gift card to pay with');
+  const pricing = computePricing({
+    subtotal, discount: coupon?.discount, freeShipping: coupon?.freeShipping, cod: p.method === 'cod',
+    shippingRule: await shippingRuleFor(db, p.userid), giftBalance: card?.balance, giftOnly: p.method === 'gift',
+  });
+  if (p.method === 'gift' && pricing.due > 0) {
+    throw new CheckoutError('GIFT_CARD_INVALID', 'Your gift card balance does not cover the whole order. Choose how to pay the rest.');
+  }
+  return { lines, pricing, coupon, gift: card && pricing.giftCard > 0 ? { cardid: card.cardid, code: card.code, amount: pricing.giftCard } : undefined };
+};
+
+// --------------------------------------------------------------- creation
+
+const estimatedDelivery = () => {
+  const d = new Date();
+  d.setDate(d.getDate() + getConfig().deliveryDays);
+  return d;
+};
+
+export interface CreateOrderParams {
+  userid: number;
+  items: CheckoutItem[];
+  couponCode?: string | null;
+  giftCardCode?: string | null;
+  method: PaymentMethod;
+  /** Stripe PaymentIntent id for card orders. */
+  gatewayId?: string;
+  /** Card payment already captured. COD is never paid at creation. */
+  paid?: boolean;
+  /** What the customer was actually charged by card (cents). The order must leave exactly this still due. */
+  expectDueCents?: number;
+  clearCart?: boolean;
+}
+
+/** Creates the order, shipping, payment and items atomically, reserving stock and consuming the coupon. */
+export const createOrder = async (conn: PoolClient, p: CreateOrderParams): Promise<{ orderid: number; pricing: Pricing }> => {
+  await requireVerified(conn, p.userid);
+  const addr = await conn.query(`SELECT addressid FROM addresses WHERE userid = $1 AND is_default = true AND deleted_at IS NULL LIMIT 1`, [p.userid]);
+  if (!addr.rows[0]) throw new CheckoutError('ADDRESS_MISSING', 'Address not found');
+  const addressid = addr.rows[0].addressid;
+
+  const q = await quote(conn, p);
+  if (p.method === 'cod' && q.pricing.total > 0 && q.pricing.due <= 0) {
+    throw new CheckoutError('GIFT_CARD_INVALID', 'Your gift card covers the whole order, so pay with the gift card instead of cash on delivery.');
+  }
+  if (p.expectDueCents !== undefined && toCents(q.pricing.due) !== p.expectDueCents) {
+    // Price, coupon, address or shipping rules changed between paying and ordering.
+    // Never record an order at a price the customer didn't pay.
+    throw new CheckoutError('PRICE_CHANGED', 'Prices changed while you were paying');
+  }
+  await reserveStock(conn, q.lines);
+  if (q.coupon) await redeemCoupon(conn, p.userid, q.coupon.couponid);
+  if (q.gift) await takeGiftCard(conn, q.gift.cardid, q.gift.amount);
+
+  const contact = (await conn.query(`SELECT guest_contact_email FROM users WHERE userid = $1`, [p.userid])).rows[0]?.guest_contact_email ?? null;
+  const order = await conn.query(
+    `INSERT INTO orders (userid, totalamount, orderstatus, order_code, subtotal, discount_amount, tax_amount, coupon_code, contact_email, gift_card_id, gift_card_amount)
+     VALUES ($1, $2, 'Confirmed', 'IN', $3, $4, $5, $6, $7, $8, $9) RETURNING orderid`,
+    [p.userid, q.pricing.total, q.pricing.subtotal, q.pricing.discount, q.pricing.tax, q.coupon?.code ?? null, contact, q.gift?.cardid ?? null, q.gift?.amount ?? 0]);
+  const orderid: number = order.rows[0].orderid;
+
+  const shipping = await conn.query(
+    `INSERT INTO shipping (orderid, addressid, shippingmethod, shippingcost, trackingnumber, deliveredat)
+     VALUES ($1, $2, 'Express', $3, $4, $5) RETURNING shippingid`,
+    [orderid, addressid, q.pricing.shipping, `IN-${orderid}`, estimatedDelivery()]);
+  const payment = await conn.query(
+    `INSERT INTO payments (orderid, paymentmethod, paymentstatus, amount, transactionid, billingaddress, paymentgateway_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING paymentid`,
+    [orderid, p.method === 'card' ? 'Card' : p.method === 'gift' ? 'Gift Card' : 'Payment on Delivery', p.paid || p.method === 'gift' ? 'Confirmed' : 'Pending',
+      q.pricing.due, `TS-${randomUUID()}`, addressid, p.gatewayId ?? null]);
+
+  for (const l of q.lines) {
+    await conn.query(
+      `INSERT INTO orderitems (orderid, productid, quantity, shippingid, paymentid, colorid, sizeid, unit_price)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [orderid, l.productid, l.quantity, shipping.rows[0].shippingid, payment.rows[0].paymentid, l.colorid, l.sizeid, l.unit_price]);
+  }
+  await conn.query(`INSERT INTO order_status_history (orderid, status, note) VALUES ($1, 'Confirmed', 'Order placed')`, [orderid]);
+  if (p.clearCart) await conn.query(`DELETE FROM cartitems WHERE userid = $1`, [p.userid]);
+  return { orderid, pricing: q.pricing };
+};
+
+/** Cash-on-delivery checkout. */
+export const placeCodOrder = async (p: Omit<CreateOrderParams, 'method' | 'gatewayId' | 'paid'> & { method?: 'cod' | 'gift' }): Promise<{ orderid: number }> => {
+  const { orderid } = await withTransaction(conn => createOrder(conn, { ...p, method: p.method ?? 'cod' }));
+  notifyOrder('order_confirmation', orderid);
+  return { orderid };
+};
+
+// ------------------------------------------------------ card / PaymentIntent
+
+export interface CheckoutSession {
+  userid: number;
+  items: CheckoutItem[];
+  couponCode?: string | null;
+  giftCardCode?: string | null;
+  source: 'product' | 'cart';
+}
+
+/**
+ * Prices the basket server-side, creates the PaymentIntent for exactly that
+ * amount and stores the snapshot the order will later be built from.
+ */
+export const createCardIntent = async (s: CheckoutSession): Promise<{ clientSecret: string | null; pricing: Pricing }> => {
+  await requireVerified(client, s.userid);
+  const q = await quote(client, { ...s, method: 'card' });
+  if (q.pricing.due <= 0) throw new CheckoutError('GIFT_CARD_INVALID', 'Your gift card covers the whole order, so no card payment is needed.');
+  const intent = await getStripe().paymentIntents.create({
+    amount: toCents(q.pricing.due),
+    currency: getConfig().currency,
+    automatic_payment_methods: { enabled: true },
+    metadata: { userID: String(s.userid), source: s.source, couponCode: q.coupon?.code ?? '', giftCard: q.gift ? 'yes' : '' },
+  });
+  await client.query(
+    `INSERT INTO checkout_sessions (intent_id, userid, items, coupon_code, pricing, source, gift_code) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    [intent.id, s.userid, JSON.stringify(s.items), q.coupon?.code ?? null, JSON.stringify(q.pricing), s.source, q.gift?.code ?? null]);
+  return { clientSecret: intent.client_secret, pricing: q.pricing };
+};
+
+const refundIntentQuietly = async (intentId: string) => {
+  try {
+    await getStripe().refunds.create({ payment_intent: intentId });
+  } catch (err) {
+    console.error(`CRITICAL: could not auto-refund ${intentId}; refund manually`, err);
+  }
+};
+
+/**
+ * Turns a PaymentIntent into an order exactly once. Called from both the
+ * browser's post-payment callback and the Stripe webhook, in either order:
+ * an advisory lock plus the unique index on paymentgateway_id make the
+ * second caller a no-op that just returns the existing order.
+ *
+ * If the customer paid but the goods can no longer be supplied (stock sold
+ * out in the meantime), the payment is refunded rather than left dangling.
+ */
+export const fulfillIntent = async (
+  intent: PaymentIntent,
+  opts: { expectUserid?: number } = {},
+): Promise<{ orderid: number; created: boolean }> => {
+  const paid = intent.status === 'succeeded';
+  if (!paid && intent.status !== 'processing') {
+    throw new CheckoutError('PAYMENT_NOT_VERIFIED', `Payment is ${intent.status}`);
+  }
+
+  let result: { orderid: number; created: boolean };
+  let deadOrder = false;
+  try {
+    result = await withTransaction(async conn => {
+      await conn.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [intent.id]);
+
+      const existing = await conn.query(
+        `SELECT orderid, paymentstatus FROM payments WHERE paymentgateway_id = $1`, [intent.id]);
+      if (existing.rows[0]) {
+        const { orderid, paymentstatus } = existing.rows[0];
+        if (paid && paymentstatus === 'Pending') {
+          await conn.query(`UPDATE payments SET paymentstatus = 'Confirmed' WHERE paymentgateway_id = $1`, [intent.id]);
+        } else if (paid && (paymentstatus === 'Cancelled' || paymentstatus === 'Failed')) {
+          // Money arrived for an order that was already cancelled/failed: hand it back.
+          await conn.query(`UPDATE payments SET paymentstatus = 'Refunded', refunded_amount = amount WHERE paymentgateway_id = $1`, [intent.id]);
+          deadOrder = true;
+        }
+        return { orderid, created: false };
+      }
+
+      const snap = (await conn.query(`SELECT * FROM checkout_sessions WHERE intent_id = $1`, [intent.id])).rows[0];
+      if (!snap) throw new CheckoutError('NOT_FOUND', 'Unknown checkout session');
+      if (opts.expectUserid !== undefined && Number(opts.expectUserid) !== snap.userid) {
+        throw new CheckoutError('FORBIDDEN', 'Payment belongs to another user');
+      }
+      if (intent.amount !== toCents(snap.pricing.due ?? snap.pricing.total)) {
+        throw new CheckoutError('PAYMENT_NOT_VERIFIED', 'Paid amount does not match the order total');
+      }
+      const { orderid } = await createOrder(conn, {
+        userid: snap.userid, items: snap.items, couponCode: snap.coupon_code, giftCardCode: snap.gift_code,
+        method: 'card', gatewayId: intent.id, paid, clearCart: snap.source === 'cart', expectDueCents: intent.amount,
+      });
+      return { orderid, created: true };
+    });
+  } catch (err) {
+    const unsellable = err instanceof CheckoutError && ['OUT_OF_STOCK', 'PRODUCT_NOT_FOUND', 'COUPON_INVALID', 'ADDRESS_MISSING', 'PRICE_CHANGED', 'GIFT_CARD_INVALID'].includes(err.code);
+    if (paid && unsellable) {
+      await refundIntentQuietly(intent.id);
+      throw new CheckoutError(err.code as 'OUT_OF_STOCK', `${err.message}. Your payment has been refunded.`, { ...(err.details as object), refunded: true });
+    }
+    throw err;
+  }
+  if (deadOrder) {
+    await refundIntentQuietly(intent.id);
+    throw new CheckoutError('INVALID_STATE', 'This order was cancelled; your payment has been refunded.', { refunded: true });
+  }
+  if (result.created) notifyOrder('order_confirmation', result.orderid);
+  return result;
+};
+
+/** Payment failed or the intent was cancelled: fail the order (if any) and give back stock and coupon. */
+export const failIntent = async (intentId: string): Promise<{ orderid: number | null }> => {
+  const out = await withTransaction(async conn => {
+    await conn.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [intentId]);
+    const p = (await conn.query(
+      `SELECT p.orderid, p.paymentstatus, o.orderstatus, o.coupon_code, o.userid
+       FROM payments p JOIN orders o ON o.orderid = p.orderid WHERE p.paymentgateway_id = $1`, [intentId])).rows[0];
+    if (!p) return { orderid: null, changed: false };
+    // Never downgrade an order that was already paid or has moved on.
+    if (p.paymentstatus !== 'Pending' || !['Confirmed', 'Pending'].includes(p.orderstatus)) {
+      return { orderid: p.orderid as number, changed: false };
+    }
+    await conn.query(`UPDATE payments SET paymentstatus = 'Failed' WHERE paymentgateway_id = $1`, [intentId]);
+    await conn.query(`UPDATE orders SET orderstatus = 'Failed' WHERE orderid = $1`, [p.orderid]);
+    await conn.query(`INSERT INTO order_status_history (orderid, status, note) VALUES ($1, 'Failed', 'Payment failed')`, [p.orderid]);
+    await restoreStockForOrder(conn, p.orderid);
+    if (p.coupon_code) await releaseCoupon(conn, p.userid, p.coupon_code);
+    await restoreGiftCard(conn, p.orderid);
+    return { orderid: p.orderid as number, changed: true };
+  });
+  if (out.changed && out.orderid) notifyOrder('payment_failed', out.orderid);
+  return { orderid: out.orderid };
+};
+
+// -------------------------------------------------------------- lifecycle
+
+/** Allowed manual transitions. Cancelled/Failed/Refunded are terminal. */
+export const TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  Pending: ['Confirmed', 'Cancelled'],
+  Confirmed: ['Processing', 'Shipped', 'Cancelled'],
+  Processing: ['Shipped', 'Cancelled'],
+  Shipped: ['Delivered'],
+  Delivered: [],
+  Cancelled: [],
+  Failed: [],
+  Refunded: [],
+};
+
+const lockOrder = async (conn: PoolClient, orderid: number) => {
+  const r = await conn.query(
+    `SELECT o.orderid, o.userid, o.orderstatus, o.coupon_code, o.totalamount,
+            p.paymentid, p.paymentmethod, p.paymentstatus, p.paymentgateway_id, p.amount AS paid_amount, p.refunded_amount
+     FROM orders o JOIN payments p ON p.orderid = o.orderid
+     WHERE o.orderid = $1 FOR UPDATE OF o, p`, [orderid]);
+  if (!r.rows[0]) throw new CheckoutError('NOT_FOUND', 'Order not found');
+  return r.rows[0];
+};
+
+const record = (conn: PoolClient, orderid: number, status: string, note?: string, by?: number) =>
+  conn.query(`INSERT INTO order_status_history (orderid, status, note, changed_by) VALUES ($1,$2,$3,$4)`, [orderid, status, note ?? null, by ?? null]);
+
+/** Admin-driven forward progress (Processing, Shipped, Delivered, ...). Cancellation goes through cancelOrder. */
+export const advanceOrder = async (
+  orderid: number,
+  to: OrderStatus,
+  opts: { by?: number; note?: string; trackingnumber?: string; carrier?: string } = {},
+): Promise<void> => {
+  if (to === 'Cancelled') return cancelOrder(orderid, { by: opts.by, note: opts.note });
+  await withTransaction(async conn => {
+    const o = await lockOrder(conn, orderid);
+    if (!TRANSITIONS[o.orderstatus as OrderStatus]?.includes(to)) {
+      throw new CheckoutError('INVALID_STATE', `Cannot move an order from ${o.orderstatus} to ${to}`);
+    }
+    if (to === 'Shipped') {
+      await conn.query(
+        `UPDATE shipping SET shippedat = CURRENT_TIMESTAMP, trackingnumber = COALESCE($2, trackingnumber), carrier = COALESCE($3, carrier) WHERE orderid = $1`,
+        [orderid, opts.trackingnumber ?? null, opts.carrier ?? null]);
+    }
+    if (to === 'Delivered') {
+      await conn.query(`UPDATE orders SET delivered_at = CURRENT_TIMESTAMP WHERE orderid = $1`, [orderid]);
+      // Cash on delivery is collected on the doorstep.
+      await conn.query(`UPDATE payments SET paymentstatus = 'Confirmed' WHERE orderid = $1 AND paymentmethod = 'Payment on Delivery' AND paymentstatus = 'Pending'`, [orderid]);
+    }
+    await conn.query(`UPDATE orders SET orderstatus = $2 WHERE orderid = $1`, [orderid, to]);
+    await record(conn, orderid, to, opts.note, opts.by);
+  });
+  if (to === 'Shipped') notifyOrder('order_shipped', orderid);
+  if (to === 'Delivered') notifyOrder('order_delivered', orderid);
+};
+
+const stripeRefund = async (o: { paymentgateway_id: string | null }, amountCents: number) => {
+  if (!o.paymentgateway_id) return;
+  await getStripe().refunds.create({ payment_intent: o.paymentgateway_id, amount: amountCents });
+};
+
+/** Cancels an order that has not shipped: restocks, releases the coupon and refunds a captured card payment. */
+export const cancelOrder = async (
+  orderid: number,
+  opts: { by?: number; note?: string; requireUserid?: number } = {},
+): Promise<void> => {
+  let refunded = 0;
+  await withTransaction(async conn => {
+    const o = await lockOrder(conn, orderid);
+    if (opts.requireUserid !== undefined && o.userid !== opts.requireUserid) {
+      throw new CheckoutError('NOT_FOUND', 'Order not found');
+    }
+    if (!['Pending', 'Confirmed', 'Processing'].includes(o.orderstatus)) {
+      throw new CheckoutError('INVALID_STATE', `Cannot cancel an order that is ${o.orderstatus}`);
+    }
+    const owed = toCents(o.paid_amount) - toCents(o.refunded_amount);
+    const refundable = o.paymentmethod === 'Card' && ['Confirmed', 'Partially Refunded'].includes(o.paymentstatus) && owed > 0;
+    if (refundable) {
+      // Refund first: if Stripe rejects it, the transaction rolls back and nothing changes.
+      await stripeRefund(o, owed);
+      refunded = owed / 100;
+      await conn.query(`UPDATE payments SET paymentstatus = 'Refunded', refunded_amount = amount WHERE orderid = $1`, [orderid]);
+    } else if (o.paymentstatus === 'Pending') {
+      await conn.query(`UPDATE payments SET paymentstatus = 'Cancelled' WHERE orderid = $1`, [orderid]);
+    } else if (o.paymentmethod === 'Gift Card' && o.paymentstatus === 'Confirmed') {
+      await conn.query(`UPDATE payments SET paymentstatus = 'Refunded' WHERE orderid = $1`, [orderid]);
+    }
+    await conn.query(`UPDATE orders SET orderstatus = 'Cancelled', cancelled_at = CURRENT_TIMESTAMP WHERE orderid = $1`, [orderid]);
+    await restoreStockForOrder(conn, orderid);
+    if (o.coupon_code) await releaseCoupon(conn, o.userid, o.coupon_code);
+    await restoreGiftCard(conn, orderid);
+    await record(conn, orderid, 'Cancelled', opts.note, opts.by);
+  });
+  notifyOrder('order_cancelled', orderid);
+  if (refunded) notifyOrder('refund_issued', orderid, { refunded });
+};
+
+/**
+ * Refunds some or all of a paid order. A full refund marks the order
+ * Refunded; `restock` returns the goods to inventory (use for returns, not
+ * for goodwill refunds where the customer keeps the item).
+ */
+export const refundOrder = async (
+  orderid: number,
+  opts: { amount?: number; by?: number; note?: string; restock?: boolean } = {},
+): Promise<{ refunded: number; full: boolean }> => {
+  let result = { refunded: 0, full: false };
+  await withTransaction(async conn => {
+    const o = await lockOrder(conn, orderid);
+    if (o.paymentstatus !== 'Confirmed' && o.paymentstatus !== 'Partially Refunded') {
+      throw new CheckoutError('INVALID_STATE', 'Order has no captured payment to refund');
+    }
+    if (['Cancelled', 'Failed', 'Refunded'].includes(o.orderstatus)) {
+      throw new CheckoutError('INVALID_STATE', `Order is already ${o.orderstatus}`);
+    }
+    if (o.paymentmethod === 'Gift Card') {
+      // Paid entirely from a gift card: refunding means putting the money back on the card.
+      await conn.query(`UPDATE payments SET paymentstatus = 'Refunded' WHERE orderid = $1`, [orderid]);
+      await conn.query(`UPDATE orders SET orderstatus = 'Refunded' WHERE orderid = $1`, [orderid]);
+      const back = await restoreGiftCard(conn, orderid);
+      if (opts.restock) await restoreStockForOrder(conn, orderid);
+      await record(conn, orderid, 'Refunded', opts.note ?? `Returned ${back.toFixed(2)} to the gift card`, opts.by);
+      result = { refunded: back, full: true };
+      return;
+    }
+    const remaining = toCents(o.paid_amount) - toCents(o.refunded_amount);
+    const want = opts.amount === undefined ? remaining : toCents(opts.amount);
+    if (want <= 0 || want > remaining) {
+      throw new CheckoutError('INVALID_STATE', `Refund must be between 0.01 and ${(remaining / 100).toFixed(2)}`);
+    }
+    if (o.paymentmethod === 'Card') await stripeRefund(o, want);
+
+    const full = want === remaining;
+    await conn.query(
+      `UPDATE payments SET refunded_amount = refunded_amount + $2, paymentstatus = $3 WHERE orderid = $1`,
+      [orderid, want / 100, full ? 'Refunded' : 'Partially Refunded']);
+    if (full) {
+      await conn.query(`UPDATE orders SET orderstatus = 'Refunded' WHERE orderid = $1`, [orderid]);
+      await restoreGiftCard(conn, orderid);
+      if (opts.restock) await restoreStockForOrder(conn, orderid);
+    }
+    await record(conn, orderid, full ? 'Refunded' : o.orderstatus, opts.note ?? `Refunded ${(want / 100).toFixed(2)}`, opts.by);
+    result = { refunded: want / 100, full };
+  });
+  notifyOrder('refund_issued', orderid, { refunded: result.refunded });
+  return result;
+};
+
+/**
+ * Reconciles a refund made outside this app (e.g. the Stripe dashboard),
+ * reported by the charge.refunded webhook. Uses Stripe's absolute total, so
+ * replays and our own refunds echoing back are harmless.
+ */
+export const syncRefundFromStripe = async (intentId: string, amountRefundedCents: number): Promise<void> => {
+  let notified: number | null = null;
+  await withTransaction(async conn => {
+    const row = (await conn.query(`SELECT orderid FROM payments WHERE paymentgateway_id = $1`, [intentId])).rows[0];
+    if (!row) return;
+    const o = await lockOrder(conn, row.orderid);
+    if (toCents(o.refunded_amount) >= amountRefundedCents) return;
+    const full = amountRefundedCents >= toCents(o.paid_amount);
+    await conn.query(
+      `UPDATE payments SET refunded_amount = $2, paymentstatus = $3 WHERE orderid = $1`,
+      [row.orderid, amountRefundedCents / 100, full ? 'Refunded' : 'Partially Refunded']);
+    if (full && !['Cancelled', 'Refunded'].includes(o.orderstatus)) {
+      await conn.query(`UPDATE orders SET orderstatus = 'Refunded' WHERE orderid = $1`, [row.orderid]);
+      await restoreGiftCard(conn, row.orderid);
+      await record(conn, row.orderid, 'Refunded', 'Refunded via Stripe');
+    }
+    notified = row.orderid;
+  });
+  if (notified) notifyOrder('refund_issued', notified, { refunded: amountRefundedCents / 100 });
+};
+
+// ---------------------------------------------------------------- returns
+
+export const requestReturn = async (userid: number, orderid: number, reason: string): Promise<{ returnid: number }> => {
+  const o = (await client.query(
+    `SELECT orderstatus, delivered_at FROM orders WHERE orderid = $1 AND userid = $2`, [orderid, userid])).rows[0];
+  if (!o) throw new CheckoutError('NOT_FOUND', 'Order not found');
+  if (o.orderstatus !== 'Delivered') throw new CheckoutError('INVALID_STATE', 'Only delivered orders can be returned');
+  const windowMs = getConfig().returnWindowDays * 86_400_000;
+  if (o.delivered_at && Date.now() - new Date(o.delivered_at).getTime() > windowMs) {
+    throw new CheckoutError('INVALID_STATE', `The ${getConfig().returnWindowDays}-day return window has passed`);
+  }
+  try {
+    const r = await client.query(
+      `INSERT INTO return_requests (orderid, userid, reason) VALUES ($1,$2,$3) RETURNING returnid`, [orderid, userid, reason]);
+    notifyOrder('return_update', orderid, { returnStatus: 'Requested' });
+    return { returnid: r.rows[0].returnid };
+  } catch (err: any) {
+    if (err.code === '23505') throw new CheckoutError('INVALID_STATE', 'A return is already open for this order');
+    throw err;
+  }
+};
+
+const RETURN_FLOW: Record<string, string[]> = {
+  Requested: ['Approved', 'Rejected'],
+  Approved: ['Received', 'Rejected'],
+  Received: ['Refunded'],
+  Rejected: [],
+  Refunded: [],
+};
+
+/** Admin moves a return along; "Refunded" refunds the order in full and restocks the goods. */
+export const updateReturn = async (
+  returnid: number,
+  to: 'Approved' | 'Rejected' | 'Received' | 'Refunded',
+  opts: { by?: number; note?: string } = {},
+): Promise<void> => {
+  const r = (await client.query(`SELECT orderid, status FROM return_requests WHERE returnid = $1`, [returnid])).rows[0];
+  if (!r) throw new CheckoutError('NOT_FOUND', 'Return not found');
+  if (!RETURN_FLOW[r.status]?.includes(to)) {
+    throw new CheckoutError('INVALID_STATE', `Cannot move a return from ${r.status} to ${to}`);
+  }
+  if (to === 'Refunded') {
+    // Order must exist as refundable; this throws (and leaves the return untouched) if Stripe refuses.
+    await refundOrder(r.orderid, { by: opts.by, note: `Return #${returnid} refunded`, restock: true });
+  }
+  await client.query(
+    `UPDATE return_requests SET status = $2, admin_note = COALESCE($3, admin_note), updatedat = CURRENT_TIMESTAMP WHERE returnid = $1`,
+    [returnid, to, opts.note ?? null]);
+  notifyOrder('return_update', r.orderid, { returnStatus: to, note: opts.note ?? '' });
+};

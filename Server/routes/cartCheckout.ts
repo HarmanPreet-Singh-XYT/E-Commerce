@@ -1,323 +1,72 @@
 import express, { Request, Response } from 'express';
+import { matchedData, validationResult } from 'express-validator';
 import { client } from '../data/DB';
-import { paymentCreationSchema, userIDSchema } from '../validators/cartCheckoutValidation';
-import Stripe from 'stripe';
-import { validationResult,matchedData } from 'express-validator';
-import { randomUUID } from 'crypto';
+import { getConfig } from '../lib/config';
+import { toHttp } from '../lib/errors';
+import { createCardIntent, fulfillIntent, loadCartItems, placeCodOrder } from '../lib/orders';
+import { getStripe } from '../lib/stripeClient';
+import { cartCardOrderSchema, cartUserParamSchema, cartUserSchema } from '../validators/checkoutValidation';
+
 const router = express.Router();
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY as string);
-function getDateTimeFiveDaysFromNow() {
-  const today = new Date();
-  const fiveDaysFromNow = new Date(today);
-  fiveDaysFromNow.setDate(today.getDate() + 5);
+const invalid = (res: Response) => res.status(400).json({ error: 'Validation error' });
 
-  const year = fiveDaysFromNow.getFullYear();
-  const month = String(fiveDaysFromNow.getMonth() + 1).padStart(2, '0'); // Months are zero-indexed
-  const date = String(fiveDaysFromNow.getDate()).padStart(2, '0');
-  const hours = String(fiveDaysFromNow.getHours()).padStart(2, '0');
-  const minutes = String(fiveDaysFromNow.getMinutes()).padStart(2, '0');
-  const seconds = String(fiveDaysFromNow.getSeconds()).padStart(2, '0');
-
-  return `${year}-${month}-${date} ${hours}:${minutes}:${seconds}`;
-};
-
-const shippingcharge = 5;
-const calculateCartAmount = async (userID:any) => {
-  const productCheckQuery = 'SELECT products.discount,cartitems.quantity FROM cartitems INNER JOIN products ON cartitems.productid = products.productid WHERE userid = $1';
-  const productCheckResult = await client.query(productCheckQuery, [userID]);
-  const priceCalc = productCheckResult.rows.reduce((sum,item)=>{return sum + (parseFloat(item.discount)*item.quantity)},0)
-  const price = (priceCalc + shippingcharge) * 100;
-  // Calculate the order total on the server to prevent
-  // people from directly manipulating the amount on the client
-  return price;
-};
-router.post("/create/cart-payment/create-payment-intent",userIDSchema, async (req:Request, res:Response) => {
-  const result = validationResult(req);
-  if(result.isEmpty()){
-    const data = matchedData(req);
-    const userID = data.userID;
-    // Create a PaymentIntent with the order amount and currency
-    const paymentIntent =  await stripe.paymentIntents.create({
-      amount: await calculateCartAmount(userID),
-      currency: "usd",
-      // In the latest version of the API, specifying the `automatic_payment_methods` parameter is optional because Stripe enables its functionality by default.
-      automatic_payment_methods: {
-        enabled: true,
-      },
-      metadata:{
-        userID,
-        orderType:'cart'
-      }
-    });
-  
-    res.send({
-      clientSecret: paymentIntent.client_secret,
-    });
-  }else
-  {
-      res.status(500).json({ message: 'Validation error' });
+router.get('/checkout-cart/product-details/:userID', cartUserParamSchema, async (req: Request, res: Response) => {
+  if (!validationResult(req).isEmpty()) return invalid(res);
+  const { userID } = matchedData(req);
+  try {
+    const { rows } = await client.query(
+      `SELECT p.title, p.price, p.discount, ps.sizename, pc.colorname, pi.imglink, pi.imgalt, c.quantity
+       FROM cartitems c
+       JOIN products p ON p.productid = c.productid
+       LEFT JOIN productsizes ps ON ps.productid = p.productid AND ps.sizeid = c.sizeid
+       LEFT JOIN productcolors pc ON pc.productid = p.productid AND pc.colorid = c.colorid
+       JOIN productimages pi ON pi.productid = p.productid AND pi.isprimary = true
+       WHERE c.userid = $1 ORDER BY c.cartitemid`, [userID]);
+    if (rows.length === 0) return res.status(404).json({ error: 'cart items not found' });
+    res.status(200).json({ products: rows.map(r => ({ ...r, shippingcost: getConfig().shippingFlat })) });
+  } catch (error) {
+    console.error('Error fetching product details:', error);
+    res.status(500).json({ error: 'Internal Server Error' });
   }
 });
-async function fetchProductData(productid:string,colorid:string,sizeid:string,quantity:number){
+
+// One order for the whole cart; the cart is emptied in the same transaction.
+router.post('/cart-payment-on-delivery/create-order', cartUserSchema, async (req: Request, res: Response) => {
+  if (!validationResult(req).isEmpty()) return invalid(res);
+  const d = matchedData(req);
   try {
-    // Fetch product details
-    const productQuery = `
-      SELECT
-        p.title,
-        p.price,
-        p.discount,
-        ps.sizename,
-        pc.colorname,
-        pi.imglink,
-        pi.imgalt
-      FROM products p
-      JOIN productSizes ps ON ps.productid = p.productid AND ps.sizeid = $2
-      JOIN productcolors pc ON pc.productid = p.productid AND pc.colorid = $3
-      JOIN productimages pi ON pi.productid = p.productid AND pi.isprimary = true
-      WHERE p.productid = $1
-    `;
-    const productResult = await client.query(productQuery, [productid, sizeid, colorid]);
-
-    if (productResult.rows.length === 0) {
-      return []
-    }
-
-    const productDetails = productResult.rows[0];
-
-    return {
-      title: productDetails.title,
-      price: productDetails.price,
-      discount: productDetails.discount,
-      sizename: productDetails.sizename,
-      colorname: productDetails.colorname,
-      imglink: productDetails.imglink,
-      imgalt: productDetails.imgalt,
-      shippingcost:10,
-      quantity
-    };
-  } catch (error) {
-    return error;
-  }
-}
-router.get('/checkout-cart/product-details/:userID',userIDSchema, async (req:Request, res:Response) => {
-  const result = validationResult(req);
-  if(result.isEmpty()){
-    const data = matchedData(req);
-    const userID = data.userID;
-    try {
-      // Fetch product details
-      const cartlistQuery = `SELECT productid,sizeid,colorid,quantity FROM cartitems WHERE userid = $1`;
-      const cartItems = await client.query(cartlistQuery,[userID]);
-      if(cartItems.rows.length===0){
-        return res.status(404).json({ error: 'cart items not found' });
-      }
-      const productResult = await Promise.all(
-          cartItems.rows.map(each => fetchProductData(each.productid, each.colorid, each.sizeid,each.quantity))
-      );
-  
-      if (productResult.length === 0) {
-        return res.status(404).json({ error: 'Product details not found' });
-      }
-      res.status(200).json({products:productResult});
-    } catch (error) {
-      console.error('Error fetching product details:', error);
-      res.status(500).json({ error: 'Internal Server Error' });
-    }
-  }else
-  {
-      res.status(500).json({ message: 'Validation error' });
+    const items = await loadCartItems(client, d.userID);
+    const { orderid } = await placeCodOrder({ userid: d.userID, items, couponCode: d.couponCode, giftCardCode: d.giftCardCode, method: d.giftOnly ? 'gift' : 'cod', clearCart: true });
+    res.status(200).json({ message: 'Successfully created orders', orderid });
+  } catch (err) {
+    const { status, body } = toHttp(err);
+    res.status(status).json(body);
   }
 });
-async function createCashOrder(userid:string,productid:string, colorid:string, sizeid:string,quantity:number){
-  const orderid = randomUUID();
-  const shippingid = randomUUID();
-  const paymentid = randomUUID();
-  const transactionid = `TS-${randomUUID()}`;
-  const orderitemid = randomUUID();
-  const trackingnumber = `IN-${orderid}`;
-  const deliveryDate = getDateTimeFiveDaysFromNow();
-  const paymentCharge = 15;
+
+router.post('/cart-card/create-order', cartCardOrderSchema, async (req: Request, res: Response) => {
+  if (!validationResult(req).isEmpty()) return invalid(res);
+  const d = matchedData(req);
   try {
-    // Check if product with given productid, colorid, and sizeid exists
-    const productQuery = `
-      SELECT p.discount
-      FROM products p
-      JOIN productcolors pc ON pc.productid = p.productid AND pc.colorid = $2
-      JOIN productSizes ps ON ps.productid = p.productid AND ps.sizeid = $3
-      WHERE p.productid = $1
-    `;
-    const productResult = await client.query(productQuery, [productid, colorid, sizeid]);
-
-    if (productResult.rows.length === 0) {
-      return 404;
-    }
-    const addressQuery = `
-      SELECT addressid FROM addresses WHERE userid = $1 AND is_default = true
-    `;
-    const addressResult = await client.query(addressQuery, [userid]);
-
-    if (addressResult.rows.length === 0) {
-      return 404;
-    }
-    const addressid = addressResult.rows[0].addressid;
-    const amount = productResult.rows[0].discount;
-    const orderShipping = shippingcharge;
-    const totalAmount = (orderShipping+paymentCharge+parseFloat(amount)*quantity).toFixed(2);
-
-    const conn = await client.connect();
-    try {
-      await conn.query('BEGIN');
-
-      await conn.query(
-        `INSERT INTO orders (orderid, userid, totalamount, orderstatus, order_code) VALUES ($1, $2, $3, $4, $5)`,
-        [orderid, userid, totalAmount, 'Confirmed', 'IN']
-      );
-      await conn.query(
-        `INSERT INTO shipping (shippingid, orderid, addressid, shippingmethod, shippingcost, trackingnumber, deliveredat) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [shippingid, orderid, addressid, 'Express', orderShipping, trackingnumber, deliveryDate]
-      );
-      await conn.query(
-        `INSERT INTO payments (paymentid, orderid, paymentmethod, paymentstatus, amount, transactionid, billingaddress) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [paymentid, orderid, 'Payment on Delivery', 'Pending', parseFloat(amount)*quantity, transactionid, addressid]
-      );
-      await conn.query(
-        `INSERT INTO orderitems (orderitemid, orderid, productid, quantity, shippingid, paymentid, colorid, sizeid) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [orderitemid, orderid, productid, quantity, shippingid, paymentid, colorid, sizeid]
-      );
-      await conn.query(`UPDATE productparams SET sold = sold + 1 WHERE productid = $1`, [productid]);
-
-      await conn.query('COMMIT');
-      return 200;
-    } catch (error) {
-      await conn.query('ROLLBACK');
-      return 500;
-    } finally {
-      conn.release();
-    }
-  } catch (error) {
-    return 500;
-  }
-}
-router.post('/cart-payment-on-delivery/create-order',userIDSchema, async (req:Request, res:Response) => {
-  const result = validationResult(req);
-  if(result.isEmpty()){
-    const data = matchedData(req);
-    const userID = data.userID;
-    try {
-      const cartlistQuery = `SELECT productid,sizeid,colorid,quantity FROM cartitems WHERE userid = $1`;
-      const cartItems = await client.query(cartlistQuery,[userID]);
-      if(cartItems.rows.length===0){
-        return res.status(404).json({ error: 'cart items not found' });
-      }
-      
-      const results = await Promise.all(cartItems.rows.map(each=>createCashOrder(userID,each.productid,each.colorid,each.sizeid,each.quantity)));
-      if (results.some(r => r !== 200)) {
-        return res.status(500).json({ error: 'One or more orders failed to create' });
-      }
-      res.status(200).json({message:'Successfully created orders'});
-    } catch (error) {
-      res.status(500).json({error:'Server Internal Server'});
-    }
-  }else
-  {
-      res.status(500).json({ message: 'Validation error' });
+    const intent = await getStripe().paymentIntents.retrieve(d.paymentid);
+    const { orderid } = await fulfillIntent(intent, { expectUserid: d.userID });
+    res.status(200).json({ message: 'Successfully created orders', orderid });
+  } catch (err) {
+    const { status, body } = toHttp(err);
+    res.status(status).json(body);
   }
 });
-async function createCardOrder(userid:string, productid:string, colorid:string, sizeid:string, paymentid:string , paymentStatus:string,quantity:number){
-  const paymentState = paymentStatus==='Succeeded' ? 'Confirmed' : 'Pending';
-  const orderid = randomUUID();
-  const paymentID = randomUUID();
-  const shippingid = randomUUID();
-  const transactionid = `TS-${randomUUID()}`;
-  const orderitemid = randomUUID();
-  const trackingnumber = `IN-${orderid}`;
-  const deliveryDate = getDateTimeFiveDaysFromNow();
+
+router.post('/create/cart-payment/create-payment-intent', cartUserSchema, async (req: Request, res: Response) => {
+  if (!validationResult(req).isEmpty()) return invalid(res);
+  const d = matchedData(req);
   try {
-    // Check if product with given productid, colorid, and sizeid exists
-    const productQuery = `
-      SELECT p.discount
-      FROM products p
-      JOIN productcolors pc ON pc.productid = p.productid AND pc.colorid = $2
-      JOIN productSizes ps ON ps.productid = p.productid AND ps.sizeid = $3
-      WHERE p.productid = $1
-    `;
-    const productResult = await client.query(productQuery, [productid, colorid, sizeid]);
-
-    if (productResult.rows.length === 0) {
-      return 404;
-    }
-    const addressQuery = `
-      SELECT addressid FROM addresses WHERE userid = $1 AND is_default = true
-    `;
-    const addressResult = await client.query(addressQuery, [userid]);
-
-    if (addressResult.rows.length === 0) {
-      return 404;
-    }
-    const addressid = addressResult.rows[0].addressid;
-    const amount = productResult.rows[0].discount;
-    const orderShipping = shippingcharge;
-    const totalAmount = (orderShipping+parseFloat(amount)*quantity).toFixed(2);
-
-    const conn = await client.connect();
-    try {
-      await conn.query('BEGIN');
-
-      await conn.query(
-        `INSERT INTO orders (orderid, userid, totalamount, orderstatus, order_code) VALUES ($1, $2, $3, $4, $5)`,
-        [orderid, userid, totalAmount, 'Confirmed', 'IN']
-      );
-      await conn.query(
-        `INSERT INTO shipping (shippingid, orderid, addressid, shippingmethod, shippingcost, trackingnumber, deliveredat) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [shippingid, orderid, addressid, 'Express', orderShipping, trackingnumber, deliveryDate]
-      );
-      await conn.query(
-        `INSERT INTO payments (paymentid, orderid, paymentmethod, paymentstatus, amount, transactionid, billingaddress, paymentgateway_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [paymentID, orderid, 'Card', paymentState, parseFloat(amount)*quantity, transactionid, addressid, paymentid]
-      );
-      await conn.query(
-        `INSERT INTO orderitems (orderitemid, orderid, productid, quantity, shippingid, paymentid, colorid, sizeid) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [orderitemid, orderid, productid, quantity, shippingid, paymentID, colorid, sizeid]
-      );
-      await conn.query(`UPDATE productparams SET sold = sold + 1 WHERE productid = $1`, [productid]);
-
-      await conn.query('COMMIT');
-      return 200;
-    } catch (error) {
-      await conn.query('ROLLBACK');
-      console.error('Error creating order:', error);
-      return 500;
-    } finally {
-      conn.release();
-    }
-  } catch (error) {
-    return 500;
-  }
-}
-router.post('/cart-card/create-order',paymentCreationSchema, async (req:Request, res:Response) => {
-  const result = validationResult(req);
-  if(result.isEmpty()){
-    const data = matchedData(req);
-    const { userID,paymentid,paymentstatus } = data;
-    try {
-      const cartlistQuery = `SELECT productid,sizeid,colorid,quantity FROM cartitems WHERE userid = $1`;
-      const cartItems = await client.query(cartlistQuery,[userID]);
-      if(cartItems.rows.length===0){
-        return res.status(404).json({ error: 'cart items not found' });
-      }
-      
-      const results = await Promise.all(cartItems.rows.map(each=>createCardOrder(userID,each.productid,each.colorid,each.sizeid,paymentid,paymentstatus,each.quantity)));
-      if (results.some(r => r !== 200)) {
-        return res.status(500).json({ error: 'One or more orders failed to create' });
-      }
-      res.status(200).json({message:'Successfully created orders'});
-    } catch (error) {
-      res.status(500).json({error:'Server Internal Server'});
-    }
-  }else
-  {
-      console.log(result);
-      res.status(500).json({ message: 'Validation error' });
+    const items = await loadCartItems(client, d.userID);
+    const { clientSecret, pricing } = await createCardIntent({ userid: d.userID, source: 'cart', items, couponCode: d.couponCode, giftCardCode: d.giftCardCode });
+    res.send({ clientSecret, pricing });
+  } catch (err) {
+    const { status, body } = toHttp(err);
+    res.status(status).json(body);
   }
 });
 

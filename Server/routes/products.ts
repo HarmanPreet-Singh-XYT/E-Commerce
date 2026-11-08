@@ -2,7 +2,6 @@ import express, { Request, Response } from 'express';
 import { client } from '../data/DB';
 import { createProductColorSchema, createProductImageSchema, createProductSchema, createProductSizeSchema, createReviewSchema, deleteReviewSchema, editReviewSchema, getReviewSchema, productIDSchema } from '../validators/productsValidation';
 import { matchedData, validationResult } from 'express-validator';
-import { randomUUID } from 'crypto';
 const router = express.Router();
 async function calculateStarAverage(productID:string){
     const query = `SELECT rating FROM reviews WHERE productid = $1`
@@ -27,28 +26,34 @@ router.post('/product/create',createProductSchema,async (req:Request,res:Respons
     const result = validationResult(req);
     if(!result.isEmpty()) return res.status(400).json({ message: 'Validation error', errors: result.array() });
     const {title,description,price,discount,stock,tags,imgLink,imgAlt,isSale,isNew,isDiscount,categoryID} = matchedData(req);
-    const productQuery = `INSERT INTO products (productid, title, description, categoryid, price, discount, stock, tags, imgid) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
-    const productImagesQuery = `INSERT INTO productimages (imageid, productid, imglink, imgalt, isprimary) VALUES ($1, $2, $3, $4, $5)`;
-    const productParamsQuery = `INSERT INTO productparams (productid, issale, isnew, isdiscount) VALUES ($1, $2, $3, $4)`;
-    const productID = randomUUID();
-    const imageID = randomUUID();
+    const conn = await client.connect();
     try {
-        await client.query(productQuery,[productID,title,description,categoryID,price,discount,stock,tags,imageID]);
-        await client.query(productImagesQuery,[imageID,productID,imgLink,imgAlt,true]);
-        await client.query(productParamsQuery,[productID,isSale,isNew,isDiscount]);
-        return res.status(200).json({message:'Product Added Successfully'});
+        await conn.query('BEGIN');
+        const product = await conn.query(
+            `INSERT INTO products (title, description, categoryid, price, discount, stock, tags) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING productid`,
+            [title,description,categoryID,price,discount,stock,tags]);
+        const productID = product.rows[0].productid;
+        const image = await conn.query(
+            `INSERT INTO productimages (productid, imglink, imgalt, isprimary) VALUES ($1, $2, $3, $4) RETURNING imageid`,
+            [productID,imgLink,imgAlt,true]);
+        await conn.query(`UPDATE products SET imgid = $2 WHERE productid = $1`,[productID,String(image.rows[0].imageid)]);
+        await conn.query(`INSERT INTO productparams (productid, issale, isnew, isdiscount) VALUES ($1, $2, $3, $4)`,[productID,isSale,isNew,isDiscount]);
+        await conn.query('COMMIT');
+        return res.status(200).json({message:'Product Added Successfully',productID});
     } catch (error) {
+        await conn.query('ROLLBACK');
         return res.status(500).json({message:'Internal Server Error'});
+    } finally {
+        conn.release();
     }
     });
 router.post('/product/create/image',createProductImageSchema,async (req:Request,res:Response)=>{
     const result = validationResult(req);
     if(!result.isEmpty()) return res.status(400).json({ message: 'Validation error', errors: result.array() });
     const {productID,imgLink,imgAlt} = matchedData(req);
-    const imageID = randomUUID();
-    const productImagesQuery = `INSERT INTO productimages (imageid, productid, imglink, imgalt, isprimary) VALUES ($1, $2, $3, $4, $5)`;
+    const productImagesQuery = `INSERT INTO productimages (productid, imglink, imgalt, isprimary) VALUES ($1, $2, $3, $4)`;
     try {
-        await client.query(productImagesQuery,[imageID,productID,imgLink,imgAlt,false]);
+        await client.query(productImagesQuery,[productID,imgLink,imgAlt,false]);
         res.status(200).json({message:'Image Added Successfully'});
     } catch (error) {
         res.status(500).json({message:'Internal Server Error'});
@@ -58,10 +63,9 @@ router.post('/product/create/size',createProductSizeSchema,async (req:Request,re
     const result = validationResult(req);
     if(!result.isEmpty()) return res.status(400).json({ message: 'Validation error', errors: result.array() });
     const {productID,sizeName,inStock} = matchedData(req);
-    const sizeID = randomUUID();
-    const productSizesQuery = `INSERT INTO productparams (sizeid,productid,sizename,instock) VALUES ($1, $2, $3, $4)`;
+    const productSizesQuery = `INSERT INTO productsizes (productid,sizename,instock) VALUES ($1, $2, $3)`;
     try {
-        await client.query(productSizesQuery,[sizeID,productID,sizeName,inStock]);
+        await client.query(productSizesQuery,[productID,sizeName,inStock]);
         res.status(200).json({message:'Size Added Successfully'});
     } catch (error) {
         res.status(500).json({message:'Internal Server Error'});
@@ -71,10 +75,9 @@ router.post('/product/create/color',createProductColorSchema,async (req:Request,
     const result = validationResult(req);
     if(!result.isEmpty()) return res.status(400).json({ message: 'Validation error', errors: result.array() });
     const {productID,colorName,colorClass} = matchedData(req);
-    const colorID = randomUUID();
-    const productColorsQuery = `INSERT INTO productcolors (colorid, productid, colorname, colorclass) VALUES ($1, $2, $3, $4)`;
+    const productColorsQuery = `INSERT INTO productcolors (productid, colorname, colorclass) VALUES ($1, $2, $3)`;
     try {
-        await client.query(productColorsQuery,[colorID,productID,colorName,colorClass]);
+        await client.query(productColorsQuery,[productID,colorName,colorClass]);
         res.status(200).json({message:'Color Added Successfully'});
     } catch (error) {
         res.status(500).json({message:'Internal Server Error'});
@@ -82,14 +85,20 @@ router.post('/product/create/color',createProductColorSchema,async (req:Request,
 });
 async function review(productID:string){
     try {
-        const result = await client.query(`SELECT reviews.reviewid,reviews.userid,reviews.rating,reviews.title,reviews.comment,users.username,reviews.createdat,productparams.stars AS productstars FROM reviews INNER JOIN users ON users.userid = reviews.userid INNER JOIN productparams ON reviews.productid = productparams.productid WHERE reviews.productid = $1 ORDER BY reviews.createdat LIMIT 10`,[productID])
+        const result = await client.query(`SELECT reviews.reviewid,reviews.userid,reviews.rating,reviews.title,reviews.comment,users.username,reviews.createdat,productparams.stars AS productstars FROM reviews INNER JOIN users ON users.userid = reviews.userid INNER JOIN productparams ON reviews.productid = productparams.productid WHERE reviews.productid = $1 ORDER BY reviews.createdat DESC, reviews.reviewid DESC LIMIT 10`,[productID])
         if (result.rows.length === 0) {
-            return [0,[]];
+            return [0,[],{1:0,2:0,3:0,4:0,5:0}];
         }
-        return [result.rowCount,result.rows];
+        // The list is capped at 10, but the count shown to shoppers must be the real total.
+        const total = (await client.query(`SELECT COUNT(*)::int AS n FROM reviews WHERE productid = $1`,[productID])).rows[0].n;
+        // Star histogram over every review, not just the ten shown.
+        const dist = (await client.query(`SELECT rating, COUNT(*)::int AS n FROM reviews WHERE productid = $1 GROUP BY rating`,[productID])).rows;
+        const counts: Record<number, number> = {1:0,2:0,3:0,4:0,5:0};
+        for (const r of dist) counts[Math.min(5, Math.max(1, Math.round(Number(r.rating))))] += r.n;
+        return [total,result.rows,counts];
     } catch (error) {
         console.error(error)
-        return [0,[]];
+        return [0,[],{1:0,2:0,3:0,4:0,5:0}];
     }
     
 }
@@ -136,9 +145,9 @@ router.get('/product/:productID',productIDSchema,async (req:Request,res:Response
                 FROM products
                 INNER JOIN productparams ON products.productid = productparams.productid 
                 INNER JOIN productimages ON productimages.productid = products.productid 
-                INNER JOIN sellers ON sellers.seller_id = products.seller_id
-                INNER JOIN categories ON products.categoryid = categories.categoryid
-                WHERE products.productid = $1 AND productimages.isprimary = true`,[productID]
+                LEFT JOIN sellers ON sellers.seller_id = products.seller_id
+                LEFT JOIN categories ON products.categoryid = categories.categoryid
+                WHERE products.productid = $1 AND products.archived_at IS NULL AND productimages.isprimary = true`,[productID]
             );
             const assignedData = result.rows[0];
             if (!assignedData) {
@@ -149,7 +158,7 @@ router.get('/product/:productID',productIDSchema,async (req:Request,res:Response
                 getSizes(productID),
                 getImages(productID)
             ])
-            const [reviewCounts,reviews] = await review(productID);
+            const [reviewCounts,reviews,ratingcounts] = await review(productID);
             const data = {
                 productid:assignedData.productid,
                 title:assignedData.title,
@@ -166,7 +175,8 @@ router.get('/product/:productID',productIDSchema,async (req:Request,res:Response
                 imgcollection:images,
                 colors:colors,
                 sizes:sizes,
-                reviews
+                reviews,
+                ratingcounts
             }
             const updateViewQuery = `UPDATE productparams SET views = views + 1 WHERE productid = $1`
             await client.query(updateViewQuery,[productID])
@@ -193,19 +203,20 @@ router.post('/review/create',createReviewSchema,async (req:Request,res:Response)
         } catch (error) {
             return res.status(500).json({error:'Server Error'});
         }
-        const orderCheck = `SELECT orders.userid,orderitems.productid FROM orders INNER JOIN orderitems ON orders.orderid = orderitems.orderid WHERE orders.userid = $1 AND orderitems.productid = $2`;
+        const orderCheck = `SELECT orders.userid,orderitems.productid FROM orders INNER JOIN orderitems ON orders.orderid = orderitems.orderid WHERE orders.orderstatus = 'Delivered' AND orders.userid = $1 AND orderitems.productid = $2`;
         const orderValue = [userID,productID];
         try {
             const response = await client.query(orderCheck,orderValue);
             if(response.rows.length === 0){
-                return res.status(403).json({message:'Order does not exist'})
+                return res.status(403).json({message:'You can review a product once your order has been delivered'})
             }
         } catch (error) {
             return res.status(500).json({error:'Server Error'});
         }
-        const reviewID = randomUUID();
-        const query = `INSERT INTO reviews (reviewid,userid,productid,rating,title,comment) VALUES ($1,$2,$3,$4,$5,$6)`;
-        const value = [reviewID,userID,productID,rating,title,comment];
+        const already = await client.query(`SELECT 1 FROM reviews WHERE userid = $1 AND productid = $2`, [userID, productID]);
+        if (already.rowCount) return res.status(409).json({message:'You have already reviewed this product'});
+        const query = `INSERT INTO reviews (userid,productid,rating,title,comment) VALUES ($1,$2,$3,$4,$5)`;
+        const value = [userID,productID,rating,title,comment];
         try {
             await client.query(query,value);
             await calculateStarAverage(productID);
@@ -238,6 +249,7 @@ router.patch('/review/edit',editReviewSchema,async (req:Request,res:Response)=>{
         const value = [rating,comment,title,productID,userID,reviewID];
         try {
             await client.query(query,value);
+            await calculateStarAverage(productID);
             return res.status(200).json({message:'Review Successfully Updated'})
         } catch (error) {
             return res.status(500).json({error:'Server Error'});
@@ -291,7 +303,7 @@ router.get('/reviews/:productID', getReviewSchema,async (req: Request, res: Resp
                 INNER JOIN users ON users.userid = reviews.userid 
                 INNER JOIN productparams ON reviews.productid = productparams.productid 
                 WHERE reviews.productid = $1 
-                ORDER BY reviews.createdat`,
+                ORDER BY reviews.createdat DESC, reviews.reviewid DESC`,
                 [productID]
             );
             
@@ -301,7 +313,7 @@ router.get('/reviews/:productID', getReviewSchema,async (req: Request, res: Resp
     
             res.status(200).json({ data: result.rows });
         } catch (error) {
-            console.log(error);
+            console.error(error);
             res.status(500).json({ error: 'Internal Server Error' });
         }
     }else

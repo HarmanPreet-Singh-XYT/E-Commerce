@@ -1,5 +1,5 @@
 # Build stage
-FROM node:21-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
@@ -7,7 +7,7 @@ COPY . .
 RUN npm run build
 
 # Runner stage
-FROM node:21-alpine AS runner
+FROM node:24-alpine AS runner
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
@@ -16,4 +16,4 @@ COPY --from=build /app /app
 
 EXPOSE 3500
 
-CMD ["node", "index.js"]
+CMD ["node", "dist/index.js"]

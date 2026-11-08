@@ -1,9 +1,9 @@
+import { badRequest } from '../lib/http';
 import express, { Request, Response } from 'express';
 import { client } from '../data/DB';
 import jwt from 'jsonwebtoken';
 import { AddressInsertSchema, cartActionSchema, cartItemSchema, orderSchema, userIDSchema, userTokenSchema, wishlistActionSchema, wishlistRemoveSchema } from '../validators/userDetailsValidation';
 import { matchedData, validationResult } from 'express-validator';
-import { randomUUID } from 'crypto';
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_ENCRYPTION_KEY as string;
 interface JwtPayload {
@@ -15,7 +15,7 @@ const fetchAddresses = async (userID: number) => {
     const query = `
         SELECT addressID, userID, addressType, userName, contactNumber, addressLine1, addressLine2, city, state, country, postalCode, is_default
         FROM Addresses
-        WHERE userID = $1;
+        WHERE userID = $1 AND deleted_at IS NULL;
     `;
     const values = [userID];
     const result = await client.query(query, values);
@@ -53,7 +53,7 @@ const fetchCartItems = async (userID: number) => {
         FROM cartitems 
         INNER JOIN products ON cartitems.productid = products.productid 
         INNER JOIN productimages ON cartitems.productid = productimages.productid 
-        WHERE productimages.isprimary = true AND cartitems.userid = $1;
+        WHERE productimages.isprimary = true AND products.archived_at IS NULL AND cartitems.userid = $1;
     `;
     const cartValues = [userID];
     const cartResult = await client.query(cartQuery, cartValues);
@@ -108,7 +108,7 @@ router.post('/user/addresses',userIDSchema, async (req: Request, res: Response) 
             const query = `
                 SELECT addressID, addressType, contactNumber, addressLine1, addressLine2, city, state, country, postalCode, userName, is_default
                 FROM Addresses
-                WHERE userID = $1;
+                WHERE userID = $1 AND deleted_at IS NULL;
             `;
             const values = [userID];
     
@@ -123,8 +123,7 @@ router.post('/user/addresses',userIDSchema, async (req: Request, res: Response) 
         }
     }else
     {
-        console.log(result);
-        res.status(500).json({ message: 'Validation error' });
+        return badRequest(res, result);
     }
     
 });
@@ -138,9 +137,9 @@ router.post('/user/cart-items',userIDSchema, async (req: Request, res: Response)
                 SELECT cartitems.productid,cartitems.quantity,products.title,products.discount,cartitems.cartitemid,productimages.imglink,productimages.imgalt,productcolors.colorclass,productcolors.colorname,productcolors.colorid,productsizes.sizeid,productsizes.sizename,productsizes.instock
                  FROM cartitems INNER JOIN products ON cartitems.productid = products.productid 
                  INNER JOIN productimages ON cartitems.productid = productimages.productid 
-                 INNER JOIN productcolors ON cartitems.productid = productcolors.productid 
-                 INNER JOIN productsizes ON cartitems.productid = productsizes.productid 
-                 WHERE productimages.isprimary = true AND cartitems.userid = $1;
+                 LEFT JOIN productcolors ON productcolors.colorid = cartitems.colorid AND productcolors.productid = cartitems.productid
+                 LEFT JOIN productsizes ON productsizes.sizeid = cartitems.sizeid AND productsizes.productid = cartitems.productid
+                 WHERE productimages.isprimary = true AND products.archived_at IS NULL AND cartitems.userid = $1 ORDER BY cartitems.cartitemid;
             `;
             const values = [userID];
     
@@ -155,14 +154,13 @@ router.post('/user/cart-items',userIDSchema, async (req: Request, res: Response)
         }
     }else
     {
-        console.log(result);
-        res.status(500).json({ message: 'Validation error' });
+        return badRequest(res, result);
     }
 });
 router.post('/user/wishlist-items',async (req: Request, res: Response) => {
     const result = validationResult(req);
     if(result.isEmpty()){
-        const { userID } = matchedData(req);
+        const userID = req.userId;
         try {
             
             const query = `
@@ -185,8 +183,7 @@ router.post('/user/wishlist-items',async (req: Request, res: Response) => {
         }
     }else
     {
-        console.log(result);
-        res.status(500).json({ message: 'Validation error' });
+        return badRequest(res, result);
     }
     
 });
@@ -209,16 +206,13 @@ router.post('/user/coupons',userIDSchema, async (req: Request, res: Response) =>
         }
     }else
     {
-        console.log(result);
-        res.status(500).json({ message: 'Validation error' });
+        return badRequest(res, result);
     }
 });
-router.post('/user/all-data',userTokenSchema, async (req: Request, res: Response) => {
-    const result = validationResult(req);
-    if(result.isEmpty()){
-        const { userIDToken } = matchedData(req);
+router.post('/user/all-data', async (req: Request, res: Response) => {
+    {
+        const userID = { userID: req.userId as number };
         try {
-            const userID = jwt.verify(userIDToken,JWT_SECRET) as JwtPayload;
             const [addresses, cartItems, wishlistItems,coupons] = await Promise.all([
                 fetchAddresses(userID.userID),
                 fetchCartItems(userID.userID),
@@ -237,19 +231,15 @@ router.post('/user/all-data',userTokenSchema, async (req: Request, res: Response
         } catch (error) {
             res.status(500).json({ error: 'Server error' });
         }
-    }else
-    {
-        res.status(500).json({ message: 'Validation error' });
     }
 });
 router.post('/user/insert/address',AddressInsertSchema,async(req:Request,res:Response)=>{
     const result = validationResult(req);
     if(result.isEmpty()){
         const {userID,addressType,userName,contactNumber,addressLine1,addressLine2,city,state,country,postalCode} = matchedData(req);
-        const addressID = randomUUID();
-        const query = `INSERT INTO addresses(addressid,userid,addresstype,username,contactnumber,addressline1,addressline2,city,state,country,postalcode,is_default)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,false)`
-        const values = [addressID,userID,addressType,userName,contactNumber,addressLine1,addressLine2,city,state,country,postalCode];
+        const query = `INSERT INTO addresses(userid,addresstype,username,contactnumber,addressline1,addressline2,city,state,country,postalcode,is_default)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false)`
+        const values = [userID,addressType,userName,contactNumber,addressLine1,addressLine2,city,state,country,postalCode];
         try {
             await client.query(query,values);
             res.status(200).json({message:'Address added Successfully'})
@@ -258,43 +248,35 @@ router.post('/user/insert/address',AddressInsertSchema,async(req:Request,res:Res
         }
     }else
     {
-        console.log(result);
-        res.status(500).json({ message: 'Validation error' });
+        return badRequest(res, result);
     }
     
 });
-router.post('/user/orders',userTokenSchema,async (req: Request, res: Response) => {
-    const result = validationResult(req);
-    if(result.isEmpty()){
-        const { userIDToken } = matchedData(req);
-        const query = `SELECT orders.orderid,orders.totalamount,orders.orderstatus,orders.createdat,shipping.deliveredat,products.title,productimages.imglink,productimages.imgalt,products.description,products.discount,orders.order_code,products.productid 
-        FROM orders
-         INNER JOIN orderitems on orders.orderid = orderitems.orderid INNER JOIN products ON products.productid = orderitems.productid
-          INNER JOIN productimages ON products.productid = productimages.productid 
+router.post('/user/orders',async (req: Request, res: Response) => {
+    {
+        const query = `SELECT * FROM (
+          SELECT DISTINCT ON (orders.orderid) orders.orderid,orders.totalamount,orders.orderstatus,orders.createdat,shipping.deliveredat,orders.delivered_at AS delivered_on,products.title,productimages.imglink,productimages.imgalt,products.description,products.discount,orders.order_code,products.productid,
+          (SELECT COUNT(*)::int FROM orderitems oi WHERE oi.orderid = orders.orderid) AS itemcount
+          FROM orders
+          INNER JOIN orderitems on orders.orderid = orderitems.orderid INNER JOIN products ON products.productid = orderitems.productid
+          INNER JOIN productimages ON products.productid = productimages.productid
           INNER JOIN shipping on orderitems.shippingid = shipping.shippingid
-          WHERE orders.userid = $1 AND productimages.isprimary = true ORDER BY orders.createdat DESC`
+          WHERE orders.userid = $1 AND productimages.isprimary = true ORDER BY orders.orderid, orderitems.orderitemid
+        ) t ORDER BY createdat DESC`
         try {
-            const userID = jwt.verify(userIDToken,JWT_SECRET) as JwtPayload;
-            const values = [userID.userID];
-            const result = await client.query(query,values);
+            const result = await client.query(query,[req.userId]);
             res.status(200).json(
                 {data:result.rows}
             );
         } catch (error) {
             res.status(500).json({ error: 'Server error' });
         }
-    }else
-    {
-        console.log(result);
-        res.status(500).json({ message: 'Validation error' });
     }
-    
 });
 router.post('/user/insert/cartitem',cartItemSchema,async(req:Request,res:Response)=>{
     const result = validationResult(req);
     if(result.isEmpty()){
         const { userID, productID, quantity, sizeID, colorID } = matchedData(req);
-        const cartItemID = randomUUID();
         
         const checkQuery = `
             SELECT cartitemid, quantity 
@@ -304,10 +286,10 @@ router.post('/user/insert/cartitem',cartItemSchema,async(req:Request,res:Respons
         const checkValues = [userID, productID, sizeID, colorID];
     
         const insertQuery = `
-            INSERT INTO cartitems (cartitemid, userid, productid, quantity, sizeid, colorid) 
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO cartitems (userid, productid, quantity, sizeid, colorid) 
+            VALUES ($1, $2, $3, $4, $5)
         `;
-        const insertValues = [cartItemID, userID, productID, quantity, sizeID, colorID];
+        const insertValues = [userID, productID, quantity, sizeID, colorID];
     
         const updateQuery = `
             UPDATE cartitems 
@@ -316,6 +298,9 @@ router.post('/user/insert/cartitem',cartItemSchema,async(req:Request,res:Respons
         `;
     
         try {
+            const stock = await client.query(`SELECT stock FROM products WHERE productid = $1 AND archived_at IS NULL`, [productID]);
+            if (!stock.rows[0]) return res.status(404).json({ error: 'This product is no longer available' });
+            if (stock.rows[0].stock <= 0) return res.status(409).json({ error: 'This product is out of stock', code: 'OUT_OF_STOCK' });
             const checkResult = await client.query(checkQuery, checkValues);
     
             if (checkResult.rows.length > 0) {
@@ -333,8 +318,7 @@ router.post('/user/insert/cartitem',cartItemSchema,async(req:Request,res:Respons
         }
     }else
     {
-        console.log(result);
-        res.status(500).json({ message: 'Validation error' });
+        return badRequest(res, result);
     }
 });
 router.delete('/user/delete/cartitem',cartActionSchema,async(req:Request,res:Response)=>{
@@ -351,8 +335,7 @@ router.delete('/user/delete/cartitem',cartActionSchema,async(req:Request,res:Res
         }
     }else
     {
-        console.log(result);
-        res.status(500).json({ message: 'Validation error' });
+        return badRequest(res, result);
     }
 });
 router.post('/user/insert/wishlistitem',wishlistActionSchema,async(req:Request,res:Response)=>{
@@ -404,8 +387,7 @@ router.delete('/user/delete/wishlistitem',wishlistRemoveSchema,async(req:Request
         }
     }else
     {
-        console.log(result);
-        res.status(500).json({ message: 'Validation error' });
+        return badRequest(res, result);
     }
 });
 
@@ -446,10 +428,10 @@ const fetchOrderSize = async (productID: number,sizeID:number) => {
     else return sizeResult.rows[0];
     
 };
-router.get('/user/order-detail/:userIDToken/:orderID',orderSchema,async (req:Request,res:Response)=>{
+router.get('/user/order-detail/:orderID',orderSchema,async (req:Request,res:Response)=>{
     const result = validationResult(req);
     if(result.isEmpty()){
-        const { userIDToken,orderID } = matchedData(req);
+        const { orderID } = matchedData(req);
         const query = `SELECT 
         orders.orderid,
         orders.createdat,
@@ -473,7 +455,12 @@ router.get('/user/order-detail/:userIDToken/:orderID',orderSchema,async (req:Req
         orderitems.sizeid,
         orderitems.productid,
         orders.order_code,
-        orders.totalamount
+        orders.totalamount,
+        orders.subtotal,
+        orders.discount_amount,
+        orders.tax_amount,
+        orders.coupon_code,
+        orders.gift_card_amount
         FROM orders
         INNER JOIN users ON orders.userid = users.userid
         INNER JOIN orderitems ON orders.orderid = orderitems.orderid
@@ -483,7 +470,7 @@ router.get('/user/order-detail/:userIDToken/:orderID',orderSchema,async (req:Req
         INNER JOIN productimages ON products.productid = productimages.productid AND productimages.isprimary = true
         WHERE orders.orderid = $1 AND orders.userid = $2;`
         try {
-            const userID = jwt.verify(userIDToken,JWT_SECRET) as JwtPayload;
+            const userID = { userID: req.userId as number };
             const values = [orderID,userID.userID];
             const result = await client.query(query,values);
             
@@ -497,8 +484,12 @@ router.get('/user/order-detail/:userIDToken/:orderID',orderSchema,async (req:Req
                 fetchOrderColor(result.rows[0].productid,result.rows[0].colorid),
                 fetchOrderSize(result.rows[0].productid,result.rows[0].sizeid)
             ]);
+            const allItems = await client.query(
+                `SELECT p.productid, p.title, oi.quantity, COALESCE(oi.unit_price, p.discount) AS unit_price
+                 FROM orderitems oi JOIN products p ON p.productid = oi.productid WHERE oi.orderid = $1 ORDER BY oi.orderitemid`, [orderID]);
             const data = {
                 ...result.rows[0],
+                items: allItems.rows,
                 shippingaddress:{...shippingAddress},
                 billingaddress:{...billingAddress},
                 ...color,
@@ -514,8 +505,7 @@ router.get('/user/order-detail/:userIDToken/:orderID',orderSchema,async (req:Req
     }
     else
     {
-        console.log(result);
-        res.status(500).json({ message: 'Validation error' });
+        return badRequest(res, result);
     }
 })
 export default router;

@@ -1,4 +1,4 @@
-import { Pool } from 'pg';
+import { Pool, PoolClient } from 'pg';
 import 'dotenv/config';
 
 const client = new Pool({
@@ -31,4 +31,20 @@ const connectDB = async () => {
   }
 };
 
-export { client, connectDB };
+/** Runs fn inside a transaction on a dedicated connection; rolls back on any throw. */
+const withTransaction = async <T>(fn: (conn: PoolClient) => Promise<T>): Promise<T> => {
+  const conn = await client.connect();
+  try {
+    await conn.query('BEGIN');
+    const out = await fn(conn);
+    await conn.query('COMMIT');
+    return out;
+  } catch (err) {
+    await conn.query('ROLLBACK');
+    throw err;
+  } finally {
+    conn.release();
+  }
+};
+
+export { client, connectDB, withTransaction };

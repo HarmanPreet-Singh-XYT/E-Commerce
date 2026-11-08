@@ -5,3 +5,6 @@ npm-debug.log
 README.md
 .env
 .git
+tests
+vitest.config.mts
+dist

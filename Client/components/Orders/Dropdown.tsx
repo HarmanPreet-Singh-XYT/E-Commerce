@@ -25,7 +25,7 @@ const Dropdown = ({ options,orderid }:{options:option[],orderid:number}) => {
         opacity: opacity,
         transition: 'margin-top 0.2s ease-in-out, opacity 0.3s ease-in-out'
       }}
-      className="z-30 bg-white divide-y divide-gray-100 rounded-lg absolute shadow drop-shadow-xl w-44 py-2 -left-36"
+      className="z-30 bg-white divide-y divide-gray-100 rounded-lg absolute shadow-sm drop-shadow-xl w-44 py-2 -left-36"
     >
       <ul className="py-0 text-sm" aria-labelledby="dropdownUserAvatarButton">
         {options.map((each, index) => (

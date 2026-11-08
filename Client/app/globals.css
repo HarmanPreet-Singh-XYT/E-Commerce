@@ -1,6 +1,73 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --color-footergray: hsl(0, 0%, 60%);
+  --color-silver: hsl(0, 0%, 47%);
+  --color-footerblack: hsl(0, 0%, 13%);
+  --color-salmon: #ff91a4;
+  --color-sandyBrown: hsl(29, 90%, 65%);
+  --color-bittersweet: hsl(0, 100%, 70%);
+  --color-oceanGreen: hsl(152, 51%, 52%);
+  --color-davysilver: hsl(0, 0%, 33%);
+  --color-cultured: hsl(0, 0%, 93%);
+  --color-white: hsl(0, 100%, 100%);
+  --color-onyx: hsl(0, 0%, 27%);
+  --color-eblack: hsl(0, 0%, 13%);
+  --color-blueIn: rgb(2, 86, 176);
+  --color-blueAc: rgb(0, 123, 255);
+  --color-btnpurple: rgb(79, 70, 229);
+
+  /* Brand scale built around the storefront salmon (#ff91a4 = 400). 600+ keeps white text readable. */
+  --color-primary-50: #fff1f3;
+  --color-primary-100: #ffe0e5;
+  --color-primary-200: #ffc7d1;
+  --color-primary-300: #ffa8b8;
+  --color-primary-400: #ff91a4;
+  --color-primary-500: #f77a92;
+  --color-primary-600: #e8607c;
+  --color-primary-700: #d6405d;
+  --color-primary-800: #b3314b;
+  --color-primary-900: #8f283d;
+  --color-primary-950: #55101f;
+
+  --background-image-gradient-radial: radial-gradient(var(--tw-gradient-stops));
+  --background-image-gradient-conic: conic-gradient(
+    from 180deg at 50% 50%,
+    var(--tw-gradient-stops)
+  );
+
+  --drop-shadow-custom-xl: 0 0 5px rgba(0, 0, 0, 0.25);
+
+  --font-body:
+    Inter, ui-sans-serif, system-ui, -apple-system, system-ui, Segoe UI, Roboto,
+    Helvetica Neue, Arial, Noto Sans, sans-serif, Apple Color Emoji,
+    Segoe UI Emoji, Segoe UI Symbol, Noto Color Emoji;
+  --font-sans:
+    Inter, ui-sans-serif, system-ui, -apple-system, system-ui, Segoe UI, Roboto,
+    Helvetica Neue, Arial, Noto Sans, sans-serif, Apple Color Emoji,
+    Segoe UI Emoji, Segoe UI Symbol, Noto Color Emoji;
+}
+
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+}
+
 .shadow-top {
   box-shadow: 0 -4px 6px -1px rgba(0, 0, 0, 0.1), 0 -2px 4px -1px rgba(0, 0, 0, 0.06);
 }
@@ -33,7 +100,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background-image: url('https://cdn.shoplightspeed.com/shops/648197/files/34557421/1652x1652x2/gift-cards-red-present.jpg'); /* Replace with your image URL */
+  background-image: url('/assets/gift-cards-red-present.jpg'); /* Replace with your image URL */
   background-size: cover;
   background-position: center;
   opacity: 0.1; /* Adjust the opacity as needed */
@@ -76,4 +143,31 @@ img.hover-zoom {
   -ms-transition: all 0.5s ease-in-out;
   -o-transition: all 0.5s ease-in-out;
   transition: all 0.5s ease-in-out;
+}
+
+/* Shared button styles (dialogs and confirmations); radius and colours match the auth pages */
+@utility btn-primary {
+  background-color: var(--color-primary-600);
+  color: white;
+  font-weight: 500;
+  font-size: 0.875rem;
+  padding: 0.5rem 2rem;
+  border-radius: var(--radius-lg);
+  transition: background-color 150ms;
+  &:hover { background-color: var(--color-primary-700); }
+  &:focus-visible { outline: none; box-shadow: 0 0 0 4px var(--color-primary-300); }
+  &:disabled { opacity: 0.5; }
+}
+@utility btn-outline {
+  border: 1px solid var(--color-gray-300);
+  background-color: white;
+  color: var(--color-gray-900);
+  font-weight: 500;
+  font-size: 0.875rem;
+  padding: 0.5rem 1.5rem;
+  border-radius: var(--radius-lg);
+  transition: background-color 150ms;
+  &:hover { background-color: var(--color-gray-100); }
+  &:focus-visible { outline: none; box-shadow: 0 0 0 4px var(--color-gray-200); }
+  &:disabled { opacity: 0.5; }
 }

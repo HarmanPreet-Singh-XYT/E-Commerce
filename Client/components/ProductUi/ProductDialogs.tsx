@@ -67,11 +67,11 @@ const ProductDialogs = ({dialogType,setdialogType,setloading,productID,selectedR
     const [WarningType, setWarningType] = useState<string | null>(null);
     async function createForm(e:any){
         e.preventDefault();
-        setloading(true);
         if(stars<1) {
             setstarWarning(true);
             return;
         }
+        setloading(true);
         const values = {
             title:e.target.title.value,
             description:e.target.description.value,
@@ -170,7 +170,7 @@ const ProductDialogs = ({dialogType,setdialogType,setloading,productID,selectedR
     <WarningDialogs WarningType={WarningType} setWarningType={setWarningType} setloading={setloading}/>
     <div>
         <Dialog open={dialogType==='create'} onClose={() => setdialogType(null)} className="relative z-50">
-            <div className="fixed inset-0 flex w-screen items-center justify-center p-4 drop-shadow-custom-xl">
+            <div className="fixed inset-0 flex w-screen items-center justify-center p-4 shadow-sm">
             <DialogPanel className="max-w-lg space-y-4 border bg-white p-8 rounded-xl text-center">
                 <DialogTitle className="font-bold">Write a Review</DialogTitle>
                 <Description>Share your Review</Description>
@@ -186,21 +186,21 @@ const ProductDialogs = ({dialogType,setdialogType,setloading,productID,selectedR
                             edit={true}
                             color2={'#ffd700'} />
                         <label>Title</label>
-                        <input placeholder='Review Title in 50 characters' required id='title' type='text' minLength={2} maxLength={50} className='border-[1px] w-[300px] rounded-md py-1 mx-auto'/>
+                        <input placeholder='Review Title in 50 characters' required id='title' type='text' minLength={2} maxLength={50} className='border w-[300px] rounded-md py-1 mx-auto'/>
                         <label>Description</label>
-                        <textarea placeholder='Review Description in 500 characters' required id="description" minLength={2} maxLength={1500} rows={4} cols={40} className='border-[1px] rounded-md py-1 mx-auto'>
+                        <textarea placeholder='Review Description in 500 characters' required id="description" minLength={2} maxLength={1500} rows={4} cols={40} className='border rounded-md py-1 mx-auto'>
                         </textarea>
                     </div>
                     <div className="flex justify-center gap-4">
-                    <button type='button' className='border-[1.5px] hover:bg-black transition-colors duration-300 hover:text-white py-2 px-6 rounded-xl' onClick={() => setdialogType(null)}>Cancel</button>
-                    <button type='submit' className='bg-primary-600 text-white py-2 hover:bg-primary-800 transition-colors duration-300 px-8 rounded-xl'>Submit</button>
+                    <button type='button' className='btn-outline' onClick={() => setdialogType(null)}>Cancel</button>
+                    <button type='submit' className='btn-primary'>Submit</button>
                     </div>
                 </form>
             </DialogPanel>
             </div>
         </Dialog>
         <Dialog open={dialogType==='edit'} onClose={() => setdialogType(null)} className="relative z-50">
-            <div className="fixed inset-0 flex w-screen items-center justify-center p-4 drop-shadow-custom-xl">
+            <div className="fixed inset-0 flex w-screen items-center justify-center p-4 shadow-sm">
             <DialogPanel className="max-w-lg space-y-4 border bg-white p-8 rounded-xl text-center">
                 <DialogTitle className="font-bold">Edit Review</DialogTitle>
                 <Description>Share your Review</Description>
@@ -216,14 +216,14 @@ const ProductDialogs = ({dialogType,setdialogType,setloading,productID,selectedR
                             edit={true}
                             color2={'#ffd700'} />
                         <label>Title</label>
-                        <input defaultValue={selectedReview!=null ? selectedReview.title : ''} placeholder='Review Title in 50 characters' required id='title' type='text' minLength={2} maxLength={50} className='border-[1px] w-[300px] rounded-md py-1 mx-auto'/>
+                        <input defaultValue={selectedReview!=null ? selectedReview.title : ''} placeholder='Review Title in 50 characters' required id='title' type='text' minLength={2} maxLength={50} className='border w-[300px] rounded-md py-1 mx-auto'/>
                         <label>Description</label>
-                        <textarea defaultValue={selectedReview!=null ? selectedReview.comment : ''} placeholder='Review Description in 500 characters' required id="description" minLength={2} maxLength={1500} rows={4} cols={40} className='border-[1px] rounded-md py-1 mx-auto'>
+                        <textarea defaultValue={selectedReview!=null ? selectedReview.comment : ''} placeholder='Review Description in 500 characters' required id="description" minLength={2} maxLength={1500} rows={4} cols={40} className='border rounded-md py-1 mx-auto'>
                         </textarea>
                     </div>
                     <div className="flex justify-center gap-4">
-                    <button type='button' className='border-[1.5px] hover:bg-black transition-colors duration-300 hover:text-white py-2 px-6 rounded-xl' onClick={() => setdialogType(null)}>Cancel</button>
-                    <button type='submit' className='bg-primary-600 text-white py-2 hover:bg-primary-800 transition-colors duration-300 px-8 rounded-xl'>Submit</button>
+                    <button type='button' className='btn-outline' onClick={() => setdialogType(null)}>Cancel</button>
+                    <button type='submit' className='btn-primary'>Submit</button>
                     </div>
                 </form>
             </DialogPanel>
@@ -231,7 +231,7 @@ const ProductDialogs = ({dialogType,setdialogType,setloading,productID,selectedR
         </Dialog>
         <Dialog open={dialogType==='delete'} onClose={() => setdialogType(null)} className="relative z-50">
             <div className="fixed inset-0 flex w-screen items-center justify-center p-4">
-            <DialogPanel className="max-w-lg space-y-4 border  p-6 rounded-xl text-center drop-shadow-custom-xl bg-red-400 text-white">
+            <DialogPanel className="max-w-lg space-y-4 border  p-6 rounded-xl text-center shadow-sm bg-red-400 text-white">
                 <DialogTitle className="font-bold">Confirmation</DialogTitle>
                 <Description>Are you sure, you want to delete the Review?</Description>
                 <div className="flex justify-center gap-4">

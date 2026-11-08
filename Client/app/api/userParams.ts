@@ -1,5 +1,5 @@
 "use server"
-import backendClient from '../../Helpers/backendClient';
+import { userClient } from '../../Helpers/backendClient';
 import { cookies } from 'next/headers';
 
 interface Address {
@@ -92,7 +92,7 @@ export default async function userParamsHandler() {
   const cookie = (await cookies()).get('sessionhold');
   if(cookie){
     try {
-      const response = await backendClient.post(`/api/user/all-data`, {userIDToken:cookie.value});
+      const response = await (await userClient()).post(`/api/user/all-data`, {});
       const data = response.data!;
       const addresses: Address[] = data.addresses.map(mapAddress);
       const cartItems: CartItem[] = data.cartItems.map(mapCartItem);

@@ -40,23 +40,21 @@ const Options = ({sizes,colors,selectedColor,setSelectedColor,selectedSize,setSe
             <legend className="text-sm font-medium text-gray-900">Color</legend>
 
             <RadioGroup
-            onClick={()=>colRef.current=selectedColor.colorname}
             value={selectedColor}
             onChange={setSelectedColor}
             className="mt-2 flex items-center space-x-3"
             >
             {colors.map((color) => (
                 <Radio
-                onClick={()=>cartItemData}
                 key={color.colorname}
                 value={color}
                 aria-label={color.colorname}
                 className={({ focus, checked }) =>
                     classNames(
                     color.colorclass,
-                    focus && checked ? 'ring ring-offset-1' : '',
+                    focus && checked ? 'ring-3 ring-offset-1' : '',
                     !focus && checked ? 'ring-2' : '',
-                    'relative -m-0.5 flex cursor-pointer items-center justify-center rounded-full p-0.5 focus:outline-none'
+                    'relative -m-0.5 flex cursor-pointer items-center justify-center rounded-full p-0.5 focus:outline-hidden'
                     )
                 }
                 >
@@ -76,9 +74,6 @@ const Options = ({sizes,colors,selectedColor,setSelectedColor,selectedSize,setSe
         {sizes.length > 0 && <fieldset className="mt-4" aria-label="Choose a size">
             <div className="flex items-center justify-between">
             <div className="text-sm font-medium text-gray-900">Size</div>
-            {/* <a href="#" className="text-sm font-medium text-indigo-600 hover:text-indigo-500">
-                Size guide
-            </a> */}
             </div>
 
             <RadioGroup
@@ -88,17 +83,16 @@ const Options = ({sizes,colors,selectedColor,setSelectedColor,selectedSize,setSe
             >
             {sizes.map((size) => (
                 <Radio
-                onClick={()=>sizeRef.current=selectedSize.sizename}
                 key={size.sizename}
                 value={size}
                 disabled={!size.instock}
                 className={({ focus }) =>
                     classNames(
                     size.instock
-                        ? 'cursor-pointer bg-white text-gray-900 shadow-sm'
+                        ? 'cursor-pointer bg-white text-gray-900 shadow-xs'
                         : 'cursor-not-allowed bg-gray-50 text-gray-200',
-                    focus ? 'ring-2 ring-indigo-500' : '',
-                    'group relative flex items-center justify-center rounded-md border py-3 px-4 text-sm font-medium uppercase hover:bg-gray-50 focus:outline-none sm:flex-1'
+                    focus ? 'ring-2 ring-primary-500' : '',
+                    'group relative flex items-center justify-center rounded-md border py-3 px-4 text-sm font-medium uppercase hover:bg-gray-50 focus:outline-hidden sm:flex-1'
                     )
                 }
                 >
@@ -108,7 +102,7 @@ const Options = ({sizes,colors,selectedColor,setSelectedColor,selectedSize,setSe
                     {size.instock ? (
                         <span
                         className={classNames(
-                            checked ? 'border-indigo-500' : 'border-transparent',
+                            checked ? 'border-primary-500' : 'border-transparent',
                             focus ? 'border' : 'border-2',
                             'pointer-events-none absolute -inset-px rounded-md'
                         )}

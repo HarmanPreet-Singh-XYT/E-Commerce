@@ -1,9 +1,9 @@
+import { PHONE_RE } from './addressRules';
 import { checkSchema } from 'express-validator'
 const signUpSchema = checkSchema({
     userName: {
-        errorMessage: 'The userName must be at least 4 characters',
-        isLength: { options: { min: 4,max:64 } },
-        escape:true,
+        errorMessage: 'The userName must be at least 2 characters',
+        isLength: { options: { min: 2,max:64 } },
         notEmpty:true,
         isString:true,
         trim:true
@@ -11,7 +11,6 @@ const signUpSchema = checkSchema({
     email: {
         errorMessage: 'The email must be at least 5 characters',
         isLength: { options: { min: 5,max:128 } },
-        escape:true,
         isEmail:{bail:true},
         matches: { options: /[@]/ },
         notEmpty:true,
@@ -21,20 +20,11 @@ const signUpSchema = checkSchema({
     password: {
         errorMessage: 'The password must be at least 8 characters',
         isLength: { options: { min: 8,max:32 } },
-        escape:true,
         notEmpty:true,
         isString:true,
         trim:true
     },
-    mobile_number: {
-        errorMessage: 'The number must be at least 10 digit and max 10 digit',
-        isLength: { options: { min: 10,max:10 } },
-        escape:true,
-        notEmpty:true,
-        isInt:true,
-        isMobilePhone:true,
-        trim:true
-    },
+    mobile_number: { in: ['body'], isString: true, trim: true, matches: { options: PHONE_RE }, errorMessage: 'Enter a valid phone number (7-15 digits, an optional leading +)' },
     dob: {
         errorMessage: 'The number must be at least 10 digit and max 10 digit',
         isLength: { options: { min: 10,max:10 } },
@@ -57,7 +47,6 @@ const signUpSchema = checkSchema({
 const signInSchema = checkSchema({
     email: {
         errorMessage: 'The email must be at least 5 characters',
-        escape:true,
         isLength: { options: { min: 5,max:128 } },
         isEmail:{bail:true},
         matches: { options: /[@]/ },
@@ -68,7 +57,6 @@ const signInSchema = checkSchema({
     password: {
         errorMessage: 'The password must be at least 8 characters',
         isLength: { options: { min: 8,max:32 } },
-        escape:true,
         notEmpty:true,
         isString:true,
         trim:true
@@ -98,14 +86,10 @@ const googleAuthSchema = checkSchema({
         trim:true,
     }
 },['body']);
-const googleAuthSchemaNative = checkSchema({
-    email:{
-        errorMessage: 'The email must be provided',
-        isString:true,
-        exists:true,
-        trim:true,
-        isEmail:true,
-        matches: { options: /[@]/ },
-    }
-},['body']);
-export {signInSchema, signUpSchema, tokenSchema, googleAuthSchema, googleAuthSchemaNative}
+const googleCompleteSchema = checkSchema({
+    signupToken: { in: ['body'], isString: true, notEmpty: true, isLength: { options: { max: 2000 } } },
+    mobile_number: { in: ['body'], isString: true, trim: true, matches: { options: PHONE_RE }, errorMessage: 'Enter a valid phone number (7-15 digits, an optional leading +)' },
+    dob: { in: ['body'], isString: true, trim: true, isDate: true, isLength: { options: { min: 10, max: 10 } } },
+    promotional: { in: ['body'], optional: true },
+}, ['body']);
+export {googleCompleteSchema, signInSchema, signUpSchema, tokenSchema, googleAuthSchema}

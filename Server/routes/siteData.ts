@@ -16,10 +16,10 @@ router.get('/articles',async (req:Request,res:Response)=>{
     }
 });
 const fetchProducts = async (categoryid:number) => {
-    const query = `SELECT products.productid,products.title,categories.name AS category,products.price,products.discount,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
+    const query = `SELECT products.productid,products.title,categories.name AS category,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
     INNER JOIN categories ON products.categoryid = categories.categoryid 
     INNER JOIN productparams ON products.productid = productparams.productid
-    WHERE products.categoryid = $1`;
+    WHERE products.archived_at IS NULL AND products.categoryid = $1`;
     try {
         const response = await client.query(query, [categoryid]);
         if (response.rows.length === 0) return [];
@@ -129,10 +129,10 @@ router.get('/category/:category',categorySchema,async (req:Request, res:Response
     }else res.status(500).json({error:'Validation Error'})
 });
 const fetchFilteredProducts = async (minPrice:string,maxPrice:string,categoryID:number,minRating:string) => {
-    const query = `SELECT products.productid,products.title,categories.name AS category,products.price,products.discount,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
+    const query = `SELECT products.productid,products.title,categories.name AS category,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
     INNER JOIN categories ON products.categoryid = categories.categoryid 
     INNER JOIN productparams ON products.productid = productparams.productid
-    WHERE products.categoryid = $1 AND products.discount >= $2 AND products.discount <= $3 AND productparams.stars >= $4`;
+    WHERE products.archived_at IS NULL AND products.categoryid = $1 AND products.discount >= $2 AND products.discount <= $3 AND productparams.stars >= $4`;
     try {
         const response = await client.query(query, [categoryID,minPrice,maxPrice,minRating]);
         if (response.rows.length === 0) return [];
@@ -168,10 +168,10 @@ router.get('/filter/category/:minPrice/:maxPrice/:categoryID/:minRating/:categor
     if(result.isEmpty()){
         const {minPrice,maxPrice,categoryID,minRating,categoryName} = matchedData(req);
         try {
-            const query = `SELECT products.productid,products.title,categories.name AS category,products.price,products.discount,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
+            const query = `SELECT products.productid,products.title,categories.name AS category,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
             INNER JOIN categories ON products.categoryid = categories.categoryid 
             INNER JOIN productparams ON products.productid = productparams.productid
-            WHERE products.categoryid = $1 AND products.price >= $2 AND products.price <= $3 AND productparams.stars >= $4`;
+            WHERE products.archived_at IS NULL AND products.categoryid = $1 AND products.price >= $2 AND products.price <= $3 AND productparams.stars >= $4`;
             if(categoryID!=0){
                 const response = await client.query(query, [categoryID,minPrice,maxPrice,minRating])
                 if (response.rows.length === 0) return res.status(200).json({data:[]});
@@ -209,7 +209,6 @@ router.get('/filter/category/:minPrice/:maxPrice/:categoryID/:minRating/:categor
             res.status(500).json({error:'failed'});
         }
     }else {
-        console.log(result)
         res.status(500).json({error:'Validation Error'})
     }
     
@@ -218,10 +217,10 @@ router.get('/filter/category-only/:categoryID/:categoryName',getCategorySchema,a
     if(validationResult(req).isEmpty()){
         const {categoryID,categoryName} = matchedData(req);
         try {
-            const query = `SELECT products.productid,products.title,categories.name AS category,products.price,products.discount,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
+            const query = `SELECT products.productid,products.title,categories.name AS category,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
             INNER JOIN categories ON products.categoryid = categories.categoryid 
             INNER JOIN productparams ON products.productid = productparams.productid
-            WHERE products.categoryid = $1`;
+            WHERE products.archived_at IS NULL AND products.categoryid = $1`;
             if(categoryID!=0){
                 const response = await client.query(query, [categoryID])
                 if (response.rows.length === 0) return res.status(200).json({data:[]});
@@ -263,14 +262,14 @@ router.get('/filter/category-only/:categoryID/:categoryName',getCategorySchema,a
 });
 async function searchProducts(productName:string){
     const query = `SELECT products.productid, products.title, categories.name AS category, 
-        products.price, products.discount, productparams.stars, 
+        products.price, products.discount,products.stock, productparams.stars, 
         productparams.isnew, productparams.issale, productparams.isdiscount 
         FROM products 
         INNER JOIN categories ON products.categoryid = categories.categoryid 
         INNER JOIN productparams ON products.productid = productparams.productid
-        WHERE products.title ILIKE '%' || $1 || '%' 
+        WHERE products.archived_at IS NULL AND (products.title ILIKE '%' || $1 || '%' 
         OR products.description ILIKE '%' || $1 || '%' 
-        OR products.tags ILIKE '%' || $1 || '%'`;
+        OR products.tags ILIKE '%' || $1 || '%')`;
     try {
         const response = await client.query(query, [productName]);
         if (response.rows.length === 0) return [];
@@ -303,12 +302,12 @@ async function searchProducts(productName:string){
 }
 async function searchFilteredProducts(productName:string,minPrice:string,maxPrice:string,rating:string){
     const query = `SELECT products.productid, products.title, categories.name AS category, 
-       products.price, products.discount, productparams.stars, 
+       products.price, products.discount,products.stock, productparams.stars, 
        productparams.isnew, productparams.issale, productparams.isdiscount 
         FROM products 
         INNER JOIN categories ON products.categoryid = categories.categoryid 
         INNER JOIN productparams ON products.productid = productparams.productid
-        WHERE products.discount >= $2 
+        WHERE products.archived_at IS NULL AND products.discount >= $2 
         AND products.discount <= $3 
         AND productparams.stars >= $4 
         AND (

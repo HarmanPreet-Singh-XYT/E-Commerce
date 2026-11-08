@@ -3,7 +3,6 @@ import { checkSchema } from "express-validator";
 const EmailSchema = checkSchema({
     email: {
         errorMessage: 'The email must be at least 5 characters',
-        escape:true,
         isLength: { options: { min: 5,max:128 } },
         isEmail:{bail:true},
         matches: { options: /[@]/ },
@@ -15,7 +14,6 @@ const EmailSchema = checkSchema({
 const EmailPasswordOtpSchema = checkSchema({
     email: {
         errorMessage: 'The email must be at least 5 characters',
-        escape:true,
         isLength: { options: { min: 5,max:128 } },
         isEmail:{bail:true},
         matches: { options: /[@]/ },
@@ -26,7 +24,6 @@ const EmailPasswordOtpSchema = checkSchema({
     password: {
         errorMessage: 'The password must be at least 8 characters',
         isLength: { options: { min: 8,max:32 } },
-        escape:true,
         notEmpty:true,
         isString:true,
         trim:true

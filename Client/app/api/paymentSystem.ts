@@ -1,20 +1,20 @@
 'use server'
-import backendClient from '../../Helpers/backendClient';
+import { userClient } from '../../Helpers/backendClient';
 
-export default async function paymentGatewayHandler(productID:string|string[],userID:number) {
+export default async function paymentGatewayHandler(productID:string|string[],userID:number,colorID:string|string[],sizeID:string|string[],couponCode?:string|null,giftCardCode?:string|null,quantity?:number) {
   try {
-    const response = await backendClient.post(`/api/create/payment/create-payment-intent`,{ item:productID,userID });
-    return {status:response.status,clientSecret:response.data.clientSecret};
+    const response = await (await userClient()).post(`/api/create/payment/create-payment-intent`,{ item:productID,userID,colorID,sizeID,quantity,couponCode:couponCode||undefined,giftCardCode:giftCardCode||undefined });
+    return {status:response.status,clientSecret:response.data.clientSecret as string};
   } catch (error: any) {
     if (error.response) {
-      return { status: error.response.status, data: error.response.data };
+      return { status: error.response.status, clientSecret: '', error: (error.response.data?.error as string|undefined) ?? 'We could not start the payment.' };
     }
-    return { status: 500, error: 'Internal Server Error' };
+    return { status: 500, clientSecret: '', error: 'We could not reach the payment service. Please try again.' };
   }
 };
 export async function checkoutProductDataHandler({productID,colorID,sizeID}:{productID:string,colorID:string,sizeID:string}) {
   try {
-    const response = await backendClient.get(`/api/checkout/product-details/${productID}/${sizeID}/${colorID}`);
+    const response = await (await userClient()).get(`/api/checkout/product-details/${productID}/${sizeID}/${colorID}`);
     return {status:response.status,data:response.data}
   } catch (error: any) {
     if (error.response) {
@@ -25,7 +25,7 @@ export async function checkoutProductDataHandler({productID,colorID,sizeID}:{pro
 };
 export async function orderStatusDataHandler({orderID}:{orderID:string|string[]}) {
   try {
-    const response = await backendClient.get(`/api/orders/status/${orderID}`);
+    const response = await (await userClient()).get(`/api/orders/status/${orderID}`);
     return {status:response.status}
   } catch (error: any) {
     if (error.response) {
@@ -34,9 +34,9 @@ export async function orderStatusDataHandler({orderID}:{orderID:string|string[]}
     return { status: 500, error: 'Internal Server Error' };
   }
 };
-export async function paymentOnDeliveryHandler({userid, productid, colorid, sizeid}:{userid:number,productid:string|string[],colorid:string|string[],sizeid:string|string[]}) {
+export async function paymentOnDeliveryHandler({userid, productid, colorid, sizeid, couponCode, giftCardCode, giftOnly,quantity}:{userid:number,productid:string|string[],colorid:string|string[],sizeid:string|string[],quantity?:number,couponCode?:string|null,giftCardCode?:string|null,giftOnly?:boolean}) {
   try {
-    const response = await backendClient.post(`/api/payment-on-delivery/create-order`,{ userid, productid, colorid, sizeid });
+    const response = await (await userClient()).post(`/api/payment-on-delivery/create-order`,{ userid, productid, colorid, sizeid, quantity, couponCode: couponCode || undefined, giftCardCode: giftCardCode || undefined, giftOnly: giftOnly || undefined });
     return {status:response.status,data:response.data};
   } catch (error: any) {
     if (error.response) {
@@ -47,7 +47,7 @@ export async function paymentOnDeliveryHandler({userid, productid, colorid, size
 };
 export async function cardCheckoutHandler({userid, productid, colorid, sizeid, paymentid,paymentStatus}:{userid:number,productid:string|string[],colorid:string|string[],sizeid:string|string[],paymentid:string,paymentStatus:string}) {
   try {
-    const response = await backendClient.post(`/api/card/create-order`,{ userid, productid, colorid, sizeid,paymentid,paymentStatus });
+    const response = await (await userClient()).post(`/api/card/create-order`,{ userid, productid, colorid, sizeid,paymentid,paymentStatus });
     return {status:response.status,data:response.data};
   } catch (error: any) {
     if (error.response) {
@@ -58,7 +58,7 @@ export async function cardCheckoutHandler({userid, productid, colorid, sizeid, p
 };
 export async function checkoutCartProductDataHandler(userID:number) {
   try {
-    const response = await backendClient.get(`/api/checkout-cart/product-details/${userID}`);
+    const response = await (await userClient()).get(`/api/checkout-cart/product-details/${userID}`);
     return {status:response.status,data:response.data}
   } catch (error: any) {
     if (error.response) {
@@ -69,7 +69,7 @@ export async function checkoutCartProductDataHandler(userID:number) {
 };
 export async function cartCardCheckoutHandler(userID:number,paymentid:string,paymentstatus:string) {
   try {
-    const response = await backendClient.post(`/api/cart-card/create-order`,{ userID,paymentid,paymentstatus });
+    const response = await (await userClient()).post(`/api/cart-card/create-order`,{ userID,paymentid,paymentstatus });
     return {status:response.status,data:response.data};
   } catch (error: any) {
     if (error.response) {
@@ -78,9 +78,9 @@ export async function cartCardCheckoutHandler(userID:number,paymentid:string,pay
     return { status: 500, error: 'Internal Server Error' };
   }
 };
-export async function cartCashCheckoutHandler(userID:number) {
+export async function cartCashCheckoutHandler(userID:number,couponCode?:string|null,giftCardCode?:string|null,giftOnly?:boolean) {
   try {
-    const response = await backendClient.post(`/api/cart-payment-on-delivery/create-order`,{ userID });
+    const response = await (await userClient()).post(`/api/cart-payment-on-delivery/create-order`,{ userID, couponCode: couponCode || undefined, giftCardCode: giftCardCode || undefined, giftOnly: giftOnly || undefined });
     return {status:response.status,data:response.data};
   } catch (error: any) {
     if (error.response) {
@@ -89,14 +89,26 @@ export async function cartCashCheckoutHandler(userID:number) {
     return { status: 500, error: 'Internal Server Error' };
   }
 };
-export async function paymentGatewayCartHandler(userID:number) {
+export async function paymentGatewayCartHandler(userID:number,couponCode?:string|null,giftCardCode?:string|null) {
   try {
-    const response = await backendClient.post(`/api/create/cart-payment/create-payment-intent`,{ userID });
-    return {status:response.status,clientSecret:response.data.clientSecret};
+    const response = await (await userClient()).post(`/api/create/cart-payment/create-payment-intent`,{ userID, couponCode: couponCode || undefined, giftCardCode: giftCardCode || undefined });
+    return {status:response.status,clientSecret:response.data.clientSecret as string};
+  } catch (error: any) {
+    if (error.response) {
+      return { status: error.response.status, clientSecret: '', error: (error.response.data?.error as string|undefined) ?? 'We could not start the payment.' };
+    }
+    return { status: 500, clientSecret: '', error: 'We could not reach the payment service. Please try again.' };
+  }
+};
+
+export async function quoteHandler(p:{userid:number,quantity?:number,productid?:string|string[],colorid?:string|string[],sizeid?:string|string[],method:'cod'|'card'|'gift',couponCode?:string|null,giftCardCode?:string|null}) {
+  try {
+    const response = await (await userClient()).post(`/api/checkout/quote`,{ ...p, couponCode: p.couponCode || undefined, giftCardCode: p.giftCardCode || undefined });
+    return {status:response.status,data:response.data};
   } catch (error: any) {
     if (error.response) {
       return { status: error.response.status, data: error.response.data };
     }
-    return { status: 500, error: 'Internal Server Error' };
+    return { status: 500, data: { error: 'Internal Server Error' } };
   }
 };

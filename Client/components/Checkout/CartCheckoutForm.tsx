@@ -14,6 +14,8 @@ export default function CartCheckoutForm({orderID,userID}:{orderID:number,userID
   const orderCreationError = useRef(false);
   const [message, setMessage] = useState<null|string>(null);
   const [isLoading, setIsLoading] = useState(false);
+  // Money has left the customer's card but we could not record the order: they must not pay again.
+  const [paidNoOrder, setPaidNoOrder] = useState(false);
   async function createOrder(paymentid:string,paymentStatus:string){
     setIsLoading(true);
     const createOrder = await cartCardCheckoutHandler(userID,paymentid,paymentStatus)
@@ -25,6 +27,14 @@ export default function CartCheckoutForm({orderID,userID}:{orderID:number,userID
             break;
         default:
             orderCreationError.current=true;
+            {
+              const err: string = createOrder.data?.error ?? '';
+              if (/refund/i.test(err)) setMessage(err);
+              else {
+                setPaidNoOrder(true);
+                setMessage(`${err ? err + ' ' : ''}Your payment went through, so please do not pay again. Your order is being finalised: check Your orders in a minute, and contact support if it does not appear.`);
+              }
+            }
             setIsLoading(false);
             break;
     }
@@ -148,18 +158,18 @@ export default function CartCheckoutForm({orderID,userID}:{orderID:number,userID
     <form id="payment-form" onSubmit={handleSubmit}>
 
       <PaymentElement id="payment-element" options={paymentElementOptions} />
-      <button disabled={isLoading || !stripe || !elements} type="submit" id="submit" className="flex mt-5 w-full items-center justify-center rounded-lg bg-primary-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-800 focus:outline-none focus:ring-4  focus:ring-primary-300 dark:bg-primary-600 dark:hover:bg-primary-700 dark:focus:ring-primary-800">
+      <button disabled={isLoading || !stripe || !elements || paidNoOrder} type="submit" id="submit" className="flex mt-5 w-full items-center justify-center rounded-lg bg-primary-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-800 focus:outline-hidden focus:ring-4  focus:ring-primary-300">
         <span>
           {isLoading ? <div className="relative"><div className=''>
-        <div className='drop-shadow-custom-xl rounded-xl w-[120px] mx-auto'>
-            <div className="border-gray-300 my-auto mx-auto h-8 w-8 animate-spin rounded-full border-8 border-t-blue-600" />
+        <div className='shadow-sm rounded-xl w-[120px] mx-auto'>
+            <div className="border-gray-300 my-auto mx-auto h-8 w-8 animate-spin rounded-full border-8 border-t-primary-600" />
         </div>
         
     </div></div> : "Pay now"}
         </span>
       </button>
       {/* Show any error or success messages */}
-      {message && <div id="payment-message"><p className="text-red-500 ml-16 font-bold">{message}</p></div>}
+      {message && <div id="payment-message"><p role="status" className={`ml-16 font-bold ${/succeeded|processing/i.test(message) && !paidNoOrder ? 'text-green-600' : 'text-red-500'}`}>{message}</p>{paidNoOrder && <a href="/orders" className="ml-16 text-sm font-medium text-primary-700 underline">Go to your orders</a>}</div>}
     </form>
   );
 }

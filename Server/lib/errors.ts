@@ -1,0 +1,25 @@
+export type CheckoutErrorCode =
+  | 'PRODUCT_NOT_FOUND' | 'ADDRESS_MISSING' | 'OUT_OF_STOCK' | 'COUPON_INVALID'
+  | 'EMPTY_CART' | 'FORBIDDEN' | 'NOT_FOUND' | 'INVALID_STATE' | 'PAYMENT_NOT_VERIFIED' | 'PRICE_CHANGED' | 'EMAIL_NOT_VERIFIED' | 'GIFT_CARD_INVALID';
+
+const STATUS: Record<CheckoutErrorCode, number> = {
+  PRODUCT_NOT_FOUND: 404, ADDRESS_MISSING: 404, OUT_OF_STOCK: 409, COUPON_INVALID: 422,
+  EMPTY_CART: 404, FORBIDDEN: 403, NOT_FOUND: 404, INVALID_STATE: 409, PAYMENT_NOT_VERIFIED: 402, PRICE_CHANGED: 409, EMAIL_NOT_VERIFIED: 403, GIFT_CARD_INVALID: 422,
+};
+
+export class CheckoutError extends Error {
+  readonly status: number;
+  constructor(readonly code: CheckoutErrorCode, message: string, readonly details?: unknown) {
+    super(message);
+    this.status = STATUS[code];
+  }
+}
+
+/** Maps a thrown error to an HTTP response body; unknown errors become 500s. */
+export const toHttp = (err: unknown): { status: number; body: { error: string; code?: string; details?: unknown } } => {
+  if (err instanceof CheckoutError) {
+    return { status: err.status, body: { error: err.message, code: err.code, details: err.details } };
+  }
+  console.error(err);
+  return { status: 500, body: { error: 'Internal Server Error' } };
+};

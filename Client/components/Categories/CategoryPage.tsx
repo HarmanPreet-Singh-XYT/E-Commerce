@@ -137,7 +137,7 @@ const CategoryPage = () => {
         </div>
         <button
         onClick={()=>setIsMenu(true)}
-            className="rounded-full lg:hidden px-2 py-2 border-2 font-semibold text-md text-primary-600 whitespace-nowrap w-[200px] mx-auto text-center shadow-sm shadow-transparent transition-all duration-500 hover:bg-indigo-500 hover:text-white">Filter Products</button>
+            className="rounded-full lg:hidden px-2 py-2 border-2 font-semibold text-md text-primary-700 whitespace-nowrap w-[200px] mx-auto text-center shadow-xs shadow-transparent transition-all duration-500 hover:bg-primary-500 hover:text-white">Filter Products</button>
         <section className='flex'>
             <div className='relative ml-4'>
             <CategorySidebar categories={categoriesData.current} loading={sidebarLoading} selectedCategoryIndex={selectedCategoryIndex} setselectedCategoryIndex={setselectedCategoryIndex} mobileMode={false}/>

@@ -1,0 +1,63 @@
+import Stripe from 'stripe';
+import { vi } from 'vitest';
+
+/**
+ * In-memory stand-in for the Stripe API. Only network calls are faked:
+ * `webhooks` is the real implementation, so signature verification in the
+ * tests is genuine.
+ */
+const real = new Stripe('sk_test_dummy');
+
+type Intent = { id: string; amount: number; currency: string; status: string; client_secret: string; metadata: Record<string, string> };
+
+export const store = {
+  intents: new Map<string, Intent>(),
+  refunds: [] as { payment_intent: string; amount?: number }[],
+  seq: 0,
+  failRefunds: false,
+};
+
+export const fakeStripe = {
+  webhooks: real.webhooks,
+  paymentIntents: {
+    create: vi.fn(async (params: any) => {
+      const id = `pi_test_${++store.seq}`;
+      const intent: Intent = {
+        id, amount: params.amount, currency: params.currency, status: 'requires_payment_method',
+        client_secret: `${id}_secret`, metadata: params.metadata ?? {},
+      };
+      store.intents.set(id, intent);
+      return intent;
+    }),
+    retrieve: vi.fn(async (id: string) => {
+      const i = store.intents.get(id);
+      if (!i) throw Object.assign(new Error(`No such payment_intent: ${id}`), { statusCode: 404 });
+      return { ...i };
+    }),
+  },
+  refunds: {
+    create: vi.fn(async (params: { payment_intent: string; amount?: number }) => {
+      if (store.failRefunds) throw new Error('Stripe refund failed');
+      store.refunds.push(params);
+      return { id: `re_test_${store.refunds.length}`, ...params };
+    }),
+  },
+};
+
+export const setIntentStatus = (id: string, status: string) => { store.intents.get(id)!.status = status; };
+
+export const resetStripe = () => {
+  store.intents.clear();
+  store.refunds.length = 0;
+  store.failRefunds = false;
+  fakeStripe.paymentIntents.create.mockClear();
+  fakeStripe.paymentIntents.retrieve.mockClear();
+  fakeStripe.refunds.create.mockClear();
+};
+
+/** Builds a validly signed webhook request body + header for the given event. */
+export const signedEvent = (type: string, object: Record<string, unknown>, id = `evt_${Math.random().toString(36).slice(2)}`) => {
+  const payload = JSON.stringify({ id, object: 'event', type, data: { object } });
+  const header = real.webhooks.generateTestHeaderString({ payload, secret: process.env.STRIPE_WEBHOOK_SECRET as string });
+  return { id, payload, header };
+};

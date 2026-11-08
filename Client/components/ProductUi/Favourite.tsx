@@ -1,3 +1,4 @@
+import { money } from '@/components/Admin/format';
 import { Dialog, DialogPanel, DialogTitle, Transition, TransitionChild } from '@headlessui/react'
 import { XMarkIcon } from '@heroicons/react/24/outline'
 import { useMenu } from '@/Helpers/MenuContext'
@@ -7,17 +8,24 @@ import { wishlistDeleteHandler } from '@/app/api/itemLists'
 import { removeItemFromWishlist } from '@/features/UIUpdates/CartWishlist'
 import Loading from '../Loading'
 import { useState } from 'react'
+import useWishlistToCart from '@/controllers/wishlistActions'
 export default function Favourite() {
   const defaultAccount = useAppSelector((state) => state.userState.defaultAccount)
   const [loading, setloading] = useState(false);
+  const [removeError, setRemoveError] = useState<string|null>(null);
   const dispatch = useAppDispatch();
   const { menu,toggleFav } = useMenu();
   const { appState } = useApp();
   const isLogged = appState.loggedIn;
   const wishlist = useAppSelector((state) => state.cartWishlist.wishlist);
+  const { move, message, busyID } = useWishlistToCart();
   async function removeItem(wishlistItemID:number,productID:number){
     setloading(true);
-    isLogged && await wishlistDeleteHandler({wishlistItemID, userID:defaultAccount.userID})
+    setRemoveError(null);
+    if(isLogged){
+      const r = await wishlistDeleteHandler({wishlistItemID, userID:defaultAccount.userID});
+      if(r.status !== 200){ setRemoveError('We could not remove that item. Please try again.'); setloading(false); return; }
+    }
     dispatch(removeItemFromWishlist(productID));
     setloading(false);
   }
@@ -32,7 +40,7 @@ export default function Favourite() {
           leaveFrom="opacity-100"
           leaveTo="opacity-0"
         >
-          <div className="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" />
+          <div className="fixed inset-0 bg-gray-500/75 transition-opacity" />
         </TransitionChild>
 
         <div className="fixed inset-0 overflow-hidden">
@@ -66,11 +74,19 @@ export default function Favourite() {
 
                       <div className="mt-8">
                         <div className="flow-root relative">
-                        {loading && <div className='absolute left-0 right-0 top-[100%] z-50'><Loading/></div>}
+                        {loading && <div className='absolute left-0 right-0 top-full z-50'><Loading/></div>}
+                          {message && <p role={message.kind==='error'?'alert':'status'} className={`mb-3 text-sm ${message.kind==='error'?'text-red-600':'text-green-600'}`}>{message.text}</p>}
+                          {removeError && <p role="alert" className="mb-3 text-sm text-red-600">{removeError}</p>}
+                          {wishlist.length === 0 && (
+                            <div className="py-16 text-center">
+                              <p className="text-base font-medium text-gray-900">No favourites yet</p>
+                              <p className="mt-1 text-sm text-gray-500">Tap &ldquo;Add to wishlist&rdquo; on a product to save it here.</p>
+                            </div>
+                          )}
                           <ul role="list" className="-my-6 divide-y divide-gray-200">
                             {wishlist.map((product) => (
                               <li key={product.productID} className="flex py-6">
-                                <div className="h-24 w-24 flex-shrink-0 overflow-hidden rounded-md border border-gray-200">
+                                <div className="h-24 w-24 shrink-0 overflow-hidden rounded-md border border-gray-200">
                                   <img
                                     src={product.productImg}
                                     alt={product.productAlt}
@@ -84,23 +100,24 @@ export default function Favourite() {
                                       <h3>
                                         <a href={`/product/${product.productID}`}>{product.productName}</a>
                                       </h3>
-                                      <p className="ml-4">${product.productPrice}</p>
+                                      <p className="ml-4">{money(product.productPrice)}</p>
                                     </div>
                                     {/* <p className="mt-1 text-sm text-gray-500">{product.productColor}</p> */}
                                   </div>
                                   <div className="flex flex-1 items-end justify-between text-sm">
 
                                     <div className="flex gap-5">
-                                        {/* <button
-                                        type="button"
-                                        className="font-medium text-indigo-600 hover:text-indigo-500"
+                                      <button
+                                        type="button" disabled={busyID===product.wishlistItemID}
+                                        onClick={()=>move(product, toggleFav)}
+                                        className="font-medium text-primary-700 hover:text-primary-500 disabled:opacity-50"
                                       >
-                                        Add to Cart
-                                      </button> */}
+                                        Add to cart
+                                      </button>
                                       <button
                                         onClick={()=>removeItem(product.wishlistItemID,product.productID)}
                                         type="button"
-                                        className="font-medium text-indigo-600 hover:text-indigo-500"
+                                        className="font-medium text-primary-700 hover:text-primary-500"
                                       >
                                         Remove
                                       </button>
@@ -123,7 +140,7 @@ export default function Favourite() {
                       {/* <div className="mt-6">
                         <a
                           href="#"
-                          className="flex items-center justify-center rounded-md border border-transparent bg-indigo-600 px-6 py-3 text-base font-medium text-white shadow-sm hover:bg-indigo-700"
+                          className="flex items-center justify-center rounded-md border border-transparent bg-primary-600 px-6 py-3 text-base font-medium text-white shadow-xs hover:bg-primary-700"
                         >
                           Add All to Cart
                         </a>
@@ -133,7 +150,7 @@ export default function Favourite() {
                           {/* or{' '} */}
                           <button
                             type="button"
-                            className="font-medium text-indigo-600 hover:text-indigo-500"
+                            className="font-medium text-primary-700 hover:text-primary-500"
                             onClick={toggleFav}
                           >
                             Continue Shopping

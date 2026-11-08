@@ -1,8 +1,9 @@
+import { SupportLink } from './ContactBlock';
 import React from 'react'
 
 const TermsConditions = () => {
   return (
-    <div className='flex justify-center border-t-[1px]'>
+    <div className='flex justify-center border-t'>
       <div className="container mx-auto px-4 py-8 w-[80%]">
         <h1 className="text-4xl font-bold border-b-2 border-gray-300 pb-2 mb-8">Terms and Conditions</h1>
 
@@ -81,7 +82,7 @@ const TermsConditions = () => {
 
         <section className="mb-8">
             <h2 className="text-2xl font-semibold mb-2">14. Contact Information</h2>
-            <p>If you have any questions about these Terms and Conditions, please contact us at <a href="mailto:support@yourwebsite.com" className="text-blue-500">support@yourwebsite.com</a>.</p>
+            <p>If you have any questions about these Terms and Conditions, please contact us at <SupportLink/>.</p>
         </section>
       </div>
     </div>

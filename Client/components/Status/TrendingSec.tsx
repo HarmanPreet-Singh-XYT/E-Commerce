@@ -1,3 +1,4 @@
+import { money } from '@/components/Admin/format';
 import Link from 'next/link';
 import React from 'react';
 
@@ -25,7 +26,7 @@ const TrendingPrimary = (props:DataPattern) => {
       {props.data.map((each, index) => (
         <div
           key={index}
-          className={`flex mt-5 ${!props.isSecondary && 'mr-5'} static border-[1px] rounded-xl mb-2 min-w-[310px] max-w-[310px] h-[110px] items-center`}
+          className={`flex mt-5 ${!props.isSecondary && 'mr-5'} static border rounded-xl mb-2 min-w-[310px] max-w-[310px] h-[110px] items-center`}
         >
           <Link href={`/product/${each.productid}`}>
             <img
@@ -41,12 +42,12 @@ const TrendingPrimary = (props:DataPattern) => {
               </p>
             </Link>
             <Link href={categoryLink(each.maincategory,each.category_name)}>
-              <p className="tracking-normal text-silver font-normal text-[14px] hover:text-salmon">
+              <p className="tracking-normal text-silver font-normal text-[14px] hover:text-primary-700">
                 {each.category_name}
               </p>
             </Link>
             <div className="flex items-center">
-              <p className="text-lg text-salmon font-bold">${each.discount}</p>
+              <p className="text-lg text-primary-700 font-bold">{money(each.discount)}</p>
               <p className="text-sm line-through font-normal ml-4 text-silver">
                 ${each.price}
               </p>

@@ -1,0 +1,282 @@
+import nodemailer, { Transporter } from 'nodemailer';
+import { Pool, PoolClient } from 'pg';
+import { client } from '../data/DB';
+import { signTrackToken } from './auth';
+import { formatMoney } from './money';
+import { trackingUrl } from './carriers';
+import { signUnsubscribeToken } from './auth';
+import { siteUrl, storeName, supportEmail } from './store';
+
+type Db = Pool | PoolClient;
+
+export type EmailTemplate =
+  | 'order_confirmation' | 'order_shipped' | 'order_delivered' | 'order_cancelled'
+  | 'refund_issued' | 'payment_failed' | 'return_update';
+
+export interface OrderEmailData {
+  orderid: number;
+  username: string;
+  email: string;
+  total: number;
+  status: string;
+  trackingnumber?: string | null;
+  carrier?: string | null;
+  items: { title: string; quantity: number; unit_price: number }[];
+  extra?: Record<string, string | number>;
+  /** Link to follow the order without an account (guest orders). */
+  trackUrl?: string;
+}
+
+let transport: Transporter | null | undefined;
+const pending = new Set<Promise<unknown>>();
+
+/** Test hook: inject a transport (or null to force "not configured"). */
+export const setTransport = (t: Transporter | null | undefined) => { transport = t; };
+
+const getTransport = (): Transporter | null => {
+  if (transport !== undefined) return transport;
+  if (!process.env.SMTP_HOST) return (transport = null);
+  return (transport = nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port: Number(process.env.SMTP_PORT || 587),
+    secure: process.env.SMTP_SECURE === 'true',
+    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+  }));
+};
+
+const esc = (s: unknown) =>
+  String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+const money = (n: number) => formatMoney(n);
+
+const shell = (title: string, intro: string, d: OrderEmailData, extraHtml = '') => `
+<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#333">
+  <h2 style="color:#111">${esc(title)}</h2>
+  <p>Hi ${esc(d.username)},</p>
+  <p>${intro}</p>
+  <p style="color:#666">Order <strong>#${d.orderid}</strong></p>
+  <table style="width:100%;border-collapse:collapse">
+    ${d.items.map(i => `<tr><td style="padding:6px 0;border-bottom:1px solid #eee">${esc(i.title)} &times; ${i.quantity}</td>
+      <td style="padding:6px 0;border-bottom:1px solid #eee;text-align:right">${money(i.unit_price * i.quantity)}</td></tr>`).join('')}
+    <tr><td style="padding-top:10px"><strong>Total</strong></td><td style="padding-top:10px;text-align:right"><strong>${money(d.total)}</strong></td></tr>
+  </table>
+  ${extraHtml}
+  ${d.trackUrl ? `<p style="margin-top:20px"><a href="${esc(d.trackUrl)}" style="background:#111;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Track your order</a></p>` : ''}
+  <p style="color:#999;font-size:12px;margin-top:30px">${esc(storeName())}</p>
+</div>`;
+
+const TEMPLATES: Record<EmailTemplate, (d: OrderEmailData) => { subject: string; html: string }> = {
+  order_confirmation: d => ({
+    subject: `Order #${d.orderid} confirmed`,
+    html: shell('Thanks for your order', 'We have received your order and will start processing it shortly.', d),
+  }),
+  order_shipped: d => ({
+    subject: `Order #${d.orderid} has shipped`,
+    html: shell('Your order is on its way', 'Good news, your order has shipped.', d,
+      d.trackingnumber ? `<p>${d.carrier ? `${esc(d.carrier)} tracking number` : 'Tracking number'}: <strong>${esc(d.trackingnumber)}</strong>${trackingUrl(d.carrier, d.trackingnumber) ? ` &middot; <a href="${esc(trackingUrl(d.carrier, d.trackingnumber)!)}">Track with ${esc(d.carrier!)}</a>` : ''}</p>` : ''),
+  }),
+  order_delivered: d => ({
+    subject: `Order #${d.orderid} delivered`,
+    html: shell('Your order was delivered', 'Your order has been delivered. We hope you love it!', d),
+  }),
+  order_cancelled: d => ({
+    subject: `Order #${d.orderid} cancelled`,
+    html: shell('Your order was cancelled', 'Your order has been cancelled. Any payment taken will be refunded.', d),
+  }),
+  refund_issued: d => ({
+    subject: `Refund issued for order #${d.orderid}`,
+    html: shell('Refund issued', `We have refunded <strong>${money(Number(d.extra?.refunded ?? d.total))}</strong> to your original payment method. It can take 5-10 business days to appear.`, d),
+  }),
+  payment_failed: d => ({
+    subject: `Payment failed for order #${d.orderid}`,
+    html: shell('Payment failed', 'We could not process your payment, so the order was not placed. You have not been charged.', d),
+  }),
+  return_update: d => ({
+    subject: `Return update for order #${d.orderid}`,
+    html: shell('Return update', `Your return request is now <strong>${esc(d.extra?.returnStatus ?? '')}</strong>.${d.extra?.note ? ` Note from our team: ${esc(d.extra.note)}` : ''}`, d),
+  }),
+};
+
+export const renderTemplate = (template: EmailTemplate, data: OrderEmailData) => TEMPLATES[template](data);
+
+const logEmail = async (recipient: string, template: string, subject: string, status: 'sent' | 'failed' | 'skipped', error?: string) => {
+  try {
+    await client.query(
+      `INSERT INTO email_log (recipient, template, subject, status, error) VALUES ($1,$2,$3,$4,$5)`,
+      [recipient, template, subject, status, error ?? null],
+    );
+  } catch (e) {
+    console.error('email_log write failed', e);
+  }
+};
+
+/** Sends one templated email. Never throws: mail trouble must not fail an order. */
+export const sendTemplate = async (template: EmailTemplate, data: OrderEmailData): Promise<'sent' | 'failed' | 'skipped'> => {
+  const { subject, html } = renderTemplate(template, data);
+  const t = getTransport();
+  if (!t) {
+    await logEmail(data.email, template, subject, 'skipped');
+    return 'skipped';
+  }
+  try {
+    await t.sendMail({
+      from: `"${storeName()}" <${process.env.SMTP_USER}>`,
+      to: data.email, subject, html,
+    });
+    await logEmail(data.email, template, subject, 'sent');
+    return 'sent';
+  } catch (err) {
+    await logEmail(data.email, template, subject, 'failed', (err as Error).message);
+    return 'failed';
+  }
+};
+
+export const loadOrderEmailData = async (db: Db, orderid: number): Promise<OrderEmailData | null> => {
+  const o = await db.query(
+    `SELECT o.orderid, o.totalamount, o.orderstatus, u.username, COALESCE(o.contact_email, u.email) AS email, (o.contact_email IS NOT NULL) AS is_guest,
+            (SELECT s.trackingnumber FROM shipping s WHERE s.orderid = o.orderid LIMIT 1) AS trackingnumber,
+            (SELECT s.carrier FROM shipping s WHERE s.orderid = o.orderid LIMIT 1) AS carrier
+     FROM orders o JOIN users u ON u.userid = o.userid WHERE o.orderid = $1`, [orderid]);
+  if (!o.rows[0]) return null;
+  const items = await db.query(
+    `SELECT p.title, oi.quantity, COALESCE(oi.unit_price, p.discount) AS unit_price
+     FROM orderitems oi JOIN products p ON p.productid = oi.productid WHERE oi.orderid = $1`, [orderid]);
+  const r = o.rows[0];
+  return {
+    orderid: r.orderid, username: r.username, email: r.email, total: Number(r.totalamount),
+    status: r.orderstatus, trackingnumber: r.trackingnumber, carrier: r.carrier,
+    trackUrl: r.is_guest ? `${siteUrl()}/track/${signTrackToken(orderid)}` : undefined,
+    items: items.rows.map(i => ({ title: i.title, quantity: i.quantity, unit_price: Number(i.unit_price) })),
+  };
+};
+
+/**
+ * Fire-and-forget notification for an order. Tracked so tests (and graceful
+ * shutdown) can await outstanding sends via drainEmails().
+ */
+export const notifyOrder = (template: EmailTemplate, orderid: number, extra?: OrderEmailData['extra']): void => {
+  const p = (async () => {
+    const data = await loadOrderEmailData(client, orderid);
+    if (data) await sendTemplate(template, { ...data, extra });
+  })()
+    .catch(err => console.error(`notifyOrder(${template}, ${orderid}) failed`, err))
+    .finally(() => pending.delete(p));
+  pending.add(p);
+};
+
+export const drainEmails = async (): Promise<void> => { await Promise.all([...pending]); };
+
+// ------------------------------------------------------- abandoned cart
+
+export interface CartReminderData {
+  userid?: number;
+  username: string;
+  email: string;
+  items: { title: string; quantity: number; unit_price: number }[];
+}
+
+export const renderCartReminder = (d: CartReminderData) => {
+  const shop = process.env.NEXT_PUBLIC_DOMAIN || process.env.FRONTEND_SERVER_ORIGIN || '';
+  const total = d.items.reduce((s, i) => s + i.unit_price * i.quantity, 0);
+  return {
+    subject: 'You left something in your cart',
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#333">
+  <h2 style="color:#111">Still thinking it over?</h2>
+  <p>Hi ${esc(d.username)}, the items below are waiting in your cart.</p>
+  <table style="width:100%;border-collapse:collapse">
+    ${d.items.map(i => `<tr><td style="padding:6px 0;border-bottom:1px solid #eee">${esc(i.title)} &times; ${i.quantity}</td>
+      <td style="padding:6px 0;border-bottom:1px solid #eee;text-align:right">${money(i.unit_price * i.quantity)}</td></tr>`).join('')}
+    <tr><td style="padding-top:10px"><strong>Subtotal</strong></td><td style="padding-top:10px;text-align:right"><strong>${money(total)}</strong></td></tr>
+  </table>
+  ${shop ? `<p style="margin-top:20px"><a href="${esc(shop)}/cart-checkout" style="background:#111;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Complete your order</a></p>` : ''}
+  <p style="color:#999;font-size:12px;margin-top:30px">You're receiving this because you opted in to offers and reminders from ${esc(storeName())}. ${d.userid && siteUrl() ? `<a href="${esc(siteUrl())}/unsubscribe?token=${encodeURIComponent(signUnsubscribeToken(d.userid))}">Unsubscribe</a> in one click, or change this any time in your account settings.` : 'You can turn this off any time in your account settings.'}</p>
+</div>`,
+  };
+};
+
+/** Returns true only when the email was actually delivered (so a missing SMTP config doesn't burn the one reminder). */
+export const sendCartReminder = async (d: CartReminderData): Promise<boolean> => {
+  const { subject, html } = renderCartReminder(d);
+  const t = getTransport();
+  if (!t) { await logEmail(d.email, 'cart_reminder', subject, 'skipped'); return false; }
+  try {
+    await t.sendMail({ from: `"${storeName()}" <${process.env.SMTP_USER}>`, to: d.email, subject, html });
+    await logEmail(d.email, 'cart_reminder', subject, 'sent');
+    return true;
+  } catch (err) {
+    await logEmail(d.email, 'cart_reminder', subject, 'failed', (err as Error).message);
+    return false;
+  }
+};
+
+// ------------------------------------------------------ account emails
+
+const accountMail = async (template: string, to: string, subject: string, html: string): Promise<boolean> => {
+  const t = getTransport();
+  if (!t) { await logEmail(to, template, subject, 'skipped'); return false; }
+  try {
+    await t.sendMail({ from: `"${storeName()}" <${process.env.SMTP_USER}>`, to, subject, html });
+    await logEmail(to, template, subject, 'sent');
+    return true;
+  } catch (err) {
+    await logEmail(to, template, subject, 'failed', (err as Error).message);
+    return false;
+  }
+};
+
+
+export const renderVerification = (username: string, token: string) => {
+  const link = `${siteUrl()}/verify-email?token=${encodeURIComponent(token)}`;
+  return {
+    subject: 'Confirm your email address',
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#333">
+  <h2 style="color:#111">Welcome, ${esc(username)}!</h2>
+  <p>Please confirm your email address so you can place orders. The link works for 24 hours.</p>
+  <p style="margin:24px 0"><a href="${esc(link)}" style="background:#111;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Confirm my email</a></p>
+  <p style="color:#666;font-size:13px">Or paste this into your browser:<br>${esc(link)}</p>
+  <p style="color:#999;font-size:12px;margin-top:30px">If you didn't create an account, you can ignore this email.</p>
+</div>`,
+  };
+};
+
+export const sendVerificationEmail = (to: string, username: string, token: string): Promise<boolean> => {
+  const { subject, html } = renderVerification(username, token);
+  return accountMail('email_verification', to, subject, html);
+};
+
+/** Sent to the owner when someone tries to sign up with their email or phone: the only place that fact is ever revealed. */
+export const sendSignupAttempt = (to: string, username: string): Promise<boolean> =>
+  accountMail('signup_attempt', to, `Someone tried to sign up with your ${storeName()} details`,
+    `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#333"><h2>You already have an account</h2><p>Hi ${esc(username)}, someone (hopefully you) just tried to create a ${esc(storeName())} account using your email address or phone number. Because you already have one, nothing was created.</p><p>You can sign in, or reset your password from the sign-in page if you have forgotten it. If this wasn't you, you can ignore this email.</p></div>`);
+
+export const sendAccountDeleted = (to: string, username: string): Promise<boolean> =>
+  accountMail('account_deleted', to, 'Your account has been deleted',
+    `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#333"><h2>Account deleted</h2><p>Hi ${esc(username)}, your account and personal data have been removed. Order records are kept in anonymised form for accounting, as the law requires.</p></div>`);
+
+export const sendOtpEmail = (to: string, username: string, code: string): Promise<boolean> =>
+  accountMail('password_otp', to, 'Your verification code', `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#333">
+  <h2 style="color:#111">Your verification code</h2>
+  <p>Hi ${esc(username)}, use this code to reset your ${esc(storeName())} password. It is valid for <strong>5 minutes</strong>.</p>
+  <p style="font-size:34px;font-weight:700;letter-spacing:10px;color:#111;margin:24px 0">${esc(code)}</p>
+  <p style="color:#999;font-size:12px">If you didn't ask for this, you can ignore this email: your password hasn't changed. Never share this code with anyone.</p>
+</div>`);
+
+/** Forwards a contact-form message to the support inbox (reply-to is the customer). */
+export const sendContactToSupport = async (m: { id: number; name: string; email: string; phone: string; method: string; message: string }): Promise<'sent' | 'failed' | 'skipped'> => {
+  const to = supportEmail();
+  const t = getTransport();
+  const subject = `Contact form #${m.id} from ${m.name}`;
+  if (!t || !to) { await logEmail(to ?? 'unconfigured', 'contact', subject, 'skipped'); return 'skipped'; }
+  try {
+    await t.sendMail({
+      from: `"${storeName()}" <${process.env.SMTP_USER}>`, to, replyTo: m.email, subject,
+      html: `<div style="font-family:Arial,sans-serif;max-width:600px;color:#333"><h2>New message #${m.id}</h2>
+        <p><strong>${esc(m.name)}</strong> &lt;${esc(m.email)}&gt; &middot; ${esc(m.phone)} &middot; prefers ${esc(m.method)}</p>
+        <p style="white-space:pre-wrap;border-left:3px solid #ddd;padding-left:12px">${esc(m.message)}</p></div>`,
+    });
+    await logEmail(to, 'contact', subject, 'sent');
+    return 'sent';
+  } catch (err) {
+    await logEmail(to, 'contact', subject, 'failed', (err as Error).message);
+    return 'failed';
+  }
+};

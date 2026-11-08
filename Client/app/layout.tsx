@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Roboto, Inter, Poppins } from "next/font/google";
 import "./globals.css";
+import { STORE_NAME } from "@/Helpers/store";
 
 // const inter = Inter({ subsets: ["latin"] });
 // const roboto = Roboto({
@@ -16,8 +17,10 @@ const poppins = Poppins({
   weight: ['100', '200', '300', '400', '500', '600', '700', '800', '900']
 });
 export const metadata: Metadata = {
-  title: "H-Commerce",
+  metadataBase: new URL(process.env.NEXT_PUBLIC_DOMAIN ?? 'http://localhost:3000'),
+  title: { default: STORE_NAME, template: `%s | ${STORE_NAME}` },
   description: "Shop At Discount",
+  openGraph: { siteName: STORE_NAME, type: 'website' },
 };
 
 export default function RootLayout({

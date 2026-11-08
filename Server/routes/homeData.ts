@@ -24,12 +24,12 @@ const getImage = async (productID:number) => {
     }
 };
 router.get('/home/deals',async(req:Request,res:Response)=>{
-    const fetchQuery = `SELECT deals.productid,products.title,productparams.stars,products.description,products.price,products.discount,deals.sold,deals.available,productparams.rating,productimages.imglink,productimages.imgalt,deals.end_time
+    const fetchQuery = `SELECT deals.productid,products.title,productparams.stars,products.description,products.price,products.discount,products.stock,deals.sold,deals.available,productparams.rating,productimages.imglink,productimages.imgalt,deals.end_time
     FROM deals 
     INNER JOIN products ON deals.productid = products.productid 
     INNER JOIN productparams ON productparams.productid = deals.productid
     INNER JOIN productimages ON productimages.productid = deals.productid
-    WHERE deals.productid = productimages.productid AND productimages.isprimary = true`;
+    WHERE products.archived_at IS NULL AND deals.end_time > NOW() AND deals.productid = productimages.productid AND productimages.isprimary = true`;
     try {
         const response = await client.query(fetchQuery);
         res.status(200).json({data:response.rows})
@@ -38,28 +38,28 @@ router.get('/home/deals',async(req:Request,res:Response)=>{
     }
 })
 router.get('/home/trending',async(req:Request,res:Response)=>{
-    const fetchQuery = `SELECT products.productid,products.title,products.price,products.discount,productimages.imglink,productimages.imgalt,categories.name AS category_name,categories.maincategory
+    const fetchQuery = `SELECT products.productid,products.title,products.price,products.discount,products.stock,productimages.imglink,productimages.imgalt,categories.name AS category_name,categories.maincategory
     FROM products 
     INNER JOIN productparams ON productparams.productid = products.productid
     INNER JOIN productimages ON productimages.productid = products.productid
     INNER JOIN categories ON categories.categoryid = products.categoryid
-    WHERE productimages.isprimary = true
+    WHERE products.archived_at IS NULL AND productimages.isprimary = true
     ORDER BY productparams.views DESC
     LIMIT 8`;
-    const fetchQuery1 = `SELECT products.productid,products.title,products.price,products.discount,productimages.imglink,productimages.imgalt,categories.name AS category_name,categories.maincategory
+    const fetchQuery1 = `SELECT products.productid,products.title,products.price,products.discount,products.stock,productimages.imglink,productimages.imgalt,categories.name AS category_name,categories.maincategory
     FROM products 
     INNER JOIN productparams ON productparams.productid = products.productid
     INNER JOIN productimages ON productimages.productid = products.productid
     INNER JOIN categories ON categories.categoryid = products.categoryid
-    WHERE productimages.isprimary = true
+    WHERE products.archived_at IS NULL AND productimages.isprimary = true
     ORDER BY productparams.rating DESC
     LIMIT 8`;
-    const fetchQuery2 = `SELECT products.productid,products.title,products.price,products.discount,productimages.imglink,productimages.imgalt,categories.name AS category_name,categories.maincategory
+    const fetchQuery2 = `SELECT products.productid,products.title,products.price,products.discount,products.stock,productimages.imglink,productimages.imgalt,categories.name AS category_name,categories.maincategory
     FROM products 
     INNER JOIN productparams ON productparams.productid = products.productid
     INNER JOIN productimages ON productimages.productid = products.productid
     INNER JOIN categories ON categories.categoryid = products.categoryid
-    WHERE productimages.isprimary = true
+    WHERE products.archived_at IS NULL AND productimages.isprimary = true
     ORDER BY products.createdat DESC
     LIMIT 8`;
     try {
@@ -72,12 +72,12 @@ router.get('/home/trending',async(req:Request,res:Response)=>{
     }
 });
 router.get('/home/best-sellers',async(req:Request,res:Response)=>{
-    const fetchQuery = `SELECT products.productid,products.title,products.price,products.discount,productimages.imglink,productimages.imgalt,categories.name AS category_name,productparams.stars,productparams.rating
+    const fetchQuery = `SELECT products.productid,products.title,products.price,products.discount,products.stock,productimages.imglink,productimages.imgalt,categories.name AS category_name,productparams.stars,productparams.rating
     FROM products 
     INNER JOIN productparams ON productparams.productid = products.productid
     INNER JOIN productimages ON productimages.productid = products.productid
     INNER JOIN categories ON categories.categoryid = products.categoryid
-    WHERE productimages.isprimary = true
+    WHERE products.archived_at IS NULL AND productimages.isprimary = true
     ORDER BY productparams.sold DESC
     LIMIT 4`;
     try {
@@ -88,9 +88,10 @@ router.get('/home/best-sellers',async(req:Request,res:Response)=>{
     }
 });
 const fetchProducts = async () => {
-    const query = `SELECT products.productid,products.title,categories.name AS category,categories.maincategory,products.price,products.discount,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
+    const query = `SELECT products.productid,products.title,categories.name AS category,categories.maincategory,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
     INNER JOIN categories ON products.categoryid = categories.categoryid 
     INNER JOIN productparams ON products.productid = productparams.productid
+    WHERE products.archived_at IS NULL
     ORDER BY productparams.stars DESC,productparams.rating DESC
     LIMIT 12`;
     try {

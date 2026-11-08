@@ -10,6 +10,9 @@ interface Item {
   productPrice:number;
   productColor:string;
   productSize:string;
+  /** 0 = the product has no colour/size options */
+  colorID?:number;
+  sizeID?:number;
   // addedAt:string;
   quantity: number;
 }
@@ -44,12 +47,17 @@ const cartWishlistSlice = createSlice({
       state.wishlist = action.payload
     },
     addItemToCart(state, action: PayloadAction<Item>) {
-      const existingItem = state.cart.find(item => item.productID === action.payload.productID)
+      // The same product in a different colour/size is a different line.
+      const p = action.payload
+      const existingItem = state.cart.find(item => item.productID === p.productID && (item.colorID ?? 0) === (p.colorID ?? 0) && (item.sizeID ?? 0) === (p.sizeID ?? 0))
       if (existingItem) {
-        existingItem.quantity += action.payload.quantity
+        existingItem.quantity = Math.min(existingItem.quantity + action.payload.quantity, 99)
       } else {
         state.cart.push(action.payload)
       }
+    },
+    removeCartLine(state, action: PayloadAction<number>) {
+      state.cart = state.cart.filter(item => item.cartItemID !== action.payload)
     },
     removeItemFromCart(state, action: PayloadAction<number>) {
       state.cart = state.cart.filter(item => item.productID !== action.payload)
@@ -77,6 +85,7 @@ export const {
   setCart,
   setWishlist,
   addItemToCart, 
+  removeCartLine,
   removeItemFromCart, 
   updateCartItemQuantity, 
   addItemToWishlist, 

@@ -1,0 +1,135 @@
+"use client"
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
+import { adminOrder, adminRefund, adminSetOrderStatus } from '@/app/api/admin';
+import { Badge, Button, Card, Notice, inputCls, money, run, when } from '@/components/Admin/ui';
+
+const NEXT: Record<string, string[]> = {
+  Pending: ['Cancelled'], Confirmed: ['Processing', 'Shipped', 'Cancelled'], Processing: ['Shipped', 'Cancelled'],
+  Shipped: ['Delivered'], Delivered: [], Cancelled: [], Failed: [], Refunded: [],
+};
+
+export default function AdminOrderDetail() {
+  const { id } = useParams<{ id: string }>();
+  const orderId = Number(id);
+  const [d, setD] = useState<any>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
+  const [tracking, setTracking] = useState('');
+  const [carrier, setCarrier] = useState('');
+  const [refundAmount, setRefundAmount] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    const r = await adminOrder(orderId);
+    if (r.status === 200) setD(r.data); else setLoadError(r.status === 404 ? 'Order not found' : r.error ?? 'Could not load order');
+  }, [orderId]);
+  useEffect(() => { load(); }, [load]);
+
+  const act = async (fn: () => Promise<any>, okText: string) => {
+    setBusy(true);
+    if (await run(setMsg, fn, okText)) await load();
+    setBusy(false);
+  };
+
+  if (loadError) return <div className="space-y-3"><Notice kind="error">{loadError}</Notice><Link className="text-sm text-primary-700" href="/admin/orders">&larr; Orders</Link></div>;
+  if (!d) return <p className="text-sm text-gray-500">Loading&hellip;</p>;
+
+  const o = d.order;
+  const refundable = Number(o.totalamount) - Number(o.refunded_amount);
+  const canRefund = ['Confirmed', 'Partially Refunded'].includes(o.paymentstatus) && !['Cancelled', 'Failed', 'Refunded'].includes(o.orderstatus) && refundable > 0;
+
+  return (
+    <div className="space-y-4">
+      <Link className="text-sm text-primary-700 hover:underline" href="/admin/orders">&larr; Orders</Link>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-semibold text-gray-900">Order #{o.orderid}</h1><Badge value={o.orderstatus} /><Badge value={o.paymentstatus} />
+        <a href={`/invoice/${o.orderid}`} className="text-sm text-primary-700 hover:underline">Download invoice (PDF)</a>
+      </div>
+      {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="space-y-4 lg:col-span-2">
+          <Card title="Items">
+            <table className="w-full text-sm"><tbody className="divide-y divide-gray-100">
+              {d.items.map((i: any) => (
+                <tr key={i.productid}><td className="py-2">{i.title}</td><td className="text-gray-500">&times; {i.quantity}</td><td className="text-right">{money(Number(i.unit_price) * i.quantity)}</td></tr>
+              ))}
+            </tbody></table>
+            <dl className="mt-3 space-y-1 border-t border-gray-100 pt-3 text-sm">
+              {[['Subtotal', o.subtotal], ['Discount', o.discount_amount ? -o.discount_amount : 0], ['Shipping', o.shippingcost], ['Tax', o.tax_amount]].map(([k, v]) => (
+                <div key={k as string} className="flex justify-between text-gray-600"><dt>{k}{k === 'Discount' && o.coupon_code ? ` (${o.coupon_code})` : ''}</dt><dd>{money(Number(v ?? 0))}</dd></div>
+              ))}
+              <div className="flex justify-between font-semibold text-gray-900"><dt>Total</dt><dd>{money(o.totalamount)}</dd></div>
+              {Number(o.gift_card_amount) > 0 && <div className="flex justify-between text-gray-600"><dt>Paid by gift card</dt><dd>{money(Number(o.gift_card_amount))}</dd></div>}
+              {Number(o.refunded_amount) > 0 && <div className="flex justify-between text-purple-700"><dt>Refunded</dt><dd>{money(o.refunded_amount)}</dd></div>}
+            </dl>
+          </Card>
+
+          <Card title="History">
+            <ol className="space-y-2 text-sm">
+              {d.history.map((h: any, i: number) => (
+                <li key={i} className="flex flex-wrap items-center gap-2"><Badge value={h.status} /><span className="text-gray-500">{when(h.createdat)}</span>{h.note && <span className="text-gray-700">&mdash; {h.note}</span>}</li>
+              ))}
+            </ol>
+          </Card>
+          {d.returns.length > 0 && (
+            <Card title="Returns" action={<Link href="/admin/returns" className="text-sm text-primary-700 hover:underline">Manage</Link>}>
+              <ul className="space-y-2 text-sm">{d.returns.map((r: any) => <li key={r.returnid}><Badge value={r.status} /> <span className="text-gray-700">{r.reason}</span></li>)}</ul>
+            </Card>
+          )}
+        </div>
+
+        <div className="space-y-4">
+          <Card title="Customer">
+            <div className="text-sm"><div className="font-medium">{o.username}</div><div className="text-gray-600">{o.email}</div><div className="text-gray-600">{o.mobile_number}</div>
+              <address className="mt-2 not-italic text-gray-600">{o.addressline1}{o.addressline2 ? `, ${o.addressline2}` : ''}<br />{o.city}, {o.state} {o.postalcode}<br />{o.country}</address></div>
+          </Card>
+
+          <Card title="Fulfilment">
+            <div className="space-y-3 text-sm">
+              {o.trackingnumber && <div>Tracking{o.carrier ? ` (${o.carrier})` : ''}: <span className="font-mono">{o.trackingnumber}</span></div>}
+              {NEXT[o.orderstatus]?.length ? (
+                <>
+                  {NEXT[o.orderstatus].some(s => s === 'Shipped') && (<>
+                    <select aria-label="Carrier" className={`${inputCls} w-full`} value={carrier} onChange={e => setCarrier(e.target.value)}>
+                      <option value="">Carrier (optional)</option>
+                      {['UPS', 'FedEx', 'USPS', 'DHL', 'Royal Mail', 'Other'].map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                    <input aria-label="Tracking number" className={`${inputCls} w-full`} placeholder="Tracking number (optional)" value={tracking} onChange={e => setTracking(e.target.value)} />
+                  </>)}
+                  <div className="flex flex-wrap gap-2">
+                    {NEXT[o.orderstatus].map(s => (
+                      <Button key={s} variant={s === 'Cancelled' ? 'danger' : 'primary'} disabled={busy}
+                        onClick={() => {
+                          if (s === 'Cancelled' && !confirm('Cancel this order? Stock is restored and any card payment is refunded.')) return;
+                          act(() => adminSetOrderStatus(orderId, s, s === 'Shipped' ? { ...(tracking ? { trackingnumber: tracking } : {}), ...(carrier ? { carrier } : {}) } : {}), `Order marked ${s}`);
+                        }}>
+                        {s === 'Cancelled' ? 'Cancel order' : `Mark ${s.toLowerCase()}`}
+                      </Button>
+                    ))}
+                  </div>
+                </>
+              ) : <p className="text-gray-500">No further actions: this order is {o.orderstatus.toLowerCase()}.</p>}
+            </div>
+          </Card>
+
+          {canRefund && (
+            <Card title="Refund">
+              <div className="space-y-2 text-sm">
+                <p className="text-gray-600">Up to {money(refundable)} can be refunded{o.paymentmethod === 'Card' ? ' to the customer’s card' : ' (cash on delivery, recorded only)'}.</p>
+                <input aria-label="Refund amount" type="number" step="0.01" min="0.01" max={refundable} className={`${inputCls} w-full`} placeholder={`Amount (blank = full ${money(refundable)})`} value={refundAmount} onChange={e => setRefundAmount(e.target.value)} />
+                <Button variant="danger" disabled={busy} onClick={() => {
+                  const amt = refundAmount ? Number(refundAmount) : undefined;
+                  if (!confirm(`Refund ${money(amt ?? refundable)}? This cannot be undone.`)) return;
+                  act(async () => { const r = await adminRefund(orderId, amt); if (r.status === 200) setRefundAmount(''); return r; }, 'Refund issued');
+                }}>Issue refund</Button>
+              </div>
+            </Card>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

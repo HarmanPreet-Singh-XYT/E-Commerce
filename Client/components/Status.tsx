@@ -6,7 +6,7 @@ import Products from './Products';
 const Status = () => {
     
   return (
-    <div className='w-[100%] h-auto flex justify-center relative'>
+    <div className='w-full h-auto flex justify-center relative'>
         <SidebarS />
         <div className='flex flex-col mr-auto justify-center'>
           <TrendSection/>
