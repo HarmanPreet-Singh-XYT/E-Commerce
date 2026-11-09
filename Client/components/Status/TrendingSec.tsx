@@ -1,3 +1,4 @@
+import { imgProps } from '@/Helpers/images';
 import { money } from '@/components/Admin/format';
 import Link from 'next/link';
 import React from 'react';
@@ -31,7 +32,7 @@ const TrendingPrimary = (props:DataPattern) => {
           <Link href={`/product/${each.productid}`}>
             <img
               className="ml-2 w-[75px] h-[60px] rounded-md"
-              src={each.imglink}
+              {...imgProps(each.imglink, '75px')}
               alt={each.title}
             />
           </Link>

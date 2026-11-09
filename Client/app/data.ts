@@ -479,6 +479,10 @@ const footerSections = [
         sectionName: "Our Company",
         items: [
             {
+                title: "Sell with us",
+                link: "/sell"
+            },
+            {
                 title: "About Us",
                 link: "/about"
             },

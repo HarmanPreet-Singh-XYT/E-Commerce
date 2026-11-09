@@ -19,6 +19,7 @@ export const SETTINGS = {
   returnWindowDays: 'RETURN_WINDOW_DAYS',
   lowStockThreshold: 'LOW_STOCK_THRESHOLD',
   deliveryDays: 'DELIVERY_DAYS',
+  commissionPercent: 'COMMISSION_PERCENT',
 } as const;
 export type SettingKey = keyof typeof SETTINGS;
 
@@ -46,4 +47,6 @@ export const getConfig = () => ({
   returnWindowDays: num(raw('returnWindowDays'), 30),
   lowStockThreshold: num(raw('lowStockThreshold'), 10),
   deliveryDays: num(raw('deliveryDays'), 5),
+  /** Share of each seller item's price the store keeps (a seller can have their own rate). */
+  commissionPercent: num(raw('commissionPercent'), 10),
 });

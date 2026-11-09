@@ -5,7 +5,9 @@ import { checkSchema, matchedData, validationResult } from 'express-validator';
 import { client, withTransaction } from '../data/DB';
 import { CheckoutError, toHttp } from '../lib/errors';
 import { badRequest } from '../lib/http';
-import { issueEmailVerification } from '../lib/account';
+import { eraseAccount, issueEmailVerification } from '../lib/account';
+import { PHONE_RE } from '../validators/addressRules';
+import { IMAGE_REF_MESSAGE, isImageRef, removeUploadIfOrphan, uploadHandlers } from '../lib/uploads';
 import { SETTINGS, SettingKey, getConfig, hasOverride, setOverride } from '../lib/config';
 
 /**
@@ -20,6 +22,8 @@ const str = (min: number, max: number, opt = false) => ({ in: ['body' as const],
 const optStr = (max: number) => ({ in: ['body' as const], optional: { options: { values: 'falsy' as const } }, isString: true as const, trim: true as const, isLength: { options: { max } } });
 const num = (min: number, max: number, opt = false) => ({ in: ['body' as const], ...(opt ? { optional: { options: { values: 'undefined' as const } } } : {}), isFloat: { options: { min, max } }, toFloat: true as const });
 const int = (min: number, max: number, opt = false) => ({ in: ['body' as const], ...(opt ? { optional: { options: { values: 'undefined' as const } } } : {}), isInt: { options: { min, max } }, toInt: true as const });
+/** An uploaded picture (/uploads/…) or a full http(s) link. */
+const imageRef = (opt = false) => ({ in: ['body' as const], ...(opt ? { optional: { options: { values: 'falsy' as const } } } : {}), custom: { options: isImageRef }, errorMessage: IMAGE_REF_MESSAGE });
 const url = (opt = false) => ({ in: ['body' as const], ...(opt ? { optional: { options: { values: 'falsy' as const } } } : {}), isURL: { options: { protocols: ['http', 'https'], require_protocol: true } }, isLength: { options: { max: 255 } }, errorMessage: 'Enter a full http(s) link' });
 /** A site-relative path or a full http(s) link. */
 const link = { in: ['body' as const], optional: { options: { values: 'falsy' as const } }, isString: true as const, trim: true as const, isLength: { options: { max: 255 } }, matches: { options: /^(\/(?!\/)[^\s]*|https?:\/\/[^\s]+)$/ }, errorMessage: 'Use a path like /categories/men or a full http(s) link' };
@@ -27,9 +31,13 @@ const pageOf = (p?: number) => ({ page: p ?? 1, limit: 25, offset: ((p ?? 1) - 1
 const pageQ = { in: ['query' as const], optional: true as const, isInt: { options: { min: 1 } }, toInt: true as const };
 const check = (req: Request, res: Response) => { const v = validationResult(req); if (!v.isEmpty()) { badRequest(res, v); return false; } return true; };
 
+// Admin image uploads (banners, blog pictures, product photos).
+router.post('/uploads/image', ...uploadHandlers);
+
 // ================================================================ banners
 const bannerFields = {
-  toptitle: str(1, 255), middletitle: str(1, 255), bottomtitle: str(1, 255), imglink: url(), startprice: num(0, 1_000_000), buttontitle: str(1, 255), redirect_link: link,
+  active: { in: ['body' as const], optional: true as const, isBoolean: true as const, toBoolean: true as const },
+  toptitle: str(1, 255), middletitle: str(1, 255), bottomtitle: str(1, 255), imglink: imageRef(), startprice: num(0, 1_000_000), buttontitle: str(1, 255), redirect_link: link,
 };
 router.get('/banners', async (_req, res) => {
   try { res.json({ banners: (await client.query(`SELECT * FROM banners ORDER BY bannerid`)).rows }); } catch (err) { fail(res, err); }
@@ -39,8 +47,8 @@ router.post('/banners', checkSchema(bannerFields), async (req: Request, res: Res
   const d = matchedData(req);
   try {
     const r = await client.query(
-      `INSERT INTO banners (toptitle, middletitle, bottomtitle, imglink, startprice, buttontitle, redirect_link) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [d.toptitle, d.middletitle, d.bottomtitle, d.imglink, d.startprice, d.buttontitle, d.redirect_link ?? '']);
+      `INSERT INTO banners (toptitle, middletitle, bottomtitle, imglink, startprice, buttontitle, redirect_link, active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [d.toptitle, d.middletitle, d.bottomtitle, d.imglink, d.startprice, d.buttontitle, d.redirect_link ?? '', d.active ?? true]);
     res.status(201).json({ banner: r.rows[0] });
   } catch (err) { fail(res, err); }
 });
@@ -50,9 +58,9 @@ router.patch('/banners/:id', checkSchema({ id: id(), ...Object.fromEntries(Objec
   try {
     const r = await client.query(
       `UPDATE banners SET toptitle = COALESCE($2, toptitle), middletitle = COALESCE($3, middletitle), bottomtitle = COALESCE($4, bottomtitle), imglink = COALESCE($5, imglink),
-              startprice = COALESCE($6, startprice), buttontitle = COALESCE($7, buttontitle), redirect_link = COALESCE($8, redirect_link), updatedat = CURRENT_TIMESTAMP
+              startprice = COALESCE($6, startprice), buttontitle = COALESCE($7, buttontitle), redirect_link = COALESCE($8, redirect_link), active = COALESCE($9, active), updatedat = CURRENT_TIMESTAMP
        WHERE bannerid = $1 RETURNING *`,
-      [d.id, d.toptitle ?? null, d.middletitle ?? null, d.bottomtitle ?? null, d.imglink ?? null, d.startprice ?? null, d.buttontitle ?? null, d.redirect_link ?? null]);
+      [d.id, d.toptitle ?? null, d.middletitle ?? null, d.bottomtitle ?? null, d.imglink ?? null, d.startprice ?? null, d.buttontitle ?? null, d.redirect_link ?? null, d.active ?? null]);
     if (!r.rows[0]) return res.status(404).json({ error: 'Banner not found' });
     res.json({ banner: r.rows[0] });
   } catch (err) { fail(res, err); }
@@ -60,14 +68,15 @@ router.patch('/banners/:id', checkSchema({ id: id(), ...Object.fromEntries(Objec
 router.delete('/banners/:id', checkSchema({ id: id() }), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
   try {
-    const r = await client.query(`DELETE FROM banners WHERE bannerid = $1`, [matchedData(req).id]);
+    const r = await client.query(`DELETE FROM banners WHERE bannerid = $1 RETURNING imglink`, [matchedData(req).id]);
     if (!r.rowCount) return res.status(404).json({ error: 'Banner not found' });
+    await removeUploadIfOrphan(r.rows[0].imglink);
     res.json({ ok: true });
   } catch (err) { fail(res, err); }
 });
 
 // ================================================================ blog articles
-const articleFields = { category: optStr(24), title: str(1, 255), imglink: url(true), imgalt: optStr(255), author: str(1, 100), content: str(1, 100_000) };
+const articleFields = { category: optStr(24), title: str(1, 255), imglink: imageRef(true), imgalt: optStr(255), author: str(1, 100), content: str(1, 100_000) };
 router.get('/articles', async (_req, res) => {
   try { res.json({ articles: (await client.query(`SELECT article_id, category, title, imglink, imgalt, author, published_date, content FROM articles ORDER BY published_date DESC NULLS LAST, article_id DESC`)).rows }); } catch (err) { fail(res, err); }
 });
@@ -96,8 +105,9 @@ router.patch('/articles/:id', checkSchema({ id: id(), ...Object.fromEntries(Obje
 router.delete('/articles/:id', checkSchema({ id: id() }), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
   try {
-    const r = await client.query(`DELETE FROM articles WHERE article_id = $1`, [matchedData(req).id]);
+    const r = await client.query(`DELETE FROM articles WHERE article_id = $1 RETURNING imglink`, [matchedData(req).id]);
     if (!r.rowCount) return res.status(404).json({ error: 'Article not found' });
+    await removeUploadIfOrphan(r.rows[0].imglink);
     res.json({ ok: true });
   } catch (err) { fail(res, err); }
 });
@@ -324,6 +334,7 @@ const BOUNDS: Record<SettingKey, { min: number; max: number; int?: boolean; null
   returnWindowDays: { min: 0, max: 365, int: true },
   lowStockThreshold: { min: 0, max: 100_000, int: true },
   deliveryDays: { min: 0, max: 90, int: true },
+  commissionPercent: { min: 0, max: 100 },
 };
 const settingsView = () => {
   const cfg = getConfig();
@@ -362,12 +373,14 @@ router.put('/settings', async (req: Request, res: Response) => {
 });
 
 // ================================================================ sellers
-const sellerFields = { company_name: str(1, 255), name: optStr(100), email: { in: ['body' as const], optional: { options: { values: 'falsy' as const } }, isEmail: true as const, isLength: { options: { max: 100 } } }, phone_number: optStr(20), store_url: url(true) };
+const sellerFields = { company_name: str(1, 255), name: optStr(100), business_description: optStr(2000), payout_details: optStr(1000), email: { in: ['body' as const], optional: { options: { values: 'falsy' as const } }, isEmail: true as const, isLength: { options: { max: 100 } } }, phone_number: optStr(20), store_url: url(true) };
 router.get('/sellers', async (_req, res) => {
   try {
     res.json({ sellers: (await client.query(
-      `SELECT s.seller_id, s.company_name, s.name, s.email, s.phone_number, s.store_url, COUNT(p.productid)::int AS products
-       FROM sellers s LEFT JOIN products p ON p.seller_id = s.seller_id GROUP BY s.seller_id ORDER BY s.company_name`)).rows });
+      `SELECT s.seller_id, s.company_name, s.name, s.email, s.phone_number, s.store_url, s.status, s.applied_at, (s.userid IS NOT NULL) AS has_account,
+              s.commission_percent, COUNT(p.productid)::int AS products
+       FROM sellers s LEFT JOIN products p ON p.seller_id = s.seller_id GROUP BY s.seller_id
+       ORDER BY (s.status = 'pending') DESC, s.company_name`)).rows });
   } catch (err) { fail(res, err); }
 });
 router.post('/sellers', checkSchema(sellerFields), async (req: Request, res: Response) => {
@@ -376,8 +389,8 @@ router.post('/sellers', checkSchema(sellerFields), async (req: Request, res: Res
   try {
     // The legacy column is NOT NULL, but sellers never sign in here: store an unusable random hash.
     const r = await client.query(
-      `INSERT INTO sellers (company_name, name, email, phone_number, store_url, password, join_date) VALUES ($1,$2,$3,$4,$5,$6,CURRENT_DATE) RETURNING seller_id`,
-      [d.company_name, d.name ?? null, d.email ?? null, d.phone_number ?? null, d.store_url ?? null, bcrypt.hashSync(randomBytes(24).toString('hex'), 4)]);
+      `INSERT INTO sellers (company_name, name, email, phone_number, store_url, business_description, payout_details, password, join_date) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,CURRENT_DATE) RETURNING seller_id`,
+      [d.company_name, d.name ?? null, d.email ?? null, d.phone_number ?? null, d.store_url ?? null, d.business_description ?? null, d.payout_details ?? null, bcrypt.hashSync(randomBytes(24).toString('hex'), 4)]);
     res.status(201).json({ seller_id: r.rows[0].seller_id });
   } catch (err) { fail(res, err); }
 });
@@ -386,8 +399,9 @@ router.patch('/sellers/:id', checkSchema({ id: id(), ...Object.fromEntries(Objec
   const d = matchedData(req);
   try {
     const r = await client.query(
-      `UPDATE sellers SET company_name = COALESCE($2, company_name), name = COALESCE($3, name), email = COALESCE($4, email), phone_number = COALESCE($5, phone_number), store_url = COALESCE($6, store_url)
-       WHERE seller_id = $1 RETURNING seller_id`, [d.id, d.company_name ?? null, d.name ?? null, d.email ?? null, d.phone_number ?? null, d.store_url ?? null]);
+      `UPDATE sellers SET company_name = COALESCE($2, company_name), name = COALESCE($3, name), email = COALESCE($4, email), phone_number = COALESCE($5, phone_number), store_url = COALESCE($6, store_url),
+              business_description = COALESCE($7, business_description), payout_details = COALESCE($8, payout_details)
+       WHERE seller_id = $1 RETURNING seller_id`, [d.id, d.company_name ?? null, d.name ?? null, d.email ?? null, d.phone_number ?? null, d.store_url ?? null, d.business_description ?? null, d.payout_details ?? null]);
     if (!r.rows[0]) return res.status(404).json({ error: 'Seller not found' });
     res.json({ ok: true });
   } catch (err) { fail(res, err); }
@@ -398,6 +412,8 @@ router.delete('/sellers/:id', checkSchema({ id: id() }), async (req: Request, re
   try {
     const used = (await client.query(`SELECT 1 FROM products WHERE seller_id = $1 LIMIT 1`, [sid])).rowCount;
     if (used) return res.status(409).json({ error: 'Products still use this seller. Reassign them first.' });
+    const hasHistory = (await client.query(`SELECT 1 FROM orderitems WHERE seller_id = $1 UNION ALL SELECT 1 FROM seller_payouts WHERE seller_id = $1 LIMIT 1`, [sid])).rowCount;
+    if (hasHistory) return res.status(409).json({ error: 'This seller has orders or payouts on record, so it cannot be deleted. Suspend it instead.' });
     const r = await client.query(`DELETE FROM sellers WHERE seller_id = $1`, [sid]);
     if (!r.rowCount) return res.status(404).json({ error: 'Seller not found' });
     res.json({ ok: true });
@@ -440,6 +456,115 @@ router.get('/email-log', checkSchema({
     const total = (await client.query(`SELECT COUNT(*)::int AS n FROM email_log ${w}`, args)).rows[0].n;
     const rows = (await client.query(`SELECT emailid, recipient, template, subject, status, error, createdat FROM email_log ${w} ORDER BY emailid DESC LIMIT ${limit} OFFSET ${offset}`, args)).rows;
     res.json({ page: page ?? 1, limit, total, emails: rows });
+  } catch (err) { fail(res, err); }
+});
+
+// ================================================================ customer accounts: edit / delete
+router.patch('/customers/:id', checkSchema({
+  id: id(), username: str(2, 64, true),
+  mobile_number: { in: ['body'], optional: { options: { values: 'undefined' } }, isString: true, trim: true, matches: { options: PHONE_RE }, errorMessage: 'Enter a valid phone number (7-15 digits, an optional leading +)' },
+  email: { in: ['body'], optional: { options: { values: 'undefined' } }, isEmail: true, isLength: { options: { max: 128 } }, trim: true },
+  dob: { in: ['body'], optional: { options: { values: 'falsy' } }, isISO8601: true },
+}), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const d = matchedData(req);
+  if (d.username === undefined && d.mobile_number === undefined && d.email === undefined && d.dob === undefined) return res.status(400).json({ error: 'Nothing to update' });
+  try {
+    const cur = (await client.query(`SELECT email FROM users WHERE userid = $1 AND NOT is_guest AND deleted_at IS NULL`, [d.id])).rows[0];
+    if (!cur) return res.status(404).json({ error: 'Customer not found' });
+    const emailChanged = d.email !== undefined && d.email.toLowerCase() !== String(cur.email).toLowerCase();
+    if (emailChanged && (await client.query(`SELECT 1 FROM users WHERE lower(email) = lower($1) AND userid <> $2`, [d.email, d.id])).rowCount) return res.status(409).json({ error: 'That email is already in use' });
+    if (d.mobile_number !== undefined && (await client.query(`SELECT 1 FROM users WHERE mobile_number = $1 AND userid <> $2`, [d.mobile_number, d.id])).rowCount) return res.status(409).json({ error: 'That phone number is already in use' });
+    await client.query(
+      `UPDATE users SET username = COALESCE($2, username), mobile_number = COALESCE($3, mobile_number), dob = COALESCE($4, dob),
+              email = COALESCE($5, email), email_verified_at = CASE WHEN $6 THEN NULL ELSE email_verified_at END WHERE userid = $1`,
+      [d.id, d.username ?? null, d.mobile_number ?? null, d.dob ?? null, emailChanged ? d.email : null, emailChanged]);
+    // A changed address has to be confirmed again, as when a customer changes it themselves.
+    if (emailChanged) void issueEmailVerification(d.id).catch(err => console.error('verification email failed', err));
+    res.json({ ok: true });
+  } catch (err: any) {
+    if (err.code === '23505') return res.status(409).json({ error: 'That email or phone number is already in use' });
+    fail(res, err);
+  }
+});
+
+router.delete('/customers/:id', checkSchema({ id: id() }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const uid = matchedData(req).id;
+  if (uid === req.adminId) return res.status(400).json({ error: 'You cannot delete your own account here.' });
+  try { await eraseAccount(uid); res.json({ ok: true }); } catch (err) { fail(res, err); }
+});
+
+// ================================================================ support messages, gift cards, coupon holders
+router.delete('/messages/:id', checkSchema({ id: id() }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  try {
+    const r = await client.query(`DELETE FROM contact_queries WHERE queryid = $1`, [matchedData(req).id]);
+    if (!r.rowCount) return res.status(404).json({ error: 'Message not found' });
+    res.json({ ok: true });
+  } catch (err) { fail(res, err); }
+});
+
+// A gift card that has been spent on an order stays on record; disable it instead.
+router.delete('/gift-cards/:id', checkSchema({ id: id() }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const gid = matchedData(req).id;
+  try {
+    if ((await client.query(`SELECT 1 FROM orders WHERE gift_card_id = $1 LIMIT 1`, [gid])).rowCount) return res.status(409).json({ error: 'This gift card has been used on an order, so it must stay on record. Disable it instead.' });
+    const r = await client.query(`DELETE FROM giftcards WHERE cardid = $1`, [gid]);
+    if (!r.rowCount) return res.status(404).json({ error: 'Gift card not found' });
+    res.json({ ok: true });
+  } catch (err: any) {
+    if (err.code === '23503') return res.status(409).json({ error: 'This gift card is referenced elsewhere. Disable it instead.' });
+    fail(res, err);
+  }
+});
+
+router.delete('/coupons/:id/assign/:userid', checkSchema({ id: id(), userid: { in: ['params'], isInt: { options: { min: 1 } }, toInt: true } }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const d = matchedData(req);
+  try {
+    const r = await client.query(`DELETE FROM usercoupons WHERE couponid = $1 AND userid = $2`, [d.id, d.userid]);
+    if (!r.rowCount) return res.status(404).json({ error: 'That customer does not have this coupon' });
+    res.json({ ok: true });
+  } catch (err) { fail(res, err); }
+});
+
+// ================================================================ order: tracking correction and internal notes
+router.patch('/orders/:id/tracking', checkSchema({
+  id: id(), trackingnumber: str(3, 100), carrier: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, isLength: { options: { max: 30 } } },
+}), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const d = matchedData(req);
+  try {
+    const o = (await client.query(`SELECT orderstatus FROM orders WHERE orderid = $1`, [d.id])).rows[0];
+    if (!o) return res.status(404).json({ error: 'Order not found' });
+    if (!['Processing', 'Shipped', 'Delivered'].includes(o.orderstatus)) return res.status(409).json({ error: 'Tracking can be corrected once an order has started shipping.' });
+    await client.query(`UPDATE shipping SET trackingnumber = $2, carrier = $3 WHERE orderid = $1`, [d.id, d.trackingnumber, d.carrier ?? null]);
+    await client.query(`INSERT INTO order_status_history (orderid, status, note, changed_by, internal) VALUES ($1,$2,$3,$4,true)`, [d.id, o.orderstatus, `Tracking changed to ${d.trackingnumber}${d.carrier ? ` (${d.carrier})` : ''}`, req.adminId]);
+    res.json({ ok: true });
+  } catch (err) { fail(res, err); }
+});
+
+router.post('/orders/:id/notes', checkSchema({ id: id(), note: str(1, 1000) }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const d = matchedData(req);
+  try {
+    const r = await client.query(
+      `INSERT INTO order_status_history (orderid, status, note, changed_by, internal) SELECT orderid, orderstatus, $2, $3, true FROM orders WHERE orderid = $1 RETURNING historyid`, [d.id, d.note, req.adminId]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Order not found' });
+    res.status(201).json({ historyid: r.rows[0].historyid });
+  } catch (err) { fail(res, err); }
+});
+
+router.delete('/orders/:id/notes/:hid', checkSchema({ id: id(), hid: { in: ['params'], isInt: { options: { min: 1 } }, toInt: true } }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const d = matchedData(req);
+  try {
+    // Only internal notes can be removed; the status trail itself is a record.
+    const r = await client.query(`DELETE FROM order_status_history WHERE historyid = $1 AND orderid = $2 AND internal AND changed_by = $3`, [d.hid, d.id, req.adminId]);
+    if (!r.rowCount) return res.status(404).json({ error: 'Note not found (you can only remove your own internal notes)' });
+    res.json({ ok: true });
   } catch (err) { fail(res, err); }
 });
 

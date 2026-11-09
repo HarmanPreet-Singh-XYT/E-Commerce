@@ -53,7 +53,8 @@ CREATE TABLE public.addresses (
     postalcode character varying(12) NOT NULL,
     createdat timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
     updatedat timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
-    is_default boolean NOT NULL
+    is_default boolean NOT NULL,
+    deleted_at timestamp with time zone
 );
 
 
@@ -163,7 +164,8 @@ CREATE TABLE public.banners (
     buttontitle character varying(255) NOT NULL,
     redirect_link character varying(255) DEFAULT ''::character varying,
     createdat timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
-    updatedat timestamp without time zone DEFAULT CURRENT_TIMESTAMP
+    updatedat timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    active boolean DEFAULT true NOT NULL
 );
 
 
@@ -278,7 +280,7 @@ CREATE TABLE public.checkout_sessions (
     source character varying(10) NOT NULL,
     createdat timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     gift_code character varying(100),
-    CONSTRAINT checkout_sessions_source_check CHECK (((source)::text = ANY ((ARRAY['product'::character varying, 'cart'::character varying])::text[])))
+    CONSTRAINT checkout_sessions_source_check CHECK (((source)::text = ANY (ARRAY[('product'::character varying)::text, ('cart'::character varying)::text])))
 );
 
 
@@ -407,7 +409,7 @@ CREATE TABLE public.email_log (
     status character varying(10) NOT NULL,
     error text,
     createdat timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    CONSTRAINT email_log_status_check CHECK (((status)::text = ANY ((ARRAY['sent'::character varying, 'failed'::character varying, 'skipped'::character varying])::text[])))
+    CONSTRAINT email_log_status_check CHECK (((status)::text = ANY (ARRAY[('sent'::character varying)::text, ('failed'::character varying)::text, ('skipped'::character varying)::text])))
 );
 
 
@@ -485,7 +487,8 @@ CREATE TABLE public.order_status_history (
     status character varying(50) NOT NULL,
     note text,
     changed_by integer,
-    createdat timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    createdat timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    internal boolean DEFAULT false NOT NULL
 );
 
 
@@ -522,7 +525,17 @@ CREATE TABLE public.orderitems (
     paymentid integer,
     colorid integer,
     sizeid integer,
-    unit_price numeric(10,2)
+    unit_price numeric(10,2),
+    seller_id integer,
+    commission_percent numeric(5,2),
+    seller_earning numeric(10,2) DEFAULT 0 NOT NULL,
+    fulfilment_status character varying(12) DEFAULT 'Pending'::character varying NOT NULL,
+    tracking_number character varying(100),
+    carrier character varying(30),
+    shipped_at timestamp with time zone,
+    delivered_at timestamp with time zone,
+    cancel_reason character varying(200),
+    CONSTRAINT orderitems_fulfilment_status_check CHECK (((fulfilment_status)::text = ANY (ARRAY[('Pending'::character varying)::text, ('Shipped'::character varying)::text, ('Delivered'::character varying)::text, ('Cancelled'::character varying)::text])))
 );
 
 
@@ -567,7 +580,7 @@ CREATE TABLE public.orders (
     gift_card_id integer,
     gift_card_amount numeric(10,2) DEFAULT 0 NOT NULL,
     gift_restored boolean DEFAULT false NOT NULL,
-    CONSTRAINT orders_status_check CHECK (((orderstatus)::text = ANY ((ARRAY['Pending'::character varying, 'Confirmed'::character varying, 'Processing'::character varying, 'Shipped'::character varying, 'Delivered'::character varying, 'Cancelled'::character varying, 'Failed'::character varying, 'Refunded'::character varying])::text[])))
+    CONSTRAINT orders_status_check CHECK (((orderstatus)::text = ANY (ARRAY[('Pending'::character varying)::text, ('Confirmed'::character varying)::text, ('Processing'::character varying)::text, ('Shipped'::character varying)::text, ('Delivered'::character varying)::text, ('Cancelled'::character varying)::text, ('Failed'::character varying)::text, ('Refunded'::character varying)::text])))
 );
 
 
@@ -606,7 +619,8 @@ CREATE TABLE public.payments (
     updatedat timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
     billingaddress integer,
     paymentgateway_id character varying(255),
-    refunded_amount numeric(10,2) DEFAULT 0 NOT NULL
+    refunded_amount numeric(10,2) DEFAULT 0 NOT NULL,
+    item_refunded numeric(10,2) DEFAULT 0 NOT NULL
 );
 
 
@@ -750,6 +764,7 @@ CREATE TABLE public.products (
     imgid character varying(50),
     seller_id integer,
     archived_at timestamp without time zone,
+    archive_reason character varying(20),
     CONSTRAINT products_stock_nonneg CHECK ((stock >= 0))
 );
 
@@ -819,7 +834,7 @@ CREATE TABLE public.return_requests (
     admin_note text,
     createdat timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updatedat timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    CONSTRAINT return_requests_status_check CHECK (((status)::text = ANY ((ARRAY['Requested'::character varying, 'Approved'::character varying, 'Rejected'::character varying, 'Received'::character varying, 'Refunded'::character varying])::text[])))
+    CONSTRAINT return_requests_status_check CHECK (((status)::text = ANY (ARRAY[('Requested'::character varying)::text, ('Approved'::character varying)::text, ('Rejected'::character varying)::text, ('Received'::character varying)::text, ('Refunded'::character varying)::text])))
 );
 
 
@@ -841,6 +856,20 @@ CREATE SEQUENCE public.return_requests_returnid_seq
 --
 
 ALTER SEQUENCE public.return_requests_returnid_seq OWNED BY public.return_requests.returnid;
+
+
+--
+-- Name: return_seller_notes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.return_seller_notes (
+    returnid integer NOT NULL,
+    seller_id integer NOT NULL,
+    decision character varying(10) NOT NULL,
+    note text,
+    createdat timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT return_seller_notes_decision_check CHECK (((decision)::text = ANY (ARRAY[('Agree'::character varying)::text, ('Disagree'::character varying)::text])))
+);
 
 
 --
@@ -928,6 +957,43 @@ CREATE TABLE public.schema_migrations (
 
 
 --
+-- Name: seller_payouts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.seller_payouts (
+    payoutid integer NOT NULL,
+    seller_id integer NOT NULL,
+    amount numeric(12,2) NOT NULL,
+    method character varying(40) NOT NULL,
+    reference character varying(120),
+    note text,
+    created_by integer,
+    createdat timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT seller_payouts_amount_check CHECK ((amount > (0)::numeric))
+);
+
+
+--
+-- Name: seller_payouts_payoutid_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.seller_payouts_payoutid_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: seller_payouts_payoutid_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.seller_payouts_payoutid_seq OWNED BY public.seller_payouts.payoutid;
+
+
+--
 -- Name: sellers; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -950,7 +1016,48 @@ CREATE TABLE public.sellers (
     city character varying(100),
     state character varying(100),
     country character varying(100),
-    postalcode character varying(20)
+    postalcode character varying(20),
+    userid integer,
+    status character varying(12) DEFAULT 'approved'::character varying NOT NULL,
+    commission_percent numeric(5,2),
+    payout_details text,
+    applied_at timestamp with time zone DEFAULT now(),
+    decided_at timestamp with time zone,
+    decision_note text,
+    stripe_account_id character varying(64),
+    stripe_ready boolean DEFAULT false NOT NULL,
+    CONSTRAINT sellers_commission_percent_check CHECK (((commission_percent IS NULL) OR ((commission_percent >= (0)::numeric) AND (commission_percent <= (100)::numeric)))),
+    CONSTRAINT sellers_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('approved'::character varying)::text, ('rejected'::character varying)::text, ('suspended'::character varying)::text, ('closed'::character varying)::text])))
+);
+
+
+--
+-- Name: sellers_seller_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.sellers_seller_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: sellers_seller_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.sellers_seller_id_seq OWNED BY public.sellers.seller_id;
+
+
+--
+-- Name: settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.settings (
+    key character varying(50) NOT NULL,
+    value text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 
@@ -1101,7 +1208,8 @@ CREATE TABLE public.users (
     deleted_at timestamp without time zone,
     is_guest boolean DEFAULT false NOT NULL,
     guest_contact_email character varying(128),
-    signup_unconfirmed boolean DEFAULT false NOT NULL
+    signup_unconfirmed boolean DEFAULT false NOT NULL,
+    disabled_at timestamp with time zone
 );
 
 
@@ -1319,6 +1427,20 @@ ALTER TABLE ONLY public.savedpaymentcards ALTER COLUMN cardid SET DEFAULT nextva
 
 
 --
+-- Name: seller_payouts payoutid; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.seller_payouts ALTER COLUMN payoutid SET DEFAULT nextval('public.seller_payouts_payoutid_seq'::regclass);
+
+
+--
+-- Name: sellers seller_id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sellers ALTER COLUMN seller_id SET DEFAULT nextval('public.sellers_seller_id_seq'::regclass);
+
+
+--
 -- Name: shipping shippingid; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -1357,7 +1479,7 @@ ALTER TABLE ONLY public.wishlistitems ALTER COLUMN wishlistitemid SET DEFAULT ne
 -- Data for Name: addresses; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.addresses (addressid, userid, addresstype, username, contactnumber, addressline1, addressline2, city, state, country, postalcode, createdat, updatedat, is_default) VALUES (49256814, 666574596, 'HOME', 'Random Guy', '2226701812', '4, Chandan, 1 St Floor Railway Soc', 'Irla, Opp Pappilon Hotel, Vile Parle (west)', 'Mumbai', 'Maharastra', 'India', '400054', '2024-06-19 18:41:01.082378', '2024-07-16 16:55:48.198806', true);
+INSERT INTO public.addresses (addressid, userid, addresstype, username, contactnumber, addressline1, addressline2, city, state, country, postalcode, createdat, updatedat, is_default, deleted_at) VALUES (49256814, 666574596, 'HOME', 'Random Guy', '2226701812', '4, Chandan, 1 St Floor Railway Soc', 'Irla, Opp Pappilon Hotel, Vile Parle (west)', 'Mumbai', 'Maharastra', 'India', '400054', '2024-06-19 18:41:01.082378', '2024-07-16 16:55:48.198806', true, NULL);
 
 
 --
@@ -1380,9 +1502,9 @@ INSERT INTO public.articles (article_id, category, title, imglink, imgalt, autho
 -- Data for Name: banners; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.banners (bannerid, toptitle, middletitle, bottomtitle, imglink, startprice, buttontitle, redirect_link, createdat, updatedat) VALUES (1, 'Trending Item', 'Women Latest Fashion Sale', 'starting at $', '/assets/images/banner-1.jpg', 20.00, 'Shop Now', '/', '2024-07-10 00:54:06.964031', '2024-07-10 00:54:46.986899');
-INSERT INTO public.banners (bannerid, toptitle, middletitle, bottomtitle, imglink, startprice, buttontitle, redirect_link, createdat, updatedat) VALUES (2, 'Trending Accessories', 'Modern Sunglasses', 'starting at $', '/assets/images/banner-2.jpg', 15.00, 'Shop Now', '/', '2024-07-10 00:54:06.964031', '2024-07-10 00:54:46.986899');
-INSERT INTO public.banners (bannerid, toptitle, middletitle, bottomtitle, imglink, startprice, buttontitle, redirect_link, createdat, updatedat) VALUES (3, 'Sale Offer', 'New Fashion Summer Sale', 'starting at $', '/assets/images/banner-3.jpg', 29.99, 'Shop Now', '/', '2024-07-10 00:54:06.964031', '2024-07-10 00:54:46.986899');
+INSERT INTO public.banners (bannerid, toptitle, middletitle, bottomtitle, imglink, startprice, buttontitle, redirect_link, createdat, updatedat, active) VALUES (1, 'Trending Item', 'Women Latest Fashion Sale', 'starting at $', '/assets/images/banner-1.jpg', 20.00, 'Shop Now', '/', '2024-07-10 00:54:06.964031', '2024-07-10 00:54:46.986899', true);
+INSERT INTO public.banners (bannerid, toptitle, middletitle, bottomtitle, imglink, startprice, buttontitle, redirect_link, createdat, updatedat, active) VALUES (2, 'Trending Accessories', 'Modern Sunglasses', 'starting at $', '/assets/images/banner-2.jpg', 15.00, 'Shop Now', '/', '2024-07-10 00:54:06.964031', '2024-07-10 00:54:46.986899', true);
+INSERT INTO public.banners (bannerid, toptitle, middletitle, bottomtitle, imglink, startprice, buttontitle, redirect_link, createdat, updatedat, active) VALUES (3, 'Sale Offer', 'New Fashion Summer Sale', 'starting at $', '/assets/images/banner-3.jpg', 29.99, 'Shop Now', '/', '2024-07-10 00:54:06.964031', '2024-07-10 00:54:46.986899', true);
 
 
 --
@@ -1532,7 +1654,7 @@ INSERT INTO public.giftcards (cardid, cardname, cardcode, description, balance, 
 -- Data for Name: orderitems; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.orderitems (orderitemid, orderid, productid, quantity, shippingid, paymentid, colorid, sizeid, unit_price) VALUES (95758094, 16176577, 20000020, 1, 42228873, 86243815, 20000020, 20000020, NULL);
+INSERT INTO public.orderitems (orderitemid, orderid, productid, quantity, shippingid, paymentid, colorid, sizeid, unit_price, seller_id, commission_percent, seller_earning, fulfilment_status, tracking_number, carrier, shipped_at, delivered_at, cancel_reason) VALUES (95758094, 16176577, 20000020, 1, 42228873, 86243815, 20000020, 20000020, NULL, NULL, NULL, 0.00, 'Pending', NULL, NULL, NULL, NULL, NULL);
 
 
 --
@@ -1546,7 +1668,7 @@ INSERT INTO public.orders (orderid, userid, totalamount, orderstatus, createdat,
 -- Data for Name: payments; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.payments (paymentid, orderid, paymentmethod, paymentstatus, amount, transactionid, createdat, updatedat, billingaddress, paymentgateway_id, refunded_amount) VALUES (86243815, 16176577, 'Card', 'Confirmed', 10.00, 'TS-52566197-86243815-16176577', '2024-07-17 16:48:18.810615', '2024-07-17 16:48:18.810615', 49256814, 'pi_3PdVs6D7p9TT9EWx0h8Bnud2', 0.00);
+INSERT INTO public.payments (paymentid, orderid, paymentmethod, paymentstatus, amount, transactionid, createdat, updatedat, billingaddress, paymentgateway_id, refunded_amount, item_refunded) VALUES (86243815, 16176577, 'Card', 'Confirmed', 10.00, 'TS-52566197-86243815-16176577', '2024-07-17 16:48:18.810615', '2024-07-17 16:48:18.810615', 49256814, 'pi_3PdVs6D7p9TT9EWx0h8Bnud2', 0.00, 0.00);
 
 
 --
@@ -1704,46 +1826,46 @@ INSERT INTO public.productparams (productid, issale, isnew, isdiscount, stars, v
 -- Data for Name: products; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (34000034, 'Mens Winter Leathers Jackets', 'High-quality winter leather jacket for men, perfect for cold weather.', 475582934, 75.00, 48.00, 100, 'jacket, winter, leather, men', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '1', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (34100034, 'Pure Garment Dyed Cotton Shirt', 'Pure garment dyed cotton shirt, comfortable and stylish.', 723618655, 56.00, 45.00, 100, 'shirt, cotton, men', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '2', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (34200034, 'MEN Yarn Fleece Full-Zip Jacket', 'Men yarn fleece full-zip jacket, warm and cozy.', 475582934, 65.00, 58.00, 100, 'jacket, fleece, men', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '3', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (34300034, 'Black Floral Wrap Midi Skirt', 'Black floral wrap midi skirt, elegant and fashionable.', 228396634, 35.00, 25.00, 100, 'skirt, floral, women', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '4', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (34400034, 'Casual Men''s Brown Shoes', 'Casual men''s brown shoes, comfortable and stylish.', 583086156, 105.00, 99.00, 100, 'shoes, casual, men', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '5', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (34500034, 'Pocket Watch Leather Pouch', 'Pocket watch leather pouch, stylish and durable.', 953684141, 170.00, 150.00, 100, 'watch, leather, pouch', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '6', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (34600034, 'Smart Watch Vital Plus', 'Smart watch vital plus, advanced features and stylish design.', 953684141, 120.00, 100.00, 100, 'watch, smart, men', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '7', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (34700034, 'Womens Party Wear Shoes', 'Women''s party wear shoes, stylish and comfortable.', 430565804, 30.00, 25.00, 100, 'shoes, party, women', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '8', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (34800034, 'Mens Winter Leathers Jackets', 'High-quality winter leather jacket for men, perfect for cold weather.', 475582934, 45.00, 32.00, 100, 'jacket, winter, leather, men', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '9', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (34900034, 'Trekking & Running Shoes - Black', 'Trekking & running shoes, perfect for outdoor activities.', 397918237, 64.00, 58.00, 100, 'shoes, trekking, running', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '10', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (35000034, 'Men''s Leather Formal Wear Shoes', 'Men''s leather formal wear shoes, elegant and comfortable.', 294844724, 65.00, 50.00, 100, 'shoes, formal, men', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '11', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (35100034, 'Better Basics French Terry Sweatshorts', 'Better basics french terry sweatshorts, comfortable and stylish.', 966726005, 85.00, 78.00, 100, 'shorts, sweatshorts, men', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '12', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000001, 'Relaxed Short Full Sleeves', 'Comfortable and relaxed short full sleeves for casual wear', 396120533, 45.00, 12.00, 100, 'casual,summer,short', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000001', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000002, 'Girls Pink Embro Design Top', 'Stylish pink embroidered design top for girls', 228396634, 61.00, 9.00, 100, 'stylish,pink,embroidered', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000002', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000003, 'Black Floral Wrap Midi Skirt', 'Elegant black floral wrap midi skirt', 228396634, 76.00, 25.00, 100, 'elegant,black,floral', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000003', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000004, 'Pure Garment Dyed Cotton Shirt', 'Pure garment dyed cotton shirt for everyday use', 723618655, 68.00, 31.00, 100, 'everyday,cotton,shirt', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000004', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000005, 'MEN Yarn Fleece Full-Zip Jacket', 'Comfortable yarn fleece full-zip jacket for men', 475582934, 61.00, 11.00, 100, 'comfortable,fleece,men', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000005', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000006, 'Mens Winter Leathers Jackets', 'Warm and stylish winter leather jackets for men', 475582934, 32.00, 20.00, 100, 'warm,stylish,winter', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000006', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000007, 'Mens Winter Leathers Jackets', 'Warm and stylish winter leather jackets for men', 475582934, 50.00, 25.00, 100, 'warm,stylish,winter', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000007', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000008, 'Better Basics French Terry Sweatshorts', 'Comfortable French Terry sweatshorts', 966726005, 20.00, 10.00, 100, 'comfortable,french,terry', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000008', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000009, 'Running & Trekking Shoes - White', 'Durable running and trekking shoes in white', 397918237, 49.00, 15.00, 100, 'durable,running,trekking', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000009', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000010, 'Trekking & Running Shoes - Black', 'Durable trekking and running shoes in black', 397918237, 78.00, 36.00, 100, 'durable,trekking,running', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000010', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000011, 'Womens Party Wear Shoes', 'Elegant party wear shoes for women', 430565804, 94.00, 42.00, 100, 'elegant,party,shoes', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000011', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000017, 'Pocket Watch Leather Pouch', 'Classic leather pouch for pocket watches', 953684141, 50.00, 34.00, 100, 'classic,leather,pouch', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000017', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000018, 'Silver Deer Heart Necklace', 'Elegant silver deer heart necklace', 704588137, 84.00, 30.00, 100, 'elegant,silver,deer', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000018', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000019, 'Titan 100 Ml Womens Perfume', 'Refreshing Titan 100 ml perfume for women', 695797566, 42.00, 10.00, 100, 'refreshing,titan,perfume', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000019', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000020, 'Men Leather Reversible Belt', 'Stylish reversible leather belt for men', 294844724, 24.00, 10.00, 100, 'stylish,leather,reversible', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000020', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (30000025, 'Baby Fabric Shoes', 'Comfortable baby fabric shoes for all-day wear.', 251327560, 5.00, 4.00, 100, 'baby,shoes,fabric', '2024-07-05 18:34:24.88477', '2024-07-05 18:34:24.88477', '30000025', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (30000026, 'Men Hoodies T-Shirt', 'Stylish and comfortable hoodies t-shirt for men.', 912740617, 5.00, 4.00, 100, 'mens,hoodies,t-shirt', '2024-07-05 18:34:24.88477', '2024-07-05 18:34:24.88477', '30000026', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (30000027, 'Girls T-Shirt', 'Fashionable girls t-shirt with unique design.', 912740617, 5.00, 4.00, 100, 'girls,t-shirt,fashion', '2024-07-05 18:34:24.88477', '2024-07-05 18:34:24.88477', '30000027', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (30000028, 'Woolen Hat For Men', 'Warm woolen hat for men.', 583086156, 5.00, 4.00, 100, 'mens,hat,woolen', '2024-07-05 18:34:24.88477', '2024-07-05 18:34:24.88477', '30000028', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000012, 'Sports Claw Women Shoes', 'High-performance sports claw shoes for women', 397918237, 65.00, 54.00, 100, 'high-performance,sports,claw', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000012', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000013, 'Air Trekking Shoes - White', 'Air trekking shoes in white for outdoor activities', 397918237, 55.00, 52.00, 100, 'air,trekking,white', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000013', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000014, 'Boot With Suede Detail', 'Stylish boots with suede detail', 204267683, 30.00, 20.00, 100, 'stylish,boots,suede', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000014', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000015, 'Men Leather Formal Wear Shoes', 'Elegant leather formal wear shoes for men', 359556955, 78.00, 56.00, 100, 'elegant,leather,formal', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000015', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000016, 'Casual Men Brown Shoes', 'Casual brown shoes for men', 359556955, 55.00, 50.00, 100, 'casual,brown,men', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000016', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000021, 'Platinum Zircon Classic Ring', 'Elegant platinum zircon classic ring', 136330920, 72.00, 62.00, 100, 'elegant,platinum,zircon', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000021', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000022, 'Smart Watche Vital Plus', 'Advanced smart watch Vital Plus', 953684141, 78.00, 56.00, 100, 'advanced,smart,vital', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000022', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000023, 'Shampoo Conditioner Packs', 'Refreshing shampoo and conditioner packs', 136330920, 30.00, 20.00, 100, 'refreshing,shampoo,conditioner', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000023', 1, NULL);
-INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at) VALUES (20000024, 'Rose Gold Peacock Earrings', 'Elegant rose gold peacock earrings', 651311796, 30.00, 20.00, 100, 'elegant,rose,peacock', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000024', 1, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (34000034, 'Mens Winter Leathers Jackets', 'High-quality winter leather jacket for men, perfect for cold weather.', 475582934, 75.00, 48.00, 100, 'jacket, winter, leather, men', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '1', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (34100034, 'Pure Garment Dyed Cotton Shirt', 'Pure garment dyed cotton shirt, comfortable and stylish.', 723618655, 56.00, 45.00, 100, 'shirt, cotton, men', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '2', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (34200034, 'MEN Yarn Fleece Full-Zip Jacket', 'Men yarn fleece full-zip jacket, warm and cozy.', 475582934, 65.00, 58.00, 100, 'jacket, fleece, men', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '3', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (34300034, 'Black Floral Wrap Midi Skirt', 'Black floral wrap midi skirt, elegant and fashionable.', 228396634, 35.00, 25.00, 100, 'skirt, floral, women', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '4', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (34400034, 'Casual Men''s Brown Shoes', 'Casual men''s brown shoes, comfortable and stylish.', 583086156, 105.00, 99.00, 100, 'shoes, casual, men', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '5', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (34500034, 'Pocket Watch Leather Pouch', 'Pocket watch leather pouch, stylish and durable.', 953684141, 170.00, 150.00, 100, 'watch, leather, pouch', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '6', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (34600034, 'Smart Watch Vital Plus', 'Smart watch vital plus, advanced features and stylish design.', 953684141, 120.00, 100.00, 100, 'watch, smart, men', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '7', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (34700034, 'Womens Party Wear Shoes', 'Women''s party wear shoes, stylish and comfortable.', 430565804, 30.00, 25.00, 100, 'shoes, party, women', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '8', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (34800034, 'Mens Winter Leathers Jackets', 'High-quality winter leather jacket for men, perfect for cold weather.', 475582934, 45.00, 32.00, 100, 'jacket, winter, leather, men', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '9', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (34900034, 'Trekking & Running Shoes - Black', 'Trekking & running shoes, perfect for outdoor activities.', 397918237, 64.00, 58.00, 100, 'shoes, trekking, running', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '10', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (35000034, 'Men''s Leather Formal Wear Shoes', 'Men''s leather formal wear shoes, elegant and comfortable.', 294844724, 65.00, 50.00, 100, 'shoes, formal, men', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '11', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (35100034, 'Better Basics French Terry Sweatshorts', 'Better basics french terry sweatshorts, comfortable and stylish.', 966726005, 85.00, 78.00, 100, 'shorts, sweatshorts, men', '2024-07-05 17:29:49.259673', '2024-07-05 17:29:49.259673', '12', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000001, 'Relaxed Short Full Sleeves', 'Comfortable and relaxed short full sleeves for casual wear', 396120533, 45.00, 12.00, 100, 'casual,summer,short', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000001', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000002, 'Girls Pink Embro Design Top', 'Stylish pink embroidered design top for girls', 228396634, 61.00, 9.00, 100, 'stylish,pink,embroidered', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000002', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000003, 'Black Floral Wrap Midi Skirt', 'Elegant black floral wrap midi skirt', 228396634, 76.00, 25.00, 100, 'elegant,black,floral', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000003', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000004, 'Pure Garment Dyed Cotton Shirt', 'Pure garment dyed cotton shirt for everyday use', 723618655, 68.00, 31.00, 100, 'everyday,cotton,shirt', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000004', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000005, 'MEN Yarn Fleece Full-Zip Jacket', 'Comfortable yarn fleece full-zip jacket for men', 475582934, 61.00, 11.00, 100, 'comfortable,fleece,men', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000005', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000006, 'Mens Winter Leathers Jackets', 'Warm and stylish winter leather jackets for men', 475582934, 32.00, 20.00, 100, 'warm,stylish,winter', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000006', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000007, 'Mens Winter Leathers Jackets', 'Warm and stylish winter leather jackets for men', 475582934, 50.00, 25.00, 100, 'warm,stylish,winter', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000007', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000008, 'Better Basics French Terry Sweatshorts', 'Comfortable French Terry sweatshorts', 966726005, 20.00, 10.00, 100, 'comfortable,french,terry', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000008', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000009, 'Running & Trekking Shoes - White', 'Durable running and trekking shoes in white', 397918237, 49.00, 15.00, 100, 'durable,running,trekking', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000009', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000010, 'Trekking & Running Shoes - Black', 'Durable trekking and running shoes in black', 397918237, 78.00, 36.00, 100, 'durable,trekking,running', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000010', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000011, 'Womens Party Wear Shoes', 'Elegant party wear shoes for women', 430565804, 94.00, 42.00, 100, 'elegant,party,shoes', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000011', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000017, 'Pocket Watch Leather Pouch', 'Classic leather pouch for pocket watches', 953684141, 50.00, 34.00, 100, 'classic,leather,pouch', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000017', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000018, 'Silver Deer Heart Necklace', 'Elegant silver deer heart necklace', 704588137, 84.00, 30.00, 100, 'elegant,silver,deer', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000018', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000019, 'Titan 100 Ml Womens Perfume', 'Refreshing Titan 100 ml perfume for women', 695797566, 42.00, 10.00, 100, 'refreshing,titan,perfume', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000019', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000020, 'Men Leather Reversible Belt', 'Stylish reversible leather belt for men', 294844724, 24.00, 10.00, 100, 'stylish,leather,reversible', '2024-07-05 18:25:51.266022', '2024-07-05 18:25:51.266022', '2000020', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (30000025, 'Baby Fabric Shoes', 'Comfortable baby fabric shoes for all-day wear.', 251327560, 5.00, 4.00, 100, 'baby,shoes,fabric', '2024-07-05 18:34:24.88477', '2024-07-05 18:34:24.88477', '30000025', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (30000026, 'Men Hoodies T-Shirt', 'Stylish and comfortable hoodies t-shirt for men.', 912740617, 5.00, 4.00, 100, 'mens,hoodies,t-shirt', '2024-07-05 18:34:24.88477', '2024-07-05 18:34:24.88477', '30000026', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (30000027, 'Girls T-Shirt', 'Fashionable girls t-shirt with unique design.', 912740617, 5.00, 4.00, 100, 'girls,t-shirt,fashion', '2024-07-05 18:34:24.88477', '2024-07-05 18:34:24.88477', '30000027', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (30000028, 'Woolen Hat For Men', 'Warm woolen hat for men.', 583086156, 5.00, 4.00, 100, 'mens,hat,woolen', '2024-07-05 18:34:24.88477', '2024-07-05 18:34:24.88477', '30000028', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000012, 'Sports Claw Women Shoes', 'High-performance sports claw shoes for women', 397918237, 65.00, 54.00, 100, 'high-performance,sports,claw', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000012', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000013, 'Air Trekking Shoes - White', 'Air trekking shoes in white for outdoor activities', 397918237, 55.00, 52.00, 100, 'air,trekking,white', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000013', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000014, 'Boot With Suede Detail', 'Stylish boots with suede detail', 204267683, 30.00, 20.00, 100, 'stylish,boots,suede', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000014', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000015, 'Men Leather Formal Wear Shoes', 'Elegant leather formal wear shoes for men', 359556955, 78.00, 56.00, 100, 'elegant,leather,formal', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000015', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000016, 'Casual Men Brown Shoes', 'Casual brown shoes for men', 359556955, 55.00, 50.00, 100, 'casual,brown,men', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000016', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000021, 'Platinum Zircon Classic Ring', 'Elegant platinum zircon classic ring', 136330920, 72.00, 62.00, 100, 'elegant,platinum,zircon', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000021', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000022, 'Smart Watche Vital Plus', 'Advanced smart watch Vital Plus', 953684141, 78.00, 56.00, 100, 'advanced,smart,vital', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000022', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000023, 'Shampoo Conditioner Packs', 'Refreshing shampoo and conditioner packs', 136330920, 30.00, 20.00, 100, 'refreshing,shampoo,conditioner', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000023', 1, NULL, NULL);
+INSERT INTO public.products (productid, title, description, categoryid, price, discount, stock, tags, createdat, updatedat, imgid, seller_id, archived_at, archive_reason) VALUES (20000024, 'Rose Gold Peacock Earrings', 'Elegant rose gold peacock earrings', 651311796, 30.00, 20.00, 100, 'elegant,rose,peacock', '2024-07-05 18:25:51.266022', '2024-07-06 19:29:10.431015', '2000024', 1, NULL, NULL);
 
 
 --
@@ -1829,6 +1951,12 @@ INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (3
 
 
 --
+-- Data for Name: return_seller_notes; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: reviews; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -1854,15 +1982,34 @@ INSERT INTO public.schema_migrations (name, applied_at) VALUES ('007_internation
 INSERT INTO public.schema_migrations (name, applied_at) VALUES ('008_gift_cards.sql', '2026-11-07 23:39:48.369486');
 INSERT INTO public.schema_migrations (name, applied_at) VALUES ('009_unescape_emails.sql', '2026-11-07 23:39:48.371539');
 INSERT INTO public.schema_migrations (name, applied_at) VALUES ('010_signup_unconfirmed.sql', '2026-11-07 23:39:48.372717');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('011_address_history.sql', '2026-11-08 04:00:45.074666');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('012_admin_controls.sql', '2026-11-08 04:00:45.139741');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('013_sellers_sequence.sql', '2026-11-08 04:00:45.214199');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('014_marketplace.sql', '2026-11-08 04:00:45.272757');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('015_marketplace_completion.sql', '2026-11-08 04:00:45.341354');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('016_admin_seller_crud.sql', '2026-11-08 04:07:11.127583');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('017_banner_active.sql', '2026-11-08 04:09:08.804726');
+
+
+--
+-- Data for Name: seller_payouts; Type: TABLE DATA; Schema: public; Owner: -
+--
+
 
 
 --
 -- Data for Name: sellers; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode) VALUES (1, 'John Doe', 'johndoe@example.com', 'password123', '1234567890', 'Doe Electronics', 'TX12345678', 'REG123456', 'http://doeelectronics.example.com', 'Leading supplier of electronic gadgets.', 'http://doeelectronics.example.com/profile.jpg', '2023-01-15', 4.50, '123 Main St', 'Suite 100', 'New York', 'NY', 'USA', '10001');
-INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode) VALUES (2, 'Jane Smith', 'janesmith@example.com', 'password456', '0987654321', 'Smith Fashion', 'TX87654321', 'REG654321', 'http://smithfashion.example.com', 'High-quality fashion apparel and accessories.', 'http://smithfashion.example.com/profile.jpg', '2022-03-10', 4.80, '456 Market St', '', 'San Francisco', 'CA', 'USA', '94105');
-INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode) VALUES (3, 'Alice Johnson', 'alicejohnson@example.com', 'password789', '5555555555', 'Johnson Home Goods', 'TX11223344', 'REG112233', 'http://johnsonhomegoods.example.com', 'Home goods and furniture.', 'http://johnsonhomegoods.example.com/profile.jpg', '2021-07-22', 4.30, '789 Broadway', 'Apt 5', 'Los Angeles', 'CA', 'USA', '90001');
+INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode, userid, status, commission_percent, payout_details, applied_at, decided_at, decision_note, stripe_account_id, stripe_ready) VALUES (1, 'John Doe', 'johndoe@example.com', 'password123', '1234567890', 'Doe Electronics', 'TX12345678', 'REG123456', 'http://doeelectronics.example.com', 'Leading supplier of electronic gadgets.', 'http://doeelectronics.example.com/profile.jpg', '2023-01-15', 4.50, '123 Main St', 'Suite 100', 'New York', 'NY', 'USA', '10001', NULL, 'approved', NULL, NULL, '2026-11-08 04:00:45.272757+00', NULL, NULL, NULL, false);
+INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode, userid, status, commission_percent, payout_details, applied_at, decided_at, decision_note, stripe_account_id, stripe_ready) VALUES (2, 'Jane Smith', 'janesmith@example.com', 'password456', '0987654321', 'Smith Fashion', 'TX87654321', 'REG654321', 'http://smithfashion.example.com', 'High-quality fashion apparel and accessories.', 'http://smithfashion.example.com/profile.jpg', '2022-03-10', 4.80, '456 Market St', '', 'San Francisco', 'CA', 'USA', '94105', NULL, 'approved', NULL, NULL, '2026-11-08 04:00:45.272757+00', NULL, NULL, NULL, false);
+INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode, userid, status, commission_percent, payout_details, applied_at, decided_at, decision_note, stripe_account_id, stripe_ready) VALUES (3, 'Alice Johnson', 'alicejohnson@example.com', 'password789', '5555555555', 'Johnson Home Goods', 'TX11223344', 'REG112233', 'http://johnsonhomegoods.example.com', 'Home goods and furniture.', 'http://johnsonhomegoods.example.com/profile.jpg', '2021-07-22', 4.30, '789 Broadway', 'Apt 5', 'Los Angeles', 'CA', 'USA', '90001', NULL, 'approved', NULL, NULL, '2026-11-08 04:00:45.272757+00', NULL, NULL, NULL, false);
+
+
+--
+-- Data for Name: settings; Type: TABLE DATA; Schema: public; Owner: -
+--
+
 
 
 --
@@ -1900,7 +2047,7 @@ INSERT INTO public.usercoupons (usercouponid, userid, couponid, usedat, createda
 -- Data for Name: users; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.users (userid, username, email, password, mobile_number, dob, creation_ip, role, createdat, updatedat, update_ip, otp, promotional, token_version, otp_attempts, email_verified_at, email_verify_hash, email_verify_expires, deleted_at, is_guest, guest_contact_email, signup_unconfirmed) VALUES (666574596, 'Demo Account', 'demo@demo.com', '$2b$10$fWjFMIahgNNVoTX3hzAplOKtQw3.rt3H1v1awmuSDGf1QPr30qrbu', '5345244353', '2024-07-16', '::1', 'customer', '2024-06-19 14:12:00.773511', '2026-11-07 23:39:48.364119', '::1', NULL, true, 0, 0, '2024-06-19 14:12:00.773511', NULL, NULL, NULL, false, NULL, false);
+INSERT INTO public.users (userid, username, email, password, mobile_number, dob, creation_ip, role, createdat, updatedat, update_ip, otp, promotional, token_version, otp_attempts, email_verified_at, email_verify_hash, email_verify_expires, deleted_at, is_guest, guest_contact_email, signup_unconfirmed, disabled_at) VALUES (666574596, 'Demo Account', 'demo@demo.com', '$2b$10$fWjFMIahgNNVoTX3hzAplOKtQw3.rt3H1v1awmuSDGf1QPr30qrbu', '5345244353', '2024-07-16', '::1', 'customer', '2024-06-19 14:12:00.773511', '2026-11-07 23:39:48.364119', '::1', NULL, true, 0, 0, '2024-06-19 14:12:00.773511', NULL, NULL, NULL, false, NULL, false, NULL);
 
 
 --
@@ -2069,6 +2216,20 @@ SELECT pg_catalog.setval('public.reviews_reviewid_seq', 1, false);
 --
 
 SELECT pg_catalog.setval('public.savedpaymentcards_cardid_seq', 1, false);
+
+
+--
+-- Name: seller_payouts_payoutid_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.seller_payouts_payoutid_seq', 1, false);
+
+
+--
+-- Name: sellers_seller_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.sellers_seller_id_seq', 4, false);
 
 
 --
@@ -2315,6 +2476,14 @@ ALTER TABLE ONLY public.return_requests
 
 
 --
+-- Name: return_seller_notes return_seller_notes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.return_seller_notes
+    ADD CONSTRAINT return_seller_notes_pkey PRIMARY KEY (returnid, seller_id);
+
+
+--
 -- Name: reviews reviews_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2339,11 +2508,27 @@ ALTER TABLE ONLY public.schema_migrations
 
 
 --
+-- Name: seller_payouts seller_payouts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.seller_payouts
+    ADD CONSTRAINT seller_payouts_pkey PRIMARY KEY (payoutid);
+
+
+--
 -- Name: sellers sellers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.sellers
     ADD CONSTRAINT sellers_pkey PRIMARY KEY (seller_id);
+
+
+--
+-- Name: settings settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settings
+    ADD CONSTRAINT settings_pkey PRIMARY KEY (key);
 
 
 --
@@ -2446,6 +2631,13 @@ CREATE INDEX orderitems_orderid_idx ON public.orderitems USING btree (orderid);
 
 
 --
+-- Name: orderitems_seller_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX orderitems_seller_idx ON public.orderitems USING btree (seller_id) WHERE (seller_id IS NOT NULL);
+
+
+--
 -- Name: orders_status_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2477,7 +2669,21 @@ CREATE INDEX products_active_idx ON public.products USING btree (productid) WHER
 -- Name: return_requests_open_uniq; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX return_requests_open_uniq ON public.return_requests USING btree (orderid) WHERE ((status)::text = ANY ((ARRAY['Requested'::character varying, 'Approved'::character varying, 'Received'::character varying])::text[]));
+CREATE UNIQUE INDEX return_requests_open_uniq ON public.return_requests USING btree (orderid) WHERE ((status)::text = ANY (ARRAY[('Requested'::character varying)::text, ('Approved'::character varying)::text, ('Received'::character varying)::text]));
+
+
+--
+-- Name: seller_payouts_seller_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX seller_payouts_seller_idx ON public.seller_payouts USING btree (seller_id);
+
+
+--
+-- Name: sellers_userid_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX sellers_userid_key ON public.sellers USING btree (userid) WHERE (userid IS NOT NULL);
 
 
 --
@@ -2645,6 +2851,14 @@ ALTER TABLE ONLY public.orderitems
 
 
 --
+-- Name: orderitems orderitems_seller_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.orderitems
+    ADD CONSTRAINT orderitems_seller_id_fkey FOREIGN KEY (seller_id) REFERENCES public.sellers(seller_id);
+
+
+--
 -- Name: orders orders_gift_card_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2709,6 +2923,22 @@ ALTER TABLE ONLY public.return_requests
 
 
 --
+-- Name: return_seller_notes return_seller_notes_returnid_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.return_seller_notes
+    ADD CONSTRAINT return_seller_notes_returnid_fkey FOREIGN KEY (returnid) REFERENCES public.return_requests(returnid) ON DELETE CASCADE;
+
+
+--
+-- Name: return_seller_notes return_seller_notes_seller_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.return_seller_notes
+    ADD CONSTRAINT return_seller_notes_seller_id_fkey FOREIGN KEY (seller_id) REFERENCES public.sellers(seller_id);
+
+
+--
 -- Name: reviews reviews_productid_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2730,6 +2960,30 @@ ALTER TABLE ONLY public.reviews
 
 ALTER TABLE ONLY public.savedpaymentcards
     ADD CONSTRAINT savedpaymentcards_userid_fkey FOREIGN KEY (userid) REFERENCES public.users(userid);
+
+
+--
+-- Name: seller_payouts seller_payouts_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.seller_payouts
+    ADD CONSTRAINT seller_payouts_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(userid);
+
+
+--
+-- Name: seller_payouts seller_payouts_seller_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.seller_payouts
+    ADD CONSTRAINT seller_payouts_seller_id_fkey FOREIGN KEY (seller_id) REFERENCES public.sellers(seller_id);
+
+
+--
+-- Name: sellers sellers_userid_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sellers
+    ADD CONSTRAINT sellers_userid_fkey FOREIGN KEY (userid) REFERENCES public.users(userid);
 
 
 --

@@ -1,3 +1,4 @@
+import { imgProps } from '@/Helpers/images';
 import React,{ useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Stars from './Stars'
 import { ShoppingCartIcon, ReceiptRefundIcon, HeartIcon, BanknotesIcon, GlobeAltIcon } from '@heroicons/react/24/outline'
@@ -64,6 +65,7 @@ interface Product {
   price: string;
   stars: number;
   seller: string;
+  sellerid?: number | null;
   reviewcount: number;
   categories: Categories;
   imglink: string;
@@ -256,12 +258,12 @@ const ProductPage = () => {
         </div>
         <div className='flex justify-center gap-10 flex-col items-center lg:flex-row'>
             <div className='flex img-wrapper flex-col gap-5 w-[90%] md:w-[60%] px-2 lg:w-[600px] lg:h-[600px] rounded-xl items-center'>
-                <img className='border rounded-xl w-full lg:w-[600px] lg:h-[600px] hover-zoom' src={selectedImage.imgLink || data.imglink || undefined} alt={selectedImage.imgAlt || data.imgalt}/>
+                <img className='border rounded-xl w-full lg:w-[600px] lg:h-[600px] hover-zoom' {...imgProps(selectedImage.imgLink || data.imglink, '(min-width:1024px) 600px, 90vw', { eager: true })} alt={selectedImage.imgAlt || data.imgalt}/>
                 <div className='flex gap-5 justify-center'>
                 {data.imgcollection.map((each, index) => (
                     <img 
                         key={index}
-                        src={each.imglink || undefined}
+                        {...imgProps(each.imglink, '75px')}
                         alt={each.imgalt}
                         height={75}
                         width={75}
@@ -277,7 +279,7 @@ const ProductPage = () => {
             <div className='flex flex-col gap-5 border py-10 px-10 max-w-[90%] rounded-xl lg:max-w-[50%] w-auto'>
                 <div className='border-b pb-5 mb-2'>
                     <h1 className='text-3xl max-w-[600px] font-medium'>{data.title}</h1>
-                    <p className='text-silver'>By {data.seller}</p>
+                    {data.seller && (data.sellerid ? <p className='text-silver'>By <Link href={`/sellers/${data.sellerid}`} className='hover:underline'>{data.seller}</Link></p> : <p className='text-silver'>By {data.seller}</p>)}
                     <div className="flex items-center">
                         <p className='mr-1 text-sm'>{data.stars}</p>
                         <Stars stars={data.stars}/>

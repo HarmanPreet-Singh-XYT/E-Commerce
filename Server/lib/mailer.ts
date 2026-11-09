@@ -6,12 +6,13 @@ import { formatMoney } from './money';
 import { trackingUrl } from './carriers';
 import { signUnsubscribeToken } from './auth';
 import { siteUrl, storeName, supportEmail } from './store';
+import { LIVE_ITEM } from './sql';
 
 type Db = Pool | PoolClient;
 
 export type EmailTemplate =
   | 'order_confirmation' | 'order_shipped' | 'order_delivered' | 'order_cancelled'
-  | 'refund_issued' | 'payment_failed' | 'return_update';
+  | 'refund_issued' | 'payment_failed' | 'return_update' | 'items_cancelled';
 
 export interface OrderEmailData {
   orderid: number;
@@ -90,6 +91,10 @@ const TEMPLATES: Record<EmailTemplate, (d: OrderEmailData) => { subject: string;
     subject: `Payment failed for order #${d.orderid}`,
     html: shell('Payment failed', 'We could not process your payment, so the order was not placed. You have not been charged.', d),
   }),
+  items_cancelled: d => ({
+    subject: `Part of order #${d.orderid} was cancelled`,
+    html: shell('Part of your order was cancelled', `The seller could not supply <strong>${esc(d.extra?.cancelled ?? 'some items')}</strong>${d.extra?.reason ? ` (${esc(d.extra.reason)})` : ''}, so ${Number(d.extra?.refunded ?? 0) > 0 ? `we have refunded <strong>${money(Number(d.extra?.refunded))}</strong> to your original payment method` : 'you will not be charged for them'}. The rest of your order is on its way.`, d),
+  }),
   return_update: d => ({
     subject: `Return update for order #${d.orderid}`,
     html: shell('Return update', `Your return request is now <strong>${esc(d.extra?.returnStatus ?? '')}</strong>.${d.extra?.note ? ` Note from our team: ${esc(d.extra.note)}` : ''}`, d),
@@ -139,7 +144,7 @@ export const loadOrderEmailData = async (db: Db, orderid: number): Promise<Order
   if (!o.rows[0]) return null;
   const items = await db.query(
     `SELECT p.title, oi.quantity, COALESCE(oi.unit_price, p.discount) AS unit_price
-     FROM orderitems oi JOIN products p ON p.productid = oi.productid WHERE oi.orderid = $1`, [orderid]);
+     FROM orderitems oi JOIN products p ON p.productid = oi.productid WHERE oi.orderid = $1 AND ${LIVE_ITEM}`, [orderid]);
   const r = o.rows[0];
   return {
     orderid: r.orderid, username: r.username, email: r.email, total: Number(r.totalamount),
@@ -157,6 +162,7 @@ export const notifyOrder = (template: EmailTemplate, orderid: number, extra?: Or
   const p = (async () => {
     const data = await loadOrderEmailData(client, orderid);
     if (data) await sendTemplate(template, { ...data, extra });
+    if (template === 'order_confirmation') await notifySellersOfOrder(orderid);
   })()
     .catch(err => console.error(`notifyOrder(${template}, ${orderid}) failed`, err))
     .finally(() => pending.delete(p));
@@ -210,7 +216,7 @@ export const sendCartReminder = async (d: CartReminderData): Promise<boolean> =>
 
 // ------------------------------------------------------ account emails
 
-const accountMail = async (template: string, to: string, subject: string, html: string): Promise<boolean> => {
+export const accountMail = async (template: string, to: string, subject: string, html: string): Promise<boolean> => {
   const t = getTransport();
   if (!t) { await logEmail(to, template, subject, 'skipped'); return false; }
   try {
@@ -278,5 +284,34 @@ export const sendContactToSupport = async (m: { id: number; name: string; email:
   } catch (err) {
     await logEmail(to, 'contact', subject, 'failed', (err as Error).message);
     return 'failed';
+  }
+};
+
+
+// ---------------------------------------------------------- marketplace sellers
+
+/** A short, plain message to a seller. `body` is trusted HTML built from escaped parts. */
+export const sendSellerMail = (template: string, to: string, subject: string, body: string): Promise<boolean> =>
+  accountMail(template, to, subject, `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#333">${body}</div>`);
+
+export const sellerLink = (path: string) => `${siteUrl()}${path}`;
+
+/** Tells each seller which of their items were just ordered and where to find them. */
+export const notifySellersOfOrder = async (orderid: number): Promise<void> => {
+  const { rows } = await client.query(
+    `SELECT s.seller_id, s.company_name, COALESCE(s.email, u.email) AS email, p.title, oi.quantity, oi.unit_price, oi.seller_earning
+     FROM orderitems oi JOIN sellers s ON s.seller_id = oi.seller_id JOIN users u ON u.userid = s.userid JOIN products p ON p.productid = oi.productid
+     WHERE oi.orderid = $1 ORDER BY oi.orderitemid`, [orderid]);
+  const bySeller = new Map<number, typeof rows>();
+  for (const r of rows) bySeller.set(r.seller_id, [...(bySeller.get(r.seller_id) ?? []), r]);
+  for (const [, items] of bySeller) {
+    const first = items[0];
+    if (!first.email) continue;
+    const earn = items.reduce((n, i) => n + Number(i.seller_earning), 0);
+    await sendSellerMail('seller_new_order', first.email, `New order #${orderid} to fulfil`,
+      `<h2 style="color:#111">You have a new order</h2><p>Hi ${esc(first.company_name)}, order <strong>#${orderid}</strong> includes:</p>
+       <ul>${items.map(i => `<li>${esc(i.title)} &times; ${i.quantity}</li>`).join('')}</ul>
+       <p>Your earnings from this order: <strong>${money(earn)}</strong>.</p>
+       <p><a href="${esc(sellerLink(`/seller/orders/${orderid}`))}" style="background:#111;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Open the order</a></p>`);
   }
 };

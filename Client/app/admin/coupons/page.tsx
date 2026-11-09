@@ -65,7 +65,7 @@ export default function AdminCoupons() {
       <Card>
         {!coupons ? <Empty>Loading&hellip;</Empty> : coupons.length === 0 ? <Empty>No coupons yet.</Empty> : (
           <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">Code</th><th className="pr-4">Discount</th><th className="pr-4">Rules</th><th className="pr-4">Used</th><th className="pr-4">Status</th><th /></tr></thead>
+            <thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">Code</th><th className="pr-4">Discount</th><th className="pr-4">Rules</th><th className="pr-4">Used</th><th className="pr-4">Given to</th><th className="pr-4">Status</th><th /></tr></thead>
             <tbody className="divide-y divide-gray-100">
               {coupons.map(c => (
                 <tr key={c.couponid}>
@@ -73,6 +73,7 @@ export default function AdminCoupons() {
                   <td className="pr-4">{Number(c.discountpercentage)}%{c.maxdiscountamount ? ` (max ${money(c.maxdiscountamount)})` : ''}{c.free_shipping ? ' + free shipping' : ''}</td>
                   <td className="pr-4 text-gray-600">{c.minpurchaseamount ? `Min ${money(c.minpurchaseamount)}. ` : ''}{c.validuntil ? `Until ${new Date(c.validuntil).toLocaleDateString()}. ` : ''}{c.is_public ? 'Public' : 'Assigned only'}</td>
                   <td className="pr-4">{c.used_count}{c.usage_limit ? ` / ${c.usage_limit}` : ''}</td>
+                  <td className="pr-4 text-gray-600">{c.is_public ? 'Everyone' : `${c.holders} customer${c.holders === 1 ? '' : 's'}`}</td>
                   <td className="pr-4"><Badge value={c.active ? 'Confirmed' : 'Cancelled'} /> <span className="text-xs text-gray-500">{c.active ? 'Active' : 'Disabled'}</span></td>
                   <td className="whitespace-nowrap text-right"><Button variant="ghost" onClick={() => startEdit(c)}>Edit</Button>{' '}<Button variant="ghost" onClick={async () => { if (await run(setMsg, () => adminSetCouponActive(c.couponid, !c.active), `${c.code} ${c.active ? 'disabled' : 'enabled'}`)) load(); }}>{c.active ? 'Disable' : 'Enable'}</Button>{' '}<Button variant="danger" onClick={async () => { if (confirm(`Delete coupon ${c.code}? Customers who were given it lose it.`) && await run(setMsg, () => adminDeleteCoupon(c.couponid), `${c.code} deleted`)) { if (editing?.couponid === c.couponid) { setEditing(null); setF(blank); } load(); } }}>Delete</Button></td>
                 </tr>

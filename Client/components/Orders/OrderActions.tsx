@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { cancelOrderHandler, orderTimelineHandler, requestReturnHandler } from '@/app/api/orders'
+import Shipments, { type Shipment } from './Shipments'
 
 interface Step { status: string; note: string | null; createdat: string }
-interface Timeline { status: string; shipping?: { carrier: string | null; trackingnumber: string; trackingurl: string | null } | null; history: Step[]; return: { status: string; reason: string; admin_note: string | null } | null }
+interface Timeline { status: string; shipments?: Shipment[]; shipping?: { carrier: string | null; trackingnumber: string; trackingurl: string | null } | null; history: Step[]; return: { status: string; reason: string; admin_note: string | null } | null }
 
 const CANCELLABLE = ['Pending', 'Confirmed', 'Processing'];
 
@@ -51,7 +52,8 @@ const OrderActions = ({ orderId, onChanged }: { orderId: number | string; onChan
           </li>
         ))}
       </ol>
-      {t.shipping && (
+      <Shipments shipments={t.shipments} />
+      {t.shipping && !(t.shipments && t.shipments.length > 1) && (
         <p className="mt-4 text-sm">{t.shipping.carrier ?? 'Tracking'} number: <span className="font-mono font-medium">{t.shipping.trackingnumber}</span>
           {t.shipping.trackingurl && <> &middot; <a href={t.shipping.trackingurl} target="_blank" rel="noopener noreferrer" className="font-medium text-primary-700 hover:underline">Track with {t.shipping.carrier}</a></>}</p>
       )}

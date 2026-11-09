@@ -1,0 +1,53 @@
+"use client"
+import { useEffect, useState } from 'react';
+import { sellerClose, sellerMe, sellerSaveProfile, sellerStripeOnboard, sellerStripeStatus } from '@/app/api/seller';
+import { Button, Card, Notice, inputCls, run } from '@/components/Admin/ui';
+
+export default function SellerProfile() {
+  const [s, setS] = useState<any>(null);
+  const [f, setF] = useState({ company_name: '', business_description: '', phone_number: '', store_url: '', payout_details: '' });
+  const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [stripe, setStripe] = useState<{ connected: boolean; ready: boolean } | null>(null);
+  useEffect(() => { sellerMe().then(r => { if (r.status === 200) { const x = r.data.seller; setS(x); setF({ company_name: x.company_name ?? '', business_description: x.business_description ?? '', phone_number: x.phone_number ?? '', store_url: x.store_url ?? '', payout_details: x.payout_details ?? '' }); } else setMsg({ kind: 'error', text: r.error ?? 'Could not load your profile' }); }); }, []);
+  useEffect(() => { sellerStripeStatus().then(r => r.status === 200 && setStripe(r.data)); }, []);
+  const connect = async () => {
+    setBusy(true);
+    const r = await sellerStripeOnboard();
+    if (r.status === 200 && r.data?.url) { window.location.href = r.data.url; return; }
+    setMsg({ kind: 'error', text: r.error ?? 'Could not start the Stripe setup. Please try again.' });
+    setBusy(false);
+  };
+  const save = async (e: React.FormEvent) => { e.preventDefault(); setBusy(true); await run(setMsg, () => sellerSaveProfile(f), 'Profile saved'); setBusy(false); };
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
+  return (
+    <div className="max-w-2xl space-y-4">
+      <h1 className="text-2xl font-semibold text-gray-900">Store profile</h1>
+      {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
+      {s && <p className="text-sm text-gray-600">The store keeps a {Number(s.commission_percent)}% commission on each item you sell{s.custom_commission ? ' (a rate agreed for your account)' : ''}.</p>}
+      <Card title="Automatic payouts">
+        {stripe?.ready
+          ? <p className="text-sm text-green-700">Your Stripe account is connected. The store can pay you straight into it.</p>
+          : <>
+              <p className="text-sm text-gray-700">{stripe?.connected ? 'Your Stripe setup is not finished yet.' : 'Connect a Stripe account to get paid automatically, instead of waiting for a manual transfer.'}</p>
+              <div className="mt-3"><Button type="button" disabled={busy} onClick={connect}>{stripe?.connected ? 'Continue Stripe setup' : 'Set up automatic payouts'}</Button></div>
+            </>}
+        <p className="mt-2 text-xs text-gray-500">Stripe collects your identity and bank details on its own secure page; the store never sees them.</p>
+      </Card>
+      <Card><form onSubmit={save} className="space-y-4">
+        <label className="block text-sm text-gray-700">Business name<input required minLength={2} maxLength={255} className={`${inputCls} mt-1 w-full`} value={f.company_name} onChange={set('company_name')} /></label>
+        <label className="block text-sm text-gray-700">About your business<textarea rows={4} maxLength={2000} className={`${inputCls} mt-1 w-full`} value={f.business_description} onChange={set('business_description')} /><span className="text-xs text-gray-500">Shown on your public store page.</span></label>
+        <label className="block text-sm text-gray-700">Phone<input className={`${inputCls} mt-1 w-full`} value={f.phone_number} onChange={set('phone_number')} /></label>
+        <label className="block text-sm text-gray-700">Website<input type="url" className={`${inputCls} mt-1 w-full`} value={f.store_url} onChange={set('store_url')} placeholder="https://…" /></label>
+        <label className="block text-sm text-gray-700">How should we pay you?<textarea rows={3} maxLength={1000} className={`${inputCls} mt-1 w-full`} value={f.payout_details} onChange={set('payout_details')} placeholder="Bank account (IBAN / account and routing number), PayPal email…" /><span className="text-xs text-gray-500">Only the store’s admins can see this.</span></label>
+        <Button disabled={busy}>Save profile</Button>
+      </form></Card>
+      {s?.status === 'approved' && (
+        <Card title="Close seller account">
+          <p className="text-sm text-gray-600">Stop selling. Your listings come off sale. Your orders, earnings and payouts stay on record and visible here. You need to have shipped and delivered every open order first.</p>
+          <div className="mt-3"><Button variant="danger" disabled={busy} onClick={async () => { if (!confirm('Close your seller account? Your products will be hidden.')) return; setBusy(true); if (await run(setMsg, () => sellerClose(), 'Your seller account is closed')) { window.location.href = '/seller'; return; } setBusy(false); }}>Close my seller account</Button></div>
+        </Card>
+      )}
+    </div>
+  );
+}

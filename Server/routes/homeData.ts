@@ -2,7 +2,7 @@ import express, { Request, Response } from 'express';
 import { client } from '../data/DB';
 const router = express.Router();
 router.get('/home/banner',async(req:Request,res:Response)=>{
-    const fetchQuery = `SELECT * FROM banners`;
+    const fetchQuery = `SELECT * FROM banners WHERE active ORDER BY bannerid`;
     try {
         const response = await client.query(fetchQuery);
         res.status(200).json({data:response.rows})

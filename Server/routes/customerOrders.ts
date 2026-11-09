@@ -1,3 +1,5 @@
+import { orderShipments } from '../lib/fulfilment';
+import { LIVE_ITEM } from '../lib/sql';
 import express, { Request, Response } from 'express';
 import { checkSchema, matchedData, validationResult } from 'express-validator';
 import { client } from '../data/DB';
@@ -60,14 +62,15 @@ router.post('/user/orders/timeline', checkSchema({ orderID: orderId }), async (r
     const own = await client.query(`SELECT orderstatus, delivered_at FROM orders WHERE orderid = $1 AND userid = $2`, [d.orderID, userid]);
     if (!own.rows[0]) return res.status(404).json({ error: 'Order not found' });
     const [history, items, ret] = await Promise.all([
-      client.query(`SELECT status, note, createdat FROM order_status_history WHERE orderid = $1 ORDER BY historyid`, [d.orderID]),
+      client.query(`SELECT status, note, createdat FROM order_status_history WHERE orderid = $1 AND NOT internal ORDER BY historyid`, [d.orderID]),
       client.query(`SELECT p.productid, p.title, oi.quantity, COALESCE(oi.unit_price, p.discount) AS unit_price
-                    FROM orderitems oi JOIN products p ON p.productid = oi.productid WHERE oi.orderid = $1`, [d.orderID]),
+                    FROM orderitems oi JOIN products p ON p.productid = oi.productid WHERE oi.orderid = $1 AND ${LIVE_ITEM}`, [d.orderID]),
       client.query(`SELECT returnid, status, reason, admin_note FROM return_requests WHERE orderid = $1 ORDER BY returnid DESC LIMIT 1`, [d.orderID]),
     ]);
     const ship = (await client.query(`SELECT carrier, trackingnumber FROM shipping WHERE orderid = $1 LIMIT 1`, [d.orderID])).rows[0];
     const shipped = !['Confirmed', 'Pending', 'Processing'].includes(own.rows[0].orderstatus);
     res.status(200).json({
+      shipments: await orderShipments(d.orderID),
       status: own.rows[0].orderstatus, history: history.rows, items: items.rows, return: ret.rows[0] ?? null,
       shipping: shipped && ship?.trackingnumber ? { carrier: ship.carrier, trackingnumber: ship.trackingnumber, trackingurl: trackingUrl(ship.carrier, ship.trackingnumber) } : null,
     });

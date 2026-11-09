@@ -1,3 +1,4 @@
+import { imgProps } from '@/Helpers/images';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { bannerDataHandler } from '@/app/api/homeData';
 import Loading from './Loading';
@@ -33,13 +34,15 @@ const Banner = () => {
         setloading(false);
         break;
       default:
-
+        setloading(false); // the home page works without a banner
         break;
     }
   }
   useLayoutEffect(() => {
     sync();
   }, [])
+  // Every banner hidden (or none loaded): show nothing rather than an empty slider.
+  if (!loading && data.current.length === 0) return null;
   return (
     <div className='relative flex flex-col items-center mt-4'>
       <div className='relative max-w-[1300px] overflow-hidden'>
@@ -53,8 +56,8 @@ const Banner = () => {
               <div className='relative'>
                 <img
                   className='max-h-[450px] z-10 rounded-xl object-cover w-full'
-                  src={each.imglink}
-                  alt={`Slide ${index + 1}`}
+                  {...imgProps(each.imglink, '(min-width:1300px) 1300px, 100vw', { eager: index === 0 })}
+                  alt=""
                 />
                 <div className='absolute z-15 md:hidden left-14 bottom-0 top-0 mt-auto mb-auto bg-white w-[320px] h-[220px] sm:w-[520px] sm:h-[220px] opacity-50 rounded-xl'></div>
                 <div className='absolute z-20 w-[300px] h-[200px] md:h-auto sm:w-[500px] flex flex-col gap-0 md:gap-4 md:left-32 left-16 bottom-0 top-0 mt-auto mb-auto justify-center'>

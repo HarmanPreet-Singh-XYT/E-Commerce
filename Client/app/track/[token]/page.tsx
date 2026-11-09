@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import backendClient from '@/Helpers/backendClient';
 import { money } from '@/components/Admin/format';
 import GuestOrderActions from './GuestOrderActions';
+import Shipments from '@/components/Orders/Shipments';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Track your order', robots: { index: false, follow: false } };
@@ -33,6 +34,7 @@ export default async function Track({ params }: { params: Promise<{ token: strin
           {o.trackingnumber && o.orderstatus !== 'Confirmed' && <p className="mt-1 text-sm">{o.carrier ?? 'Tracking'} number: <span className="font-mono font-medium">{o.trackingnumber}</span>{o.trackingurl && <> &middot; <a href={o.trackingurl} target="_blank" rel="noopener noreferrer" className="font-medium text-primary-700 hover:underline">Track with {o.carrier}</a></>}</p>}
           {o.estimated_delivery && !['Delivered', 'Cancelled', 'Failed', 'Refunded'].includes(o.orderstatus) && <p className="mt-1 text-sm text-gray-600">Estimated delivery: {new Date(o.estimated_delivery).toLocaleDateString()}</p>}
         </div>
+        <Shipments shipments={data.shipments} />
         <ol className="space-y-2 border-l-2 border-gray-200 pl-4 text-sm">
           {history.map((h: any, i: number) => <li key={i}><span className="font-medium">{h.status}</span> <span className="text-gray-500">{new Date(h.createdat).toLocaleString()}</span></li>)}
         </ol>

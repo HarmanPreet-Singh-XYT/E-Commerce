@@ -7,6 +7,8 @@ import { advanceOrder, refundOrder, updateReturn } from '../lib/orders';
 import requireAdmin, { auditAdmin } from '../middleware/adminAuth';
 import adminExtra from './adminExtra';
 import adminContent from './adminContent';
+import adminMarketplace from './adminMarketplace';
+import { productEditing } from './productEditing';
 import {
   adminArchive, adminCategoryCreate, adminCategoryUpdate, adminAssignCoupon, adminProductCreate, adminShippingRate, adminCouponActive, adminCouponCreate, adminIdParam, adminOrderStatus, adminOrdersQuery,
   adminProductUpdate, adminProductsQuery, adminRefund, adminReturnUpdate, adminReturnsQuery, adminStockAdjust,
@@ -17,6 +19,8 @@ router.use(requireAdmin);
 router.use(auditAdmin);
 // Product editing, inbox, customers and exports live in their own file; they share this router's auth + audit.
 router.use(adminExtra);
+router.use(productEditing(false));
+router.use(adminMarketplace);
 router.use(adminContent);
 
 const bad = (res: Response) => res.status(400).json({ error: 'Validation error' });
@@ -37,7 +41,7 @@ router.get('/me', (req, res) => { res.json({ userID: req.adminId, role: 'admin' 
 router.get('/stats', async (_req, res) => {
   try {
     const cfg = getConfig();
-    const [revenue, byStatus, recent, low, top, customers, returnsOpen, messagesOpen] = await Promise.all([
+    const [revenue, byStatus, recent, low, top, customers, returnsOpen, messagesOpen, sellersPending] = await Promise.all([
       client.query(`SELECT COALESCE(SUM(o.totalamount),0) AS gross,
                            COALESCE(SUM(p.refunded_amount),0) AS refunded,
                            COUNT(*) AS orders
@@ -53,10 +57,12 @@ router.get('/stats', async (_req, res) => {
       client.query(`SELECT COUNT(*)::int AS n FROM users WHERE role = 'customer'`),
       client.query(`SELECT COUNT(*)::int AS n FROM return_requests WHERE status IN ('Requested','Approved','Received')`),
       client.query(`SELECT COUNT(*)::int AS n FROM contact_queries WHERE handled_at IS NULL`),
+      client.query(`SELECT COUNT(*)::int AS n FROM sellers WHERE status = 'pending'`),
     ]);
     const r = revenue.rows[0];
     res.json({
       revenue: { gross: Number(r.gross), refunded: Number(r.refunded), net: Number(r.gross) - Number(r.refunded), orders: Number(r.orders) },
+      pendingSellers: sellersPending.rows[0].n,
       ordersByStatus: byStatus.rows,
       last30Days: recent.rows.map(x => ({ day: x.day, orders: x.orders, revenue: Number(x.revenue) })),
       lowStock: low.rows,
@@ -115,7 +121,7 @@ router.get('/orders/:id', adminIdParam, async (req: Request, res: Response) => {
     const [items, history, returns] = await Promise.all([
       client.query(`SELECT oi.productid, pr.title, oi.quantity, COALESCE(oi.unit_price, pr.discount) AS unit_price
                     FROM orderitems oi JOIN products pr ON pr.productid = oi.productid WHERE oi.orderid = $1`, [id]),
-      client.query(`SELECT status, note, changed_by, createdat FROM order_status_history WHERE orderid = $1 ORDER BY historyid`, [id]),
+      client.query(`SELECT historyid, status, note, changed_by, internal, createdat FROM order_status_history WHERE orderid = $1 ORDER BY historyid`, [id]),
       client.query(`SELECT returnid, reason, status, admin_note, createdat FROM return_requests WHERE orderid = $1 ORDER BY returnid`, [id]),
     ]);
     res.json({ order: order.rows[0], items: items.rows, history: history.rows, returns: returns.rows });
@@ -169,54 +175,6 @@ router.get('/categories', async (_req, res) => {
   } catch (err) { fail(res, err); }
 });
 
-// Creates a complete, sellable product in one transaction (nothing half-created on failure).
-router.post('/products', adminProductCreate, async (req: Request, res: Response) => {
-  if (!ok(req)) return bad(res);
-  const d = matchedData(req);
-  try {
-    const productid = await withTransaction(async conn => {
-      const cat = await conn.query(`SELECT 1 FROM categories WHERE categoryid = $1`, [d.categoryID]);
-      if (!cat.rowCount) throw new CheckoutError('NOT_FOUND', 'Category not found');
-      const p = await conn.query(
-        `INSERT INTO products (title, description, categoryid, price, discount, stock, tags)
-         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING productid`,
-        [d.title, d.description, d.categoryID, d.price, d.discount, d.stock, d.tags ?? null]);
-      const id: number = p.rows[0].productid;
-      let first: number | null = null;
-      for (const [i, img] of (d.images as { link: string; alt: string }[]).entries()) {
-        const r = await conn.query(
-          `INSERT INTO productimages (productid, imglink, imgalt, isprimary) VALUES ($1,$2,$3,$4) RETURNING imageid`,
-          [id, img.link, img.alt, i === 0]);
-        if (i === 0) first = r.rows[0].imageid;
-      }
-      await conn.query(`UPDATE products SET imgid = $2 WHERE productid = $1`, [id, String(first)]);
-      await conn.query(
-        `INSERT INTO productparams (productid, issale, isnew, isdiscount) VALUES ($1,$2,$3,$4)`,
-        [id, d.isSale ?? false, d.isNew ?? true, Number(d.discount) < Number(d.price)]);
-      for (const c of (d.colors ?? []) as { name: string; class: string }[]) {
-        await conn.query(`INSERT INTO productcolors (productid, colorname, colorclass) VALUES ($1,$2,$3)`, [id, c.name, c.class]);
-      }
-      for (const sz of (d.sizes ?? []) as { name: string; inStock?: boolean }[]) {
-        await conn.query(`INSERT INTO productsizes (productid, sizename, instock) VALUES ($1,$2,$3)`, [id, sz.name, sz.inStock ?? true]);
-      }
-      return id;
-    });
-    res.status(201).json({ productid });
-  } catch (err) { fail(res, err); }
-});
-
-// Archiving hides a product from the store without losing its order history; restoring brings it back.
-router.post('/products/:id/archive', adminArchive, async (req: Request, res: Response) => {
-  if (!ok(req)) return bad(res);
-  const d = matchedData(req);
-  try {
-    const r = await client.query(
-      `UPDATE products SET archived_at = ${d.archived ? 'COALESCE(archived_at, now())' : 'NULL'} WHERE productid = $1 RETURNING productid, archived_at`, [d.id]);
-    if (!r.rows[0]) return res.status(404).json({ error: 'Product not found' });
-    res.json({ product: r.rows[0] });
-  } catch (err) { fail(res, err); }
-});
-
 const slugify = (s: string) => s.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 router.post('/categories', adminCategoryCreate, async (req: Request, res: Response) => {
@@ -265,39 +223,6 @@ router.delete('/categories/:id', adminIdParam, async (req: Request, res: Respons
   } catch (err) { fail(res, err); }
 });
 
-router.patch('/products/:id', adminProductUpdate, async (req: Request, res: Response) => {
-  if (!ok(req)) return bad(res);
-  const d = matchedData(req);
-  const sets: string[] = [];
-  const args: unknown[] = [d.id];
-  for (const f of ['title', 'price', 'discount', 'stock'] as const) {
-    if (d[f] !== undefined) { args.push(d[f]); sets.push(`${f} = $${args.length}`); }
-  }
-  if (sets.length === 0) return res.status(400).json({ error: 'Nothing to update' });
-  try {
-    const r = await client.query(`UPDATE products SET ${sets.join(', ')} WHERE productid = $1 RETURNING productid, title, price, discount, stock`, args);
-    if (!r.rows[0]) return res.status(404).json({ error: 'Product not found' });
-    // The "% off" badge follows the prices, so it can't go stale after an edit.
-    await client.query(`UPDATE productparams SET isdiscount = $2 WHERE productid = $1`, [d.id, Number(r.rows[0].discount) < Number(r.rows[0].price)]);
-    res.json({ product: r.rows[0] });
-  } catch (err) { fail(res, err); }
-});
-
-// Relative stock change (receiving a delivery, shrinkage). Never goes below zero.
-router.post('/products/:id/stock', adminStockAdjust, async (req: Request, res: Response) => {
-  if (!ok(req)) return bad(res);
-  const d = matchedData(req);
-  try {
-    const r = await client.query(
-      `UPDATE products SET stock = stock + $2 WHERE productid = $1 AND stock + $2 >= 0 RETURNING productid, stock`, [d.id, d.delta]);
-    if (!r.rows[0]) {
-      const exists = await client.query(`SELECT 1 FROM products WHERE productid = $1`, [d.id]);
-      if (!exists.rowCount) return res.status(404).json({ error: 'Product not found' });
-      throw new CheckoutError('OUT_OF_STOCK', 'Stock cannot go below zero');
-    }
-    res.json({ product: r.rows[0] });
-  } catch (err) { fail(res, err); }
-});
 
 // ------------------------------------------------------------------ returns
 router.get('/returns', adminReturnsQuery, async (req: Request, res: Response) => {
@@ -308,7 +233,10 @@ router.get('/returns', adminReturnsQuery, async (req: Request, res: Response) =>
   const w = d.status ? (args.push(d.status), `WHERE r.status = $1`) : '';
   try {
     const rows = await client.query(
-      `SELECT r.returnid, r.orderid, r.reason, r.status, r.admin_note, r.createdat, u.email, u.username, o.totalamount
+      `SELECT r.returnid, r.orderid, r.reason, r.status, r.admin_note, r.createdat, u.email, u.username, o.totalamount,
+              (SELECT json_agg(json_build_object('seller', s.company_name, 'decision', n.decision, 'note', n.note) ORDER BY n.createdat)
+               FROM return_seller_notes n JOIN sellers s ON s.seller_id = n.seller_id WHERE n.returnid = r.returnid) AS seller_notes,
+              (SELECT COUNT(DISTINCT oi.seller_id)::int FROM orderitems oi WHERE oi.orderid = r.orderid AND oi.seller_id IS NOT NULL) AS sellers
        FROM return_requests r JOIN users u ON u.userid = r.userid JOIN orders o ON o.orderid = r.orderid
        ${w} ORDER BY r.createdat DESC LIMIT ${limit} OFFSET ${offset}`, args);
     res.json({ page, limit, returns: rows.rows });
@@ -327,7 +255,7 @@ router.patch('/returns/:id', adminReturnUpdate, async (req: Request, res: Respon
 // ------------------------------------------------------------------ coupons
 router.get('/coupons', async (_req, res) => {
   try {
-    res.json({ coupons: (await client.query(`SELECT * FROM coupons ORDER BY couponid DESC`)).rows });
+    res.json({ coupons: (await client.query(`SELECT c.*, (SELECT COUNT(*)::int FROM usercoupons uc WHERE uc.couponid = c.couponid) AS holders FROM coupons c ORDER BY c.couponid DESC`)).rows });
   } catch (err) { fail(res, err); }
 });
 

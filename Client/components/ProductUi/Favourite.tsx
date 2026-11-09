@@ -1,3 +1,4 @@
+import { imgProps } from '@/Helpers/images';
 import { money } from '@/components/Admin/format';
 import { Dialog, DialogPanel, DialogTitle, Transition, TransitionChild } from '@headlessui/react'
 import { XMarkIcon } from '@heroicons/react/24/outline'
@@ -88,7 +89,7 @@ export default function Favourite() {
                               <li key={product.productID} className="flex py-6">
                                 <div className="h-24 w-24 shrink-0 overflow-hidden rounded-md border border-gray-200">
                                   <img
-                                    src={product.productImg}
+                                    {...imgProps(product.productImg, '96px')}
                                     alt={product.productAlt}
                                     className="h-full w-full object-cover object-center"
                                   />

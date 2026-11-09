@@ -15,9 +15,32 @@ export const store = {
   refunds: [] as { payment_intent: string; amount?: number }[],
   seq: 0,
   failRefunds: false,
+  failTransfers: false,
+  transfers: [] as { amount: number; destination: string; currency: string }[],
+  accounts: new Map<string, { id: string; details_submitted: boolean; capabilities: { transfers: string } }>(),
 };
 
 export const fakeStripe = {
+  accounts: {
+    create: vi.fn(async (_params: any) => {
+      const id = `acct_test_${store.accounts.size + 1}`;
+      store.accounts.set(id, { id, details_submitted: false, capabilities: { transfers: 'inactive' } });
+      return { id };
+    }),
+    retrieve: vi.fn(async (id: string) => {
+      const a = store.accounts.get(id);
+      if (!a) throw new Error(`No such account: ${id}`);
+      return { ...a };
+    }),
+  },
+  accountLinks: { create: vi.fn(async (p: any) => ({ url: `https://connect.stripe.test/onboard/${p.account}` })) },
+  transfers: {
+    create: vi.fn(async (params: { amount: number; destination: string; currency: string }) => {
+      if (store.failTransfers) throw new Error('Insufficient funds in Stripe account');
+      store.transfers.push(params);
+      return { id: `tr_test_${store.transfers.length}`, ...params };
+    }),
+  },
   webhooks: real.webhooks,
   paymentIntents: {
     create: vi.fn(async (params: any) => {
@@ -50,6 +73,9 @@ export const resetStripe = () => {
   store.intents.clear();
   store.refunds.length = 0;
   store.failRefunds = false;
+  store.failTransfers = false;
+  store.transfers.length = 0;
+  store.accounts.clear();
   fakeStripe.paymentIntents.create.mockClear();
   fakeStripe.paymentIntents.retrieve.mockClear();
   fakeStripe.refunds.create.mockClear();

@@ -1,3 +1,5 @@
+import { orderShipments } from '../lib/fulfilment';
+import { LIVE_ITEM } from '../lib/sql';
 import express, { Request, Response } from 'express';
 import { checkSchema, matchedData, validationResult } from 'express-validator';
 import { client } from '../data/DB';
@@ -64,10 +66,10 @@ router.get('/track/:token', async (req: Request, res: Response) => {
     if (!o) return res.status(404).json({ error: 'Order not found' });
     const items = (await client.query(
       `SELECT p.title, oi.quantity, COALESCE(oi.unit_price, p.discount) AS unit_price
-       FROM orderitems oi JOIN products p ON p.productid = oi.productid WHERE oi.orderid = $1 ORDER BY oi.orderitemid`, [orderid])).rows;
-    const history = (await client.query(`SELECT status, createdat FROM order_status_history WHERE orderid = $1 ORDER BY historyid`, [orderid])).rows;
+       FROM orderitems oi JOIN products p ON p.productid = oi.productid WHERE oi.orderid = $1 AND ${LIVE_ITEM} ORDER BY oi.orderitemid`, [orderid])).rows;
+    const history = (await client.query(`SELECT status, createdat FROM order_status_history WHERE orderid = $1 AND NOT internal ORDER BY historyid`, [orderid])).rows;
     res.setHeader('Cache-Control', 'private, no-store');
-    res.json({ order: { ...o, trackingurl: o.orderstatus === 'Confirmed' ? null : trackingUrl(o.carrier, o.trackingnumber) }, items, history });
+    res.json({ shipments: await orderShipments(orderid), order: { ...o, trackingurl: o.orderstatus === 'Confirmed' ? null : trackingUrl(o.carrier, o.trackingnumber) }, items, history });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Internal Server Error' });

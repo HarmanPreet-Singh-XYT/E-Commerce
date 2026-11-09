@@ -9,7 +9,7 @@ export default function AdminArticles() {
     create={b => adminCreateItem('articles', b)} update={(id, b) => adminUpdateItem('articles', id, b)} remove={id => adminDeleteItem('articles', id)}
     fields={[
       { key: 'title', label: 'Title', required: true, wide: true }, { key: 'author', label: 'Author', required: true }, { key: 'category', label: 'Category', placeholder: 'News' },
-      { key: 'imglink', label: 'Image link', type: 'url', placeholder: 'https://…' }, { key: 'imgalt', label: 'Image description' },
+      { key: 'imglink', label: 'Picture', type: 'image' }, { key: 'imgalt', label: 'Image description' },
       { key: 'content', label: 'Content', type: 'textarea', required: true },
     ]}
     columns={[

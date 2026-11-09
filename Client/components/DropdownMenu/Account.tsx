@@ -1,14 +1,25 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { UserIcon } from '@heroicons/react/24/outline';
 import { useApp } from '@/Helpers/AccountDialog';
 import { useAppSelector } from '@/app/hooks';
 import signOutHandler from '@/app/api/signout';
 import { useRouter } from 'next/navigation';
+import { adminMe } from '@/app/api/admin';
+import { sellerMe } from '@/app/api/seller';
 const Account = () => {
   const [isDropdownVisible, setDropdownVisible] = useState(false);
   const { appState } = useApp();
   const router = useRouter();
   const userName = useAppSelector((state)=>state.userState.defaultAccount.userName);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [sellerStatus, setSellerStatus] = useState<string | null>(null);
+  useEffect(() => {
+    if (!appState.loggedIn) { setIsAdmin(false); setSellerStatus(null); return; }
+    let live = true;
+    adminMe().then(r => { if (live) setIsAdmin(r.status === 200); });
+    sellerMe().then(r => { if (live) setSellerStatus(r.status === 200 ? r.data?.seller?.status ?? null : null); });
+    return () => { live = false; };
+  }, [appState.loggedIn]);
   function signOut(){
     signOutHandler();
     router.push('/signed-out');
@@ -33,6 +44,21 @@ const Account = () => {
             <li>
               <a href="/orders" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Orders</a>
             </li>
+            {isAdmin && (
+              <li>
+                <a href="/admin" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Admin panel</a>
+              </li>
+            )}
+            {sellerStatus && ['approved', 'suspended', 'closed'].includes(sellerStatus) && (
+              <li>
+                <a href="/seller" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Seller dashboard</a>
+              </li>
+            )}
+            {(!sellerStatus || !['approved', 'suspended', 'closed'].includes(sellerStatus)) && (
+              <li>
+                <a href="/sell" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">{sellerStatus === 'pending' ? 'Seller application' : 'Sell on our store'}</a>
+              </li>
+            )}
           </ul>
           <div className="py-2">
             <button onClick={signOut} className="block px-4 w-full text-start py-2 text-sm text-gray-400 hover:bg-gray-100">Sign out</button>

@@ -16,8 +16,11 @@ import account from './routes/account'
 import guest from './routes/guest'
 import cartMerge from './routes/cartMerge'
 import account2 from './routes/account2'
+import seller from './routes/seller'
+import sellersPublic from './routes/sellersPublic'
 import { authRateLimiterMiddleware, contactLimiter, couponLimiter, otpSendLimiter, signinLimiter } from './middleware/rateLimit';
 import { requireUser } from './lib/auth';
+import { serveUpload, uploadSettings } from './lib/uploads';
 import requireAdmin, { auditAdmin } from './middleware/adminAuth';
 const router = express.Router();
 router.use('/user/signup', authRateLimiterMiddleware);
@@ -35,7 +38,7 @@ router.use([
   '/payment-on-delivery', '/card', '/create/payment', '/checkout/quote', '/coupon', '/orders/status',
   '/user/addresses', '/user/cart-items', '/user/wishlist-items', '/user/coupons', '/user/all-data', '/user/orders',
   '/user/returns', '/user/cart/merge', '/user/preferences', '/user/wishlist', '/user/resend-verification', '/user/export', '/user/delete-account', '/user/insert', '/user/delete', '/user/order-detail', '/user/invoice', '/update',
-  '/review/create', '/review/edit', '/review/delete',
+  '/review/create', '/review/edit', '/review/delete', '/seller',
 ], requireUser);
 router.use('/coupon', couponLimiter);
 // Catalogue writes are admin-only.
@@ -53,6 +56,10 @@ router.use('/',homeData);
 router.use('/',support);
 router.use('/',customerOrders);
 router.use('/admin',admin);
+router.use('/seller',seller);
+router.use('/',sellersPublic);
+router.get('/upload-settings', uploadSettings);
+router.get('/uploads/:name', serveUpload);
 router.use('/',seo);
 router.use('/',account);
 router.use('/',guest);

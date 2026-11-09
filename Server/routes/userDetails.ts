@@ -1,3 +1,4 @@
+import { LIVE_ITEM } from '../lib/sql';
 import { badRequest } from '../lib/http';
 import express, { Request, Response } from 'express';
 import { client } from '../data/DB';
@@ -256,12 +257,14 @@ router.post('/user/orders',async (req: Request, res: Response) => {
     {
         const query = `SELECT * FROM (
           SELECT DISTINCT ON (orders.orderid) orders.orderid,orders.totalamount,orders.orderstatus,orders.createdat,shipping.deliveredat,orders.delivered_at AS delivered_on,products.title,productimages.imglink,productimages.imgalt,products.description,products.discount,orders.order_code,products.productid,
-          (SELECT COUNT(*)::int FROM orderitems oi WHERE oi.orderid = orders.orderid) AS itemcount
+          (SELECT COUNT(*)::int FROM orderitems oi WHERE oi.orderid = orders.orderid AND (oi.fulfilment_status <> 'Cancelled' OR orders.orderstatus IN ('Cancelled','Failed'))) AS itemcount
           FROM orders
           INNER JOIN orderitems on orders.orderid = orderitems.orderid INNER JOIN products ON products.productid = orderitems.productid
           INNER JOIN productimages ON products.productid = productimages.productid
           INNER JOIN shipping on orderitems.shippingid = shipping.shippingid
-          WHERE orders.userid = $1 AND productimages.isprimary = true ORDER BY orders.orderid, orderitems.orderitemid
+          WHERE orders.userid = $1 AND productimages.isprimary = true
+            AND (orderitems.fulfilment_status <> 'Cancelled' OR orders.orderstatus IN ('Cancelled','Failed'))
+          ORDER BY orders.orderid, orderitems.orderitemid
         ) t ORDER BY createdat DESC`
         try {
             const result = await client.query(query,[req.userId]);
@@ -468,7 +471,8 @@ router.get('/user/order-detail/:orderID',orderSchema,async (req:Request,res:Resp
         INNER JOIN payments ON orderitems.paymentid = payments.paymentid
         INNER JOIN products ON orderitems.productid = products.productid
         INNER JOIN productimages ON products.productid = productimages.productid AND productimages.isprimary = true
-        WHERE orders.orderid = $1 AND orders.userid = $2;`
+        WHERE orders.orderid = $1 AND orders.userid = $2
+          AND (orderitems.fulfilment_status <> 'Cancelled' OR orders.orderstatus IN ('Cancelled','Failed'));`
         try {
             const userID = { userID: req.userId as number };
             const values = [orderID,userID.userID];
@@ -486,7 +490,7 @@ router.get('/user/order-detail/:orderID',orderSchema,async (req:Request,res:Resp
             ]);
             const allItems = await client.query(
                 `SELECT p.productid, p.title, oi.quantity, COALESCE(oi.unit_price, p.discount) AS unit_price
-                 FROM orderitems oi JOIN products p ON p.productid = oi.productid WHERE oi.orderid = $1 ORDER BY oi.orderitemid`, [orderID]);
+                 FROM orderitems oi JOIN products p ON p.productid = oi.productid WHERE oi.orderid = $1 AND ${LIVE_ITEM} ORDER BY oi.orderitemid`, [orderID]);
             const data = {
                 ...result.rows[0],
                 items: allItems.rows,

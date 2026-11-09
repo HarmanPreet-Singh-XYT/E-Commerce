@@ -61,6 +61,20 @@ services:
       CART_REMINDERS: ${CART_REMINDERS:-true}
       TRUST_PROXY: ${TRUST_PROXY:-}
       SMTP_PORT: ${SMTP_PORT:-587}
+      UPLOAD_DIR: /app/uploads
+      DISABLE_UPLOADS: ${DISABLE_UPLOADS:-}
+      # Optional: keep pictures in S3 (or MinIO, R2...) instead of the volume above. See the README.
+      UPLOAD_STORAGE: ${UPLOAD_STORAGE:-local}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_PREFIX: ${S3_PREFIX:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-}
+      S3_PUBLIC_URL: ${S3_PUBLIC_URL:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    volumes:
+      - uploads:/app/uploads
     ports:
       - "3500:3500"
     depends_on:
@@ -85,3 +99,4 @@ services:
 
 volumes:
   db_data:
+  uploads:

@@ -84,6 +84,8 @@ npm install
    ```
    Migrations also grandfather existing customers as email-verified; accounts created afterwards must confirm their email before ordering.
 
+   Prefer a single plain-SQL file? `ecommerce.current.sql` is the same database with every migration (001 to 017) already applied, so it can be loaded directly with `psql -U postgres -d ecommerce -f ecommerce.current.sql` and needs no migration step.
+
 ### 5. Running in Development
 Start the Backend Express Server:
 ```sh
@@ -116,6 +118,9 @@ NEXT_PUBLIC_DOMAIN=http://localhost:3000
 
 ### Server Environment Variables (`Server/.env`)
 ```env
+# Where uploaded product, banner and blog images are stored (default ./uploads). Use a persistent volume in production.
+# UPLOAD_DIR=./uploads
+
 # Database Connections
 DB_HOST=localhost
 DB_PORT=5432
@@ -168,6 +173,18 @@ stripe listen --forward-to localhost:3500/api/webhooks/stripe
 ```
 
 In production, add an endpoint in the Stripe Dashboard for these events: `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`, `charge.refunded`.
+
+---
+
+## Images and Social Previews
+
+Photos uploaded by admins and sellers (products, banners, blog) are checked by their real contents, turned upright, shrunk to at most 2000px, converted to WebP and stripped of camera metadata such as GPS location. The server also makes 400px and 800px copies (pages load the smallest copy that is sharp enough) and a 1200x630 crop used when a page is shared on Facebook, X, WhatsApp and similar. Pictures pasted as links from other sites are used as they are. Animated GIFs are flattened to their first frame.
+
+**Turning uploads off.** Set `DISABLE_UPLOADS=true` on the server to switch off file uploads everywhere: the "Upload image" buttons disappear, the upload endpoints answer 403, and admins and sellers can only paste image links. Pictures that were already uploaded keep being served, and nothing else changes.
+
+**Where pictures are kept.** By default in `UPLOAD_DIR` on the server, which must be a persistent volume (see `docker-compose.yml`). To use Amazon S3 instead, set `S3_BUCKET` (plus `S3_REGION` and the usual AWS credentials, or an IAM role when running on AWS); the server reports which store it is using when it starts. The bucket can stay private: pictures are read through the API, or set `S3_PUBLIC_URL` to a CloudFront address and browsers will fetch them straight from the CDN. The IAM user or role needs `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` and `s3:ListBucket` on the bucket. S3-compatible services (MinIO, Cloudflare R2, DigitalOcean Spaces) work with `S3_ENDPOINT` (and `S3_FORCE_PATH_STYLE=true` for MinIO). Pictures already saved locally can be copied across without downtime: `cd Server && S3_BUCKET=my-bucket npm run uploads:to-s3` (add `-- --dry-run` to preview). The database stores the same `/uploads/<id>.webp` references either way, so switching needs no database change.
+
+Product, blog, seller-store and home pages carry Open Graph and Twitter card tags, plus schema.org structured data (price, availability, rating and brand for products), and are listed in `sitemap.xml`.
 
 ---
 
@@ -224,6 +241,7 @@ Run the Backend (Server):
 ```sh
 docker run -d -p 3500:3500 \
   --name ecommerce-backend \
+  -v ecommerce-uploads:/app/uploads -e UPLOAD_DIR=/app/uploads \
   -e FRONTEND_SERVER_ORIGIN=http://localhost:3000 \
   -e DB_USER=postgres \
   -e DB_PASS=your_db_pass \

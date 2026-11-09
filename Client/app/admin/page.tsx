@@ -11,11 +11,12 @@ export default async function Dashboard() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold text-gray-900">Dashboard</h1>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 xl:grid-cols-7">
         <Stat label="Net revenue" value={money(s.revenue.net)} hint={`${money(s.revenue.gross)} gross, ${money(s.revenue.refunded)} refunded`} />
         <Stat label="Orders" value={s.revenue.orders} />
         <Stat label="Customers" value={s.customers} />
         <Stat label="Open returns" value={<Link href="/admin/returns" className="hover:underline">{s.openReturns}</Link>} />
+        <Stat label="Seller applications" value={<Link href="/admin/sellers" className="hover:underline">{s.pendingSellers ?? 0}</Link>} hint="waiting for approval" />
         <Stat label="Open messages" value={<Link href="/admin/messages" className="hover:underline">{s.openMessages ?? 0}</Link>} />
         <Stat label="Low stock" value={<Link href="/admin/products" className="hover:underline">{s.lowStock.length}</Link>} hint={`at or below ${s.lowStockThreshold}`} />
       </div>

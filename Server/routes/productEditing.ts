@@ -1,0 +1,362 @@
+import express, { NextFunction, Request, Response } from 'express';
+import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { client, withTransaction } from '../data/DB';
+import { CheckoutError, toHttp } from '../lib/errors';
+import { badRequest } from '../lib/http';
+import { IMAGE_REF_MESSAGE, isImageRef, removeUploadIfOrphan } from '../lib/uploads';
+import {
+  adminArchive, adminProductCreate, adminProductUpdate, adminStockAdjust,
+} from '../validators/adminValidation';
+
+const fail = (res: Response, err: unknown) => { const { status, body } = toHttp(err); res.status(status).json(body); };
+const bad = (res: Response) => res.status(400).json({ error: 'Validation error' });
+const ok = (req: Request) => validationResult(req).isEmpty();
+const id = (where: 'params' | 'body' = 'params') => ({ in: [where as 'params'], isInt: { options: { min: 1, max: 2_147_483_647 } }, toInt: true as const });
+const str = (min: number, max: number, opt = false) => ({ in: ['body' as const], ...(opt ? { optional: { options: { values: 'undefined' as const } } } : {}), isString: true as const, trim: true as const, isLength: { options: { min, max } } });
+const bool = (opt = true) => ({ in: ['body' as const], ...(opt ? { optional: true as const } : {}), isBoolean: true as const, toBoolean: true as const });
+
+/**
+ * Product create / edit / stock / archive / images / colours / sizes, shared by the admin panel and the seller
+ * dashboard. With `sellerScoped` the caller must be an approved seller and can only touch their own products.
+ */
+export const productEditing = (sellerScoped: boolean) => {
+const router = express.Router();
+
+if (sellerScoped) {
+  // Sellers act on rows they own. Anything else answers "not found" so ids can't be probed.
+  router.use(async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (req.method !== 'GET' && req.sellerStatus !== 'approved') return res.status(403).json({ error: 'Your seller account is not active, so products cannot be changed.' });
+      if (req.body && typeof req.body === 'object') delete (req.body as Record<string, unknown>).sellerID; // sellers can't reassign products
+      const m = req.path.match(/^\/(products|images|colors|sizes)\/(\d+)/);
+      if (m) {
+        const owner = {
+          products: `SELECT 1 FROM products WHERE productid = $1 AND seller_id = $2`,
+          images: `SELECT 1 FROM productimages i JOIN products p ON p.productid = i.productid WHERE i.imageid = $1 AND p.seller_id = $2`,
+          colors: `SELECT 1 FROM productcolors c JOIN products p ON p.productid = c.productid WHERE c.colorid = $1 AND p.seller_id = $2`,
+          sizes: `SELECT 1 FROM productsizes s JOIN products p ON p.productid = s.productid WHERE s.sizeid = $1 AND p.seller_id = $2`,
+        }[m[1] as 'products'];
+        if (!(await client.query(owner, [Number(m[2]), req.sellerId])).rowCount) return res.status(404).json({ error: 'Not found' });
+      }
+      next();
+    } catch (err) { next(err); }
+  });
+}
+
+// Creates a complete, sellable product in one transaction (nothing half-created on failure).
+router.post('/products', adminProductCreate, async (req: Request, res: Response) => {
+  if (!ok(req)) return bad(res);
+  const d = matchedData(req);
+  try {
+    const productid = await withTransaction(async conn => {
+      const cat = await conn.query(`SELECT 1 FROM categories WHERE categoryid = $1`, [d.categoryID]);
+      if (!cat.rowCount) throw new CheckoutError('NOT_FOUND', 'Category not found');
+      const p = await conn.query(
+        `INSERT INTO products (title, description, categoryid, price, discount, stock, tags, seller_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING productid`,
+        [d.title, d.description, d.categoryID, d.price, d.discount, d.stock, d.tags ?? null, sellerScoped ? req.sellerId : null]);
+      const id: number = p.rows[0].productid;
+      let first: number | null = null;
+      for (const [i, img] of (d.images as { link: string; alt: string }[]).entries()) {
+        const r = await conn.query(
+          `INSERT INTO productimages (productid, imglink, imgalt, isprimary) VALUES ($1,$2,$3,$4) RETURNING imageid`,
+          [id, img.link, img.alt, i === 0]);
+        if (i === 0) first = r.rows[0].imageid;
+      }
+      await conn.query(`UPDATE products SET imgid = $2 WHERE productid = $1`, [id, String(first)]);
+      await conn.query(
+        `INSERT INTO productparams (productid, issale, isnew, isdiscount) VALUES ($1,$2,$3,$4)`,
+        [id, d.isSale ?? false, d.isNew ?? true, Number(d.discount) < Number(d.price)]);
+      for (const c of (d.colors ?? []) as { name: string; class: string }[]) {
+        await conn.query(`INSERT INTO productcolors (productid, colorname, colorclass) VALUES ($1,$2,$3)`, [id, c.name, c.class]);
+      }
+      for (const sz of (d.sizes ?? []) as { name: string; inStock?: boolean }[]) {
+        await conn.query(`INSERT INTO productsizes (productid, sizename, instock) VALUES ($1,$2,$3)`, [id, sz.name, sz.inStock ?? true]);
+      }
+      return id;
+    });
+    res.status(201).json({ productid });
+  } catch (err) { fail(res, err); }
+});
+
+
+// Archiving hides a product from the store without losing its order history; restoring brings it back.
+router.post('/products/:id/archive', adminArchive, async (req: Request, res: Response) => {
+  if (!ok(req)) return bad(res);
+  const d = matchedData(req);
+  try {
+    if (sellerScoped && !d.archived) {
+      // A seller can bring back what they hid themselves, not what an admin took down.
+      const why = (await client.query(`SELECT archive_reason FROM products WHERE productid = $1`, [d.id])).rows[0]?.archive_reason;
+      if (why && why !== 'seller') return res.status(403).json({ error: 'This product was taken down by the store. Contact support to have it restored.' });
+    }
+    const r = await client.query(
+      `UPDATE products SET archived_at = ${d.archived ? 'COALESCE(archived_at, now())' : 'NULL'}, archive_reason = ${d.archived ? `COALESCE(archive_reason, '${sellerScoped ? 'seller' : 'admin'}')` : 'NULL'}
+       WHERE productid = $1 RETURNING productid, archived_at`, [d.id]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Product not found' });
+    res.json({ product: r.rows[0] });
+  } catch (err) { fail(res, err); }
+});
+
+
+router.patch('/products/:id', adminProductUpdate, async (req: Request, res: Response) => {
+  if (!ok(req)) return bad(res);
+  const d = matchedData(req);
+  const sets: string[] = [];
+  const args: unknown[] = [d.id];
+  for (const f of ['title', 'price', 'discount', 'stock'] as const) {
+    if (d[f] !== undefined) { args.push(d[f]); sets.push(`${f} = $${args.length}`); }
+  }
+  if (sets.length === 0) return res.status(400).json({ error: 'Nothing to update' });
+  try {
+    const r = await client.query(`UPDATE products SET ${sets.join(', ')} WHERE productid = $1 RETURNING productid, title, price, discount, stock`, args);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Product not found' });
+    // The "% off" badge follows the prices, so it can't go stale after an edit.
+    await client.query(`UPDATE productparams SET isdiscount = $2 WHERE productid = $1`, [d.id, Number(r.rows[0].discount) < Number(r.rows[0].price)]);
+    res.json({ product: r.rows[0] });
+  } catch (err) { fail(res, err); }
+});
+
+
+// Relative stock change (receiving a delivery, shrinkage). Never goes below zero.
+router.post('/products/:id/stock', adminStockAdjust, async (req: Request, res: Response) => {
+  if (!ok(req)) return bad(res);
+  const d = matchedData(req);
+  try {
+    const r = await client.query(
+      `UPDATE products SET stock = stock + $2 WHERE productid = $1 AND stock + $2 >= 0 RETURNING productid, stock`, [d.id, d.delta]);
+    if (!r.rows[0]) {
+      const exists = await client.query(`SELECT 1 FROM products WHERE productid = $1`, [d.id]);
+      if (!exists.rowCount) return res.status(404).json({ error: 'Product not found' });
+      throw new CheckoutError('OUT_OF_STOCK', 'Stock cannot go below zero');
+    }
+    res.json({ product: r.rows[0] });
+  } catch (err) { fail(res, err); }
+});
+
+// ---------------------------------------------------------------- product editing
+router.get('/products/:id', checkSchema({ id: id() }), async (req: Request, res: Response) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Validation error' });
+  const pid = matchedData(req).id;
+  try {
+    const p = (await client.query(
+      `SELECT p.productid, p.title, p.description, p.categoryid, p.price, p.discount, p.stock, p.tags, p.archived_at, p.seller_id, pp.isnew, pp.issale, pp.isdiscount
+       FROM products p LEFT JOIN productparams pp ON pp.productid = p.productid WHERE p.productid = $1`, [pid])).rows[0];
+    if (!p) return res.status(404).json({ error: 'Product not found' });
+    const [images, colors, sizes] = await Promise.all([
+      client.query(`SELECT imageid, imglink, imgalt, isprimary FROM productimages WHERE productid = $1 ORDER BY isprimary DESC, imageid`, [pid]),
+      client.query(`SELECT colorid, colorname, colorclass FROM productcolors WHERE productid = $1 ORDER BY colorid`, [pid]),
+      client.query(`SELECT sizeid, sizename, instock FROM productsizes WHERE productid = $1 ORDER BY sizeid`, [pid]),
+    ]);
+    res.json({ product: p, images: images.rows, colors: colors.rows, sizes: sizes.rows });
+  } catch (err) { fail(res, err); }
+});
+
+router.patch('/products/:id/details', checkSchema({
+  id: id(), description: str(1, 10000, true), tags: { in: ['body'], optional: { options: { values: 'undefined' } }, isString: true, trim: true, isLength: { options: { max: 255 } } },
+  categoryID: { ...id('body'), optional: true }, isNew: bool(), isSale: bool(), isDiscount: bool(),
+  sellerID: { in: ['body'], optional: { options: { values: 'undefined' } }, custom: { options: (v: unknown) => v === null || (Number.isInteger(Number(v)) && Number(v) > 0) } },
+}), async (req: Request, res: Response) => {
+  const v = validationResult(req);
+  if (!v.isEmpty()) return badRequest(res, v);
+  const d = matchedData(req);
+  try {
+    await withTransaction(async conn => {
+      if (d.categoryID !== undefined && !(await conn.query(`SELECT 1 FROM categories WHERE categoryid = $1`, [d.categoryID])).rowCount) throw new CheckoutError('NOT_FOUND', 'Category not found');
+      const sellerSent = req.body?.sellerID !== undefined;
+      const sellerID = req.body?.sellerID === null ? null : Number(req.body?.sellerID);
+      if (sellerSent && sellerID !== null && !(await conn.query(`SELECT 1 FROM sellers WHERE seller_id = $1`, [sellerID])).rowCount) throw new CheckoutError('NOT_FOUND', 'Seller not found');
+      const r = await conn.query(
+        `UPDATE products SET description = COALESCE($2, description), tags = COALESCE($3, tags), categoryid = COALESCE($4, categoryid),
+                seller_id = CASE WHEN $5 THEN $6::int ELSE seller_id END WHERE productid = $1 RETURNING productid`,
+        [d.id, d.description ?? null, d.tags ?? null, d.categoryID ?? null, sellerSent, sellerSent ? sellerID : null]);
+      if (!r.rowCount) throw new CheckoutError('NOT_FOUND', 'Product not found');
+      if (d.isNew !== undefined || d.isSale !== undefined || d.isDiscount !== undefined) {
+        await conn.query(`UPDATE productparams SET isnew = COALESCE($2, isnew), issale = COALESCE($3, issale), isdiscount = COALESCE($4, isdiscount) WHERE productid = $1`, [d.id, d.isNew ?? null, d.isSale ?? null, d.isDiscount ?? null]);
+      }
+    });
+    res.json({ message: 'Saved' });
+  } catch (err) { fail(res, err); }
+});
+
+// images: the first is the "primary" shown in listings; the last one can't be removed.
+router.post('/products/:id/images', checkSchema({
+  id: id(), link: { in: ['body'], custom: { options: isImageRef }, errorMessage: IMAGE_REF_MESSAGE },
+  alt: str(1, 200), primary: bool(),
+}), async (req: Request, res: Response) => {
+  const v = validationResult(req);
+  if (!v.isEmpty()) return badRequest(res, v);
+  const d = matchedData(req);
+  try {
+    const out = await withTransaction(async conn => {
+      if (!(await conn.query(`SELECT 1 FROM products WHERE productid = $1`, [d.id])).rowCount) throw new CheckoutError('NOT_FOUND', 'Product not found');
+      const count = (await conn.query(`SELECT COUNT(*)::int AS n FROM productimages WHERE productid = $1`, [d.id])).rows[0].n;
+      const makePrimary = d.primary || count === 0;
+      if (makePrimary) await conn.query(`UPDATE productimages SET isprimary = false WHERE productid = $1`, [d.id]);
+      const r = await conn.query(`INSERT INTO productimages (productid, imglink, imgalt, isprimary) VALUES ($1,$2,$3,$4) RETURNING imageid`, [d.id, d.link, d.alt, makePrimary]);
+      if (makePrimary) await conn.query(`UPDATE products SET imgid = $2 WHERE productid = $1`, [d.id, String(r.rows[0].imageid)]);
+      return r.rows[0].imageid;
+    });
+    res.status(201).json({ imageid: out });
+  } catch (err) { fail(res, err); }
+});
+
+router.post('/images/:id/primary', checkSchema({ id: id() }), async (req: Request, res: Response) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Validation error' });
+  try {
+    await withTransaction(async conn => {
+      const img = (await conn.query(`SELECT productid FROM productimages WHERE imageid = $1`, [matchedData(req).id])).rows[0];
+      if (!img) throw new CheckoutError('NOT_FOUND', 'Image not found');
+      await conn.query(`UPDATE productimages SET isprimary = (imageid = $2) WHERE productid = $1`, [img.productid, matchedData(req).id]);
+      await conn.query(`UPDATE products SET imgid = $2 WHERE productid = $1`, [img.productid, String(matchedData(req).id)]);
+    });
+    res.json({ message: 'Saved' });
+  } catch (err) { fail(res, err); }
+});
+
+router.delete('/images/:id', checkSchema({ id: id() }), async (req: Request, res: Response) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Validation error' });
+  let removed: string | undefined;
+  try {
+    await withTransaction(async conn => {
+      const img = (await conn.query(`SELECT productid, isprimary, imglink FROM productimages WHERE imageid = $1 FOR UPDATE`, [matchedData(req).id])).rows[0];
+      removed = img?.imglink;
+      if (!img) throw new CheckoutError('NOT_FOUND', 'Image not found');
+      const n = (await conn.query(`SELECT COUNT(*)::int AS n FROM productimages WHERE productid = $1`, [img.productid])).rows[0].n;
+      if (n <= 1) throw new CheckoutError('INVALID_STATE', 'A product needs at least one image. Add another before removing this one.');
+      await conn.query(`DELETE FROM productimages WHERE imageid = $1`, [matchedData(req).id]);
+      if (img.isprimary) {
+        const next = (await conn.query(`UPDATE productimages SET isprimary = true WHERE imageid = (SELECT MIN(imageid) FROM productimages WHERE productid = $1) RETURNING imageid`, [img.productid])).rows[0];
+        await conn.query(`UPDATE products SET imgid = $2 WHERE productid = $1`, [img.productid, String(next.imageid)]);
+      }
+    });
+    await removeUploadIfOrphan(removed);
+    res.json({ message: 'Image removed' });
+  } catch (err) { fail(res, err); }
+});
+
+// colours and sizes. Removing one that customers have in a cart or an order would corrupt that history, so it's refused.
+const inUse = async (col: 'colorid' | 'sizeid', value: number): Promise<boolean> =>
+  ((await client.query(`SELECT (EXISTS (SELECT 1 FROM orderitems WHERE ${col} = $1) OR EXISTS (SELECT 1 FROM cartitems WHERE ${col} = $1)) AS used`, [value])).rows[0].used);
+
+router.post('/products/:id/colors', checkSchema({ id: id(), name: str(1, 50), class: str(1, 100) }), async (req: Request, res: Response) => {
+  const v = validationResult(req);
+  if (!v.isEmpty()) return badRequest(res, v);
+  const d = matchedData(req);
+  try {
+    if (!(await client.query(`SELECT 1 FROM products WHERE productid = $1`, [d.id])).rowCount) return res.status(404).json({ error: 'Product not found' });
+    res.status(201).json({ colorid: (await client.query(`INSERT INTO productcolors (productid, colorname, colorclass) VALUES ($1,$2,$3) RETURNING colorid`, [d.id, d.name, d.class])).rows[0].colorid });
+  } catch (err) { fail(res, err); }
+});
+router.patch('/colors/:id', checkSchema({ id: id(), name: str(1, 50, true), class: str(1, 100, true) }), async (req: Request, res: Response) => {
+  const v = validationResult(req);
+  if (!v.isEmpty()) return badRequest(res, v);
+  const d = matchedData(req);
+  try {
+    const r = await client.query(`UPDATE productcolors SET colorname = COALESCE($2, colorname), colorclass = COALESCE($3, colorclass) WHERE colorid = $1`, [d.id, d.name ?? null, d.class ?? null]);
+    if (!r.rowCount) return res.status(404).json({ error: 'Colour not found' });
+    res.json({ message: 'Saved' });
+  } catch (err) { fail(res, err); }
+});
+router.delete('/colors/:id', checkSchema({ id: id() }), async (req: Request, res: Response) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Validation error' });
+  try {
+    if (await inUse('colorid', matchedData(req).id)) return res.status(409).json({ error: 'This colour appears in carts or past orders, so it can’t be deleted.' });
+    const r = await client.query(`DELETE FROM productcolors WHERE colorid = $1`, [matchedData(req).id]);
+    if (!r.rowCount) return res.status(404).json({ error: 'Colour not found' });
+    res.json({ message: 'Colour removed' });
+  } catch (err) { fail(res, err); }
+});
+
+router.post('/products/:id/sizes', checkSchema({ id: id(), name: str(1, 10), inStock: bool() }), async (req: Request, res: Response) => {
+  const v = validationResult(req);
+  if (!v.isEmpty()) return badRequest(res, v);
+  const d = matchedData(req);
+  try {
+    if (!(await client.query(`SELECT 1 FROM products WHERE productid = $1`, [d.id])).rowCount) return res.status(404).json({ error: 'Product not found' });
+    res.status(201).json({ sizeid: (await client.query(`INSERT INTO productsizes (productid, sizename, instock) VALUES ($1,$2,$3) RETURNING sizeid`, [d.id, d.name, d.inStock ?? true])).rows[0].sizeid });
+  } catch (err) { fail(res, err); }
+});
+router.patch('/sizes/:id', checkSchema({ id: id(), name: str(1, 10, true), inStock: bool() }), async (req: Request, res: Response) => {
+  const v = validationResult(req);
+  if (!v.isEmpty()) return badRequest(res, v);
+  const d = matchedData(req);
+  try {
+    const r = await client.query(`UPDATE productsizes SET sizename = COALESCE($2, sizename), instock = COALESCE($3, instock) WHERE sizeid = $1`, [d.id, d.name ?? null, d.inStock ?? null]);
+    if (!r.rowCount) return res.status(404).json({ error: 'Size not found' });
+    res.json({ message: 'Saved' });
+  } catch (err) { fail(res, err); }
+});
+router.delete('/sizes/:id', checkSchema({ id: id() }), async (req: Request, res: Response) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Validation error' });
+  try {
+    if (await inUse('sizeid', matchedData(req).id)) return res.status(409).json({ error: 'This size appears in carts or past orders, so it can’t be deleted. Mark it unavailable instead.' });
+    const r = await client.query(`DELETE FROM productsizes WHERE sizeid = $1`, [matchedData(req).id]);
+    if (!r.rowCount) return res.status(404).json({ error: 'Size not found' });
+    res.json({ message: 'Size removed' });
+  } catch (err) { fail(res, err); }
+});
+
+// -------------------------------------------------------------------- contact inbox
+router.get('/messages', checkSchema({
+  status: { in: ['query'], optional: true, isIn: { options: [['open', 'handled']] } },
+  page: { in: ['query'], optional: true, isInt: { options: { min: 1 } }, toInt: true },
+}), async (req: Request, res: Response) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Validation error' });
+  const { status, page = 1 } = matchedData(req);
+  const where = status === 'open' ? 'WHERE handled_at IS NULL' : status === 'handled' ? 'WHERE handled_at IS NOT NULL' : '';
+  try {
+    const total = (await client.query(`SELECT COUNT(*)::int AS n FROM contact_queries ${where}`)).rows[0].n;
+    const rows = (await client.query(
+      `SELECT queryid, name, email, number AS phone, method, message, createdat, handled_at, mail_status FROM contact_queries ${where}
+       ORDER BY handled_at IS NOT NULL, createdat DESC LIMIT 25 OFFSET ${(page - 1) * 25}`)).rows;
+    const open = (await client.query(`SELECT COUNT(*)::int AS n FROM contact_queries WHERE handled_at IS NULL`)).rows[0].n;
+    res.json({ page, limit: 25, total, open, messages: rows });
+  } catch (err) { fail(res, err); }
+});
+router.patch('/messages/:id', checkSchema({ id: id(), handled: { in: ['body'], isBoolean: true, toBoolean: true } }), async (req: Request, res: Response) => {
+  const v = validationResult(req);
+  if (!v.isEmpty()) return badRequest(res, v);
+  try {
+    const r = await client.query(`UPDATE contact_queries SET handled_at = ${matchedData(req).handled ? 'COALESCE(handled_at, now())' : 'NULL'} WHERE queryid = $1`, [matchedData(req).id]);
+    if (!r.rowCount) return res.status(404).json({ error: 'Message not found' });
+    res.json({ message: 'Saved' });
+  } catch (err) { fail(res, err); }
+});
+
+
+// Removing a product for good is only possible while it has no order history; otherwise hide it (archive) instead.
+router.delete('/products/:id', checkSchema({ id: id() }), async (req: Request, res: Response) => {
+  if (!ok(req)) return bad(res);
+  const pid = matchedData(req).id;
+  let files: string[] = [];
+  try {
+    await withTransaction(async conn => {
+      if (!(await conn.query(`SELECT 1 FROM products WHERE productid = $1 FOR UPDATE`, [pid])).rowCount) throw new CheckoutError('NOT_FOUND', 'Product not found');
+      if ((await conn.query(`SELECT 1 FROM orderitems WHERE productid = $1 LIMIT 1`, [pid])).rowCount) {
+        throw new CheckoutError('INVALID_STATE', 'This product has been ordered, so it must stay on record. Hide it instead.');
+      }
+      files = (await conn.query(`SELECT imglink FROM productimages WHERE productid = $1`, [pid])).rows.map(r => r.imglink);
+      for (const t of ['cartitems', 'wishlistitems', 'reviews', 'deals', 'productcolors', 'productsizes', 'productimages', 'productparams']) {
+        await conn.query(`DELETE FROM ${t} WHERE productid = $1`, [pid]);
+      }
+      await conn.query(`DELETE FROM products WHERE productid = $1`, [pid]);
+    });
+    for (const f of files) await removeUploadIfOrphan(f);
+    res.json({ ok: true });
+  } catch (err) { fail(res, err); }
+});
+
+router.patch('/images/:id', checkSchema({ id: id(), alt: str(1, 200) }), async (req: Request, res: Response) => {
+  const v = validationResult(req);
+  if (!v.isEmpty()) return badRequest(res, v);
+  const d = matchedData(req);
+  try {
+    const r = await client.query(`UPDATE productimages SET imgalt = $2 WHERE imageid = $1 RETURNING imageid`, [d.id, d.alt]);
+    if (!r.rowCount) return res.status(404).json({ error: 'Image not found' });
+    res.json({ message: 'Saved' });
+  } catch (err) { fail(res, err); }
+});
+
+return router;
+};

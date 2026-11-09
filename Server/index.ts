@@ -5,6 +5,8 @@ import { drainEmails } from './lib/mailer';
 import { runHousekeeping } from './lib/housekeeping';
 import { migrate } from './scripts/migrate';
 import { loadSettings } from './lib/config';
+import { getStorage } from './lib/storage';
+import { uploadsDisabled } from './lib/uploads';
 import { client } from './data/DB';
 
 const port = process.env.PORT || 3500;
@@ -15,6 +17,12 @@ const startServer = async () => {
     const applied = await migrate(client);
     if (applied.length) console.log(`[db]: applied migrations: ${applied.join(', ')}`);
   }
+  const storage = getStorage();
+  if (uploadsDisabled()) console.log('[uploads]: uploads are DISABLED (DISABLE_UPLOADS): images can only be added as pasted links');
+  else await storage.check().then(
+    () => console.log(`[uploads]: images are stored in ${storage.describe()}`),
+    err => console.error(`[uploads]: WARNING cannot use ${storage.describe()}: ${(err as Error).message}. Image uploads will fail until this is fixed.`),
+  );
   await loadSettings();
   // Other instances may save settings too; pick those up without a restart.
   setInterval(() => { loadSettings().catch(err => console.error('settings refresh failed', err)); }, 60_000).unref();

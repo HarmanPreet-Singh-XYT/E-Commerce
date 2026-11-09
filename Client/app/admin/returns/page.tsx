@@ -49,6 +49,8 @@ export default function AdminReturns() {
                   <div className="text-gray-600">{r.username} &middot; {r.email} &middot; {money(r.totalamount)} &middot; {when(r.createdat)}</div>
                   <p className="text-gray-900">&ldquo;{r.reason}&rdquo;</p>
                   {r.admin_note && <p className="text-gray-500">Note: {r.admin_note}</p>}
+                  {r.sellers > 1 && <p className="text-xs text-amber-700">Shared order: items from {r.sellers} sellers.</p>}
+                  {r.seller_notes?.map((n: any, i: number) => <p key={i} className="text-xs text-gray-600"><strong>{n.seller}</strong> {n.decision === 'Agree' ? 'agrees' : 'disagrees'}{n.note ? `: “${n.note}”` : ''}</p>)}
                 </div>
                 {NEXT[r.status]?.length > 0 && (
                   <div className="flex w-full flex-col gap-2 sm:w-72">

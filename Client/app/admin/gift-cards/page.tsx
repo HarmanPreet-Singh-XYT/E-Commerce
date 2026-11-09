@@ -1,6 +1,6 @@
 "use client"
 import { useCallback, useEffect, useState } from 'react';
-import { adminAdjustGiftCard, adminCreateGiftCard, adminEditGiftCard, adminGiftCards, adminSetGiftCardActive } from '@/app/api/admin';
+import { adminDeleteGiftCard, adminAdjustGiftCard, adminCreateGiftCard, adminEditGiftCard, adminGiftCards, adminSetGiftCardActive } from '@/app/api/admin';
 import { Badge, Button, Card, Empty, Notice, inputCls, money, run } from '@/components/Admin/ui';
 
 const blank = { name: '', amount: '25', expiresOn: '', recipientEmail: '', message: '' };
@@ -85,6 +85,7 @@ export default function AdminGiftCards() {
                       <input aria-label={`Add or remove balance on ${c.cardcode}`} type="number" step="0.01" className={`${inputCls} w-24`} placeholder="+/- amount" value={delta[c.cardid] ?? ''} onChange={e => setDelta({ ...delta, [c.cardid]: e.target.value })} />
                       <Button variant="ghost" disabled={!Number(delta[c.cardid])} onClick={() => adjust(c)}>Adjust</Button>
                       <Button variant="ghost" onClick={() => startEdit(c)}>Edit</Button>
+                      <Button variant="danger" onClick={async () => { if (confirm(`Delete gift card ${c.cardcode}? This cannot be undone.`) && await run(setMsg, () => adminDeleteGiftCard(c.cardid), `${c.cardcode} deleted`)) { if (editing?.cardid === c.cardid) { setEditing(null); setF(blank); } load(); } }}>Delete</Button>
                       <Button variant="ghost" onClick={async () => { if (await run(setMsg, () => adminSetGiftCardActive(c.cardid, c.status !== 'Active'), `${c.cardcode} ${c.status === 'Active' ? 'disabled' : 'enabled'}`)) load(); }}>{c.status === 'Active' ? 'Disable' : 'Enable'}</Button></div></td>
                 </tr>
               ))}

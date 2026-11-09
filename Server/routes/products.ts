@@ -141,7 +141,7 @@ router.get('/product/:productID',productIDSchema,async (req:Request,res:Response
     if(result.isEmpty()){
         const {productID} = matchedData(req);
         try {
-            const result = await client.query(`SELECT products.productid,products.title,products.description,products.stock,products.discount,products.price,productparams.stars,productimages.imglink,productimages.imgalt,sellers.company_name,categories.name AS categoryname,categories.maincategory
+            const result = await client.query(`SELECT products.productid,products.title,products.description,products.stock,products.discount,products.price,productparams.stars,productimages.imglink,productimages.imgalt,sellers.company_name,products.seller_id,categories.name AS categoryname,categories.maincategory
                 FROM products
                 INNER JOIN productparams ON products.productid = productparams.productid 
                 INNER JOIN productimages ON productimages.productid = products.productid 
@@ -168,6 +168,7 @@ router.get('/product/:productID',productIDSchema,async (req:Request,res:Response
                 price:assignedData.price,
                 stars:assignedData.stars,
                 seller:assignedData.company_name,
+                sellerid:assignedData.seller_id,
                 reviewcount:reviewCounts,
                 categories:{subcategory:assignedData.categoryname,maincategory:assignedData.maincategory},
                 imglink:assignedData.imglink,

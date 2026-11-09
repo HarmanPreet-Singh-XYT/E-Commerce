@@ -1,3 +1,4 @@
+import { imgProps } from '@/Helpers/images';
 import { money } from '@/components/Admin/format';
 import { useEffect, useRef, useState } from 'react'
 import { Dialog, DialogPanel, Radio, RadioGroup, Transition, TransitionChild } from '@headlessui/react'
@@ -140,7 +141,7 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
 
                   <div className="grid w-full grid-cols-1 items-start gap-x-6 gap-y-8 sm:grid-cols-12 lg:gap-x-8">
                     <div className="aspect-h-3 aspect-w-2 overflow-hidden rounded-lg bg-gray-100 sm:col-span-4 lg:col-span-5">
-                      <img src={product.images.imglink} alt={product.images.imgalt} className="object-cover object-center" />
+                      <img {...imgProps(product.images.imglink, '(min-width:640px) 300px, 90vw')} alt={product.images.imgalt} className="object-cover object-center" />
                     </div>
                     <div className="sm:col-span-8 lg:col-span-7">
                       <h2 className="text-2xl font-bold text-gray-900 sm:pr-12">{product.title}</h2>

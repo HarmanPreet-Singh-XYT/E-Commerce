@@ -4,9 +4,10 @@ import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
   adminAddColor, adminAddImage, adminAddSize, adminCategories, adminDeleteColor, adminDeleteImage, adminDeleteSize, adminProduct, adminSaveDetails,
-  adminList, adminSetPrimaryImage, adminUpdateColor, adminUpdateProduct, adminUpdateSize, adminAdjustStock, adminArchiveProduct,
+  adminList, adminDeleteProduct, adminUpdateImage, adminSetPrimaryImage, adminUpdateColor, adminUpdateProduct, adminUpdateSize, adminAdjustStock, adminArchiveProduct,
 } from '@/app/api/admin';
 import { Badge, Button, Card, Notice, inputCls, run } from '@/components/Admin/ui';
+import ImageUpload from '@/components/Admin/ImageUpload';
 
 type Msg = { kind: 'error' | 'ok'; text: string } | null;
 
@@ -87,12 +88,20 @@ export default function EditProduct() {
         <div className="mt-3"><Button disabled={busy || !f.description.trim()} onClick={() => act(() => adminSaveDetails(pid, { description: f.description, tags: f.tags, categoryID: f.categoryID ? Number(f.categoryID) : undefined, isNew: f.isNew, isSale: f.isSale, isDiscount: f.isDiscount, sellerID: f.sellerID ? Number(f.sellerID) : null }), 'Details saved')}>Save details</Button></div>
       </Card>
 
+      <Card title="Delete product">
+        <p className="text-sm text-gray-600">Deleting removes the product, its images, colours, sizes and reviews for good. It is only possible while nobody has ever ordered it; otherwise use Archive above.</p>
+        <div className="mt-3"><Button variant="danger" disabled={busy} onClick={async () => { if (!confirm(`Permanently delete "${p.title}"? This cannot be undone.`)) return; setBusy(true); if (await run(setMsg, () => adminDeleteProduct(pid), 'Product deleted')) { window.location.href = '/admin/products'; return; } setBusy(false); }}>Delete product permanently</Button></div>
+      </Card>
+
       <Card title="Images">
         <ul className="grid gap-3 sm:grid-cols-3">
           {d.images.map((im: any) => (
             <li key={im.imageid} className="rounded-lg border border-gray-200 p-2 text-sm">
               <img src={im.imglink} alt={im.imgalt} className="h-32 w-full rounded object-cover bg-gray-50" />
-              <p className="mt-1 truncate text-gray-600" title={im.imgalt}>{im.imgalt}</p>
+              <form className="mt-1 flex gap-1" onSubmit={e => { e.preventDefault(); const v = String(new FormData(e.currentTarget).get('alt') ?? '').trim(); if (v && v !== im.imgalt) act(() => adminUpdateImage(im.imageid, v), 'Image description saved'); }}>
+                <input name="alt" aria-label="Image description" defaultValue={im.imgalt} key={im.imgalt} maxLength={200} required className={`${inputCls} min-w-0 flex-1 text-xs`} />
+                <Button variant="ghost" disabled={busy}>Save</Button>
+              </form>
               <div className="mt-2 flex flex-wrap gap-2">
                 {im.isprimary ? <Badge value="Confirmed" /> : <Button variant="ghost" disabled={busy} onClick={() => act(() => adminSetPrimaryImage(im.imageid), 'Main image changed')}>Make main</Button>}
                 {im.isprimary && <span className="text-xs text-gray-500 self-center">Main image</span>}
@@ -102,7 +111,9 @@ export default function EditProduct() {
           ))}
         </ul>
         <form className="mt-4 flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); act(() => adminAddImage(pid, img.link, img.alt), 'Image added', () => setImg({ link: '', alt: '' })); }}>
-          <input required type="url" aria-label="New image link" placeholder="https://..." className={`${inputCls} min-w-0 flex-1`} value={img.link} onChange={e => setImg({ ...img, link: e.target.value })} />
+          {img.link && <img src={img.link} alt="" className="h-9 w-9 rounded border object-cover" />}
+          <ImageUpload onUploaded={url => setImg({ ...img, link: url })} />
+          <input required type="text" aria-label="New image link" placeholder="Image link (https://…)" maxLength={255} className={`${inputCls} min-w-0 flex-1`} value={img.link} onChange={e => setImg({ ...img, link: e.target.value })} />
           <input required aria-label="New image description" placeholder="Describe the image" maxLength={200} className={`${inputCls} w-56`} value={img.alt} onChange={e => setImg({ ...img, alt: e.target.value })} />
           <Button disabled={busy}>Add image</Button>
         </form>

@@ -18,6 +18,26 @@ describe('admin content: access', () => {
   });
 });
 
+describe('banners can be hidden without deleting', () => {
+  it('hides and shows a banner on the home page, keeping it in the admin list', async () => {
+    const a = await makeUser('admin');
+    const body = { toptitle: 'TEST top', middletitle: 'mid', bottomtitle: 'bot', imglink: 'https://example.com/b.png', startprice: 5, buttontitle: 'Shop' };
+    const live = (await api.post('/api/admin/banners', body, a.token)).body.banner;
+    const draft = (await api.post('/api/admin/banners', { ...body, active: false }, a.token)).body.banner;
+    expect(live.active).toBe(true);
+    expect(draft.active).toBe(false);
+    const titles = async () => (await api.get('/api/home/banner')).body.data.map((b: any) => b.bannerid);
+    expect(await titles()).toContain(live.bannerid);
+    expect(await titles()).not.toContain(draft.bannerid);
+    expect((await api.patch(`/api/admin/banners/${live.bannerid}`, { active: false }, a.token)).body.banner.active).toBe(false);
+    expect(await titles()).not.toContain(live.bannerid);
+    expect((await api.get('/api/admin/banners', a.token)).body.banners.map((b: any) => b.bannerid)).toEqual(expect.arrayContaining([live.bannerid, draft.bannerid]));
+    await api.patch(`/api/admin/banners/${draft.bannerid}`, { active: true }, a.token);
+    expect(await titles()).toContain(draft.bannerid);
+    expect((await api.patch(`/api/admin/banners/${draft.bannerid}`, { active: 'maybe' }, a.token)).status).toBe(400);
+  });
+});
+
 describe('banners, articles, deals', () => {
   it('creates, edits and deletes a banner', async () => {
     const a = await makeUser('admin');

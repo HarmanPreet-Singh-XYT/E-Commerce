@@ -9,6 +9,7 @@ import { notifyOrder } from './mailer';
 import { computePricing, Pricing, toCents } from './pricing';
 import { shippingRuleFor } from './shipping';
 import { requireVerified } from './account';
+import { round2 } from './sellers';
 import { reserveStock, restoreStockForOrder } from './stock';
 import { getStripe, PaymentIntent } from './stripeClient';
 
@@ -154,10 +155,15 @@ export const createOrder = async (conn: PoolClient, p: CreateOrderParams): Promi
       q.pricing.due, `TS-${randomUUID()}`, addressid, p.gatewayId ?? null]);
 
   for (const l of q.lines) {
+    // Items from a seller with an account are fulfilled and paid out by that seller; the rate is frozen on the item.
+    const sell = (await conn.query(
+      `SELECT s.seller_id, s.commission_percent FROM products p JOIN sellers s ON s.seller_id = p.seller_id WHERE p.productid = $1 AND s.userid IS NOT NULL`, [l.productid])).rows[0];
+    const pct = sell ? Number(sell.commission_percent ?? getConfig().commissionPercent) : null;
+    const earning = sell ? round2(l.unit_price * l.quantity * (1 - (pct as number) / 100)) : 0;
     await conn.query(
-      `INSERT INTO orderitems (orderid, productid, quantity, shippingid, paymentid, colorid, sizeid, unit_price)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [orderid, l.productid, l.quantity, shipping.rows[0].shippingid, payment.rows[0].paymentid, l.colorid, l.sizeid, l.unit_price]);
+      `INSERT INTO orderitems (orderid, productid, quantity, shippingid, paymentid, colorid, sizeid, unit_price, seller_id, commission_percent, seller_earning)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [orderid, l.productid, l.quantity, shipping.rows[0].shippingid, payment.rows[0].paymentid, l.colorid, l.sizeid, l.unit_price, sell?.seller_id ?? null, pct, earning]);
   }
   await conn.query(`INSERT INTO order_status_history (orderid, status, note) VALUES ($1, 'Confirmed', 'Order placed')`, [orderid]);
   if (p.clearCart) await conn.query(`DELETE FROM cartitems WHERE userid = $1`, [p.userid]);
@@ -291,6 +297,7 @@ export const failIntent = async (intentId: string): Promise<{ orderid: number | 
     }
     await conn.query(`UPDATE payments SET paymentstatus = 'Failed' WHERE paymentgateway_id = $1`, [intentId]);
     await conn.query(`UPDATE orders SET orderstatus = 'Failed' WHERE orderid = $1`, [p.orderid]);
+    await conn.query(`UPDATE orderitems SET fulfilment_status = 'Cancelled' WHERE orderid = $1`, [p.orderid]);
     await conn.query(`INSERT INTO order_status_history (orderid, status, note) VALUES ($1, 'Failed', 'Payment failed')`, [p.orderid]);
     await restoreStockForOrder(conn, p.orderid);
     if (p.coupon_code) await releaseCoupon(conn, p.userid, p.coupon_code);
@@ -341,11 +348,13 @@ export const advanceOrder = async (
       throw new CheckoutError('INVALID_STATE', `Cannot move an order from ${o.orderstatus} to ${to}`);
     }
     if (to === 'Shipped') {
+      await conn.query(`UPDATE orderitems SET fulfilment_status = 'Shipped', shipped_at = now() WHERE orderid = $1 AND fulfilment_status = 'Pending'`, [orderid]);
       await conn.query(
         `UPDATE shipping SET shippedat = CURRENT_TIMESTAMP, trackingnumber = COALESCE($2, trackingnumber), carrier = COALESCE($3, carrier) WHERE orderid = $1`,
         [orderid, opts.trackingnumber ?? null, opts.carrier ?? null]);
     }
     if (to === 'Delivered') {
+      await conn.query(`UPDATE orderitems SET fulfilment_status = 'Delivered', shipped_at = COALESCE(shipped_at, now()), delivered_at = COALESCE(delivered_at, now()) WHERE orderid = $1 AND fulfilment_status IN ('Pending','Shipped')`, [orderid]);
       await conn.query(`UPDATE orders SET delivered_at = CURRENT_TIMESTAMP WHERE orderid = $1`, [orderid]);
       // Cash on delivery is collected on the doorstep.
       await conn.query(`UPDATE payments SET paymentstatus = 'Confirmed' WHERE orderid = $1 AND paymentmethod = 'Payment on Delivery' AND paymentstatus = 'Pending'`, [orderid]);
@@ -389,6 +398,7 @@ export const cancelOrder = async (
       await conn.query(`UPDATE payments SET paymentstatus = 'Refunded' WHERE orderid = $1`, [orderid]);
     }
     await conn.query(`UPDATE orders SET orderstatus = 'Cancelled', cancelled_at = CURRENT_TIMESTAMP WHERE orderid = $1`, [orderid]);
+    await conn.query(`UPDATE orderitems SET fulfilment_status = 'Cancelled' WHERE orderid = $1`, [orderid]);
     await restoreStockForOrder(conn, orderid);
     if (o.coupon_code) await releaseCoupon(conn, o.userid, o.coupon_code);
     await restoreGiftCard(conn, orderid);

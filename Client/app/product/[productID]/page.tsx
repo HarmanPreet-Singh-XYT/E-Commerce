@@ -2,10 +2,12 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import backendClient from '@/Helpers/backendClient';
 import ProductClient from './ProductClient';
+import { absolute, CURRENCY, socialImage } from '@/Helpers/images';
 
 type Facts = {
   productid: number; title: string; description: string | null; price: string; stock: number; stars: number | null;
-  category: string | null; image: string | null; review_count: number;
+  category: string | null; image: string | null; image_alt: string | null; images: string[] | null; review_count: number;
+  seller: string | null; seller_id: number | null;
 };
 
 // One cheap, view-neutral lookup shared by the metadata and the JSON-LD block.
@@ -28,12 +30,15 @@ export async function generateMetadata({ params }: { params: Promise<{ productID
   if (!p) return { title: 'Product not found', robots: { index: false } };
   const description = clip((p.description ?? `Buy ${p.title}`).replace(/\s+/g, ' '), 160);
   const url = `${base()}/product/${p.productid}`;
+  const img = socialImage(p.image, p.image_alt ?? p.title);
   return {
     title: p.title,
     description,
     alternates: { canonical: url },
-    openGraph: { title: p.title, description, url, type: 'website', ...(p.image?.startsWith('http') ? { images: [p.image] } : {}) },
-    twitter: { card: 'summary_large_image', title: p.title, description },
+    openGraph: { title: p.title, description, url, type: 'website', ...(img ? { images: [img] } : {}) },
+    twitter: { card: img ? 'summary_large_image' : 'summary', title: p.title, description, ...(img ? { images: [img.url] } : {}) },
+    // Read by Pinterest, WhatsApp and Facebook shopping to show the price on the preview card.
+    other: { 'product:price:amount': Number(p.price).toFixed(2), 'product:price:currency': CURRENCY, 'product:availability': p.stock > 0 ? 'in stock' : 'out of stock' },
   };
 }
 
@@ -48,15 +53,18 @@ export default async function Page({ params }: { params: Promise<{ productID: st
     '@type': 'Product',
     name: p.title,
     description: p.description ?? undefined,
-    image: p.image?.startsWith('http') ? [p.image] : undefined,
+    sku: String(p.productid),
+    image: (p.images ?? (p.image ? [p.image] : [])).map(absolute).filter(Boolean),
+    ...(p.seller ? { brand: { '@type': 'Brand', name: p.seller } } : {}),
     category: p.category ?? undefined,
     url: `${base()}/product/${p.productid}`,
     offers: {
       '@type': 'Offer',
-      priceCurrency: 'USD',
+      priceCurrency: CURRENCY,
       price: Number(p.price).toFixed(2),
       availability: p.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
       url: `${base()}/product/${p.productid}`,
+      ...(p.seller ? { seller: { '@type': 'Organization', name: p.seller } } : {}),
     },
     ...(p.review_count > 0 && p.stars ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: Number(p.stars).toFixed(1), reviewCount: p.review_count } } : {}),
   };

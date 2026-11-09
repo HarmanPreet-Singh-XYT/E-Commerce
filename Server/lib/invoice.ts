@@ -1,3 +1,4 @@
+import { LIVE_ITEM } from './sql';
 import PDFDocument from 'pdfkit';
 import { Pool, PoolClient } from 'pg';
 import { formatMoney } from './money';
@@ -41,7 +42,7 @@ export const loadInvoice = async (db: Db, orderid: number): Promise<(InvoiceData
   if (!o) return null;
   const items = (await db.query(
     `SELECT pr.title, oi.quantity, COALESCE(oi.unit_price, pr.discount) AS unit_price
-     FROM orderitems oi JOIN products pr ON pr.productid = oi.productid WHERE oi.orderid = $1 ORDER BY oi.orderitemid`, [orderid])).rows;
+     FROM orderitems oi JOIN products pr ON pr.productid = oi.productid WHERE oi.orderid = $1 AND ${LIVE_ITEM} ORDER BY oi.orderitemid`, [orderid])).rows;
   const lines = items.map(i => ({ title: i.title, quantity: i.quantity, unit_price: n(i.unit_price) }));
   const subtotal = o.subtotal !== null ? n(o.subtotal) : lines.reduce((s, l) => s + l.unit_price * l.quantity, 0);
   const discount = n(o.discount_amount);

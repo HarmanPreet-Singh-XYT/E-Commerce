@@ -16,6 +16,7 @@
     "@reduxjs/toolkit": "^2.13.0",
     "@stripe/react-stripe-js": "^7.0.1",
     "@stripe/stripe-js": "^10.2.1",
+    "@vercel/analytics": "^2.0.1",
     "axios": "^1.21.0",
     "framer-motion": "^14.9.0",
     "next": "^16.4.4",

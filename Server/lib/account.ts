@@ -65,9 +65,19 @@ export const exportAccount = async (userid: number) => {
  * still in flight, so nothing is lost mid-delivery.
  */
 export const deleteAccount = async (userid: number, password: string): Promise<void> => {
-  const u = (await client.query(`SELECT password, email, username, role FROM users WHERE userid = $1 AND deleted_at IS NULL`, [userid])).rows[0];
+  const u = (await client.query(`SELECT password FROM users WHERE userid = $1 AND deleted_at IS NULL`, [userid])).rows[0];
   if (!u || !(await passwordMatches(password, u.password))) throw new CheckoutError('FORBIDDEN', 'Password is incorrect');
+  await eraseAccount(userid);
+};
+
+/** The erasure itself, shared by the customer's own request (after a password check) and an admin acting on their behalf. */
+export const eraseAccount = async (userid: number): Promise<void> => {
+  const u = (await client.query(`SELECT email, username, role FROM users WHERE userid = $1 AND NOT is_guest AND deleted_at IS NULL`, [userid])).rows[0];
+  if (!u) throw new CheckoutError('NOT_FOUND', 'Account not found');
   if (u.role === 'admin') throw new CheckoutError('INVALID_STATE', 'Admin accounts must be demoted before they can be deleted');
+  if ((await client.query(`SELECT 1 FROM sellers WHERE userid = $1`, [userid])).rowCount) {
+    throw new CheckoutError('INVALID_STATE', 'This account has a seller profile. Please contact support to close your seller account first.');
+  }
   const open = await client.query(
     `SELECT 1 FROM orders WHERE userid = $1 AND orderstatus IN ('Pending','Confirmed','Processing','Shipped') LIMIT 1`, [userid]);
   if (open.rowCount) throw new CheckoutError('INVALID_STATE', 'You have orders that are still being fulfilled. Please wait until they are delivered or cancel them first.');

@@ -11,13 +11,15 @@
     "make-admin": "tsx scripts/make-admin.ts",
     "typecheck": "tsc --noEmit",
     "start": "node dist/index.js",
-    "test:db": "./scripts/test-db.sh"
+    "test:db": "./scripts/test-db.sh",
+    "uploads:to-s3": "tsx scripts/uploads-to-s3.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1164.0",
     "axios": "^1.21.0",
     "bcrypt": "^6.0.0",
     "body-parser": "^2.4.0",
@@ -32,6 +34,7 @@
     "pdfkit": "^0.20.2",
     "pg": "^8.23.1",
     "rate-limiter-flexible": "^11.2.3",
+    "sharp": "^0.34.5",
     "stripe": "^23.1.0"
   },
   "devDependencies": {

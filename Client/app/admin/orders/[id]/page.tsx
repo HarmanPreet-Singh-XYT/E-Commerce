@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { adminOrder, adminRefund, adminSetOrderStatus } from '@/app/api/admin';
+import { adminAddOrderNote, adminDeleteOrderNote, adminFixTracking, adminOrder, adminRefund, adminSetOrderStatus } from '@/app/api/admin';
 import { Badge, Button, Card, Notice, inputCls, money, run, when } from '@/components/Admin/ui';
 
 const NEXT: Record<string, string[]> = {
@@ -20,6 +20,8 @@ export default function AdminOrderDetail() {
   const [carrier, setCarrier] = useState('');
   const [refundAmount, setRefundAmount] = useState('');
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const [fix, setFix] = useState<{ tracking: string; carrier: string } | null>(null);
 
   const load = useCallback(async () => {
     const r = await adminOrder(orderId);
@@ -70,9 +72,17 @@ export default function AdminOrderDetail() {
           <Card title="History">
             <ol className="space-y-2 text-sm">
               {d.history.map((h: any, i: number) => (
-                <li key={i} className="flex flex-wrap items-center gap-2"><Badge value={h.status} /><span className="text-gray-500">{when(h.createdat)}</span>{h.note && <span className="text-gray-700">&mdash; {h.note}</span>}</li>
+                <li key={i} className={`flex flex-wrap items-center gap-2 ${h.internal ? 'rounded bg-amber-50 px-2 py-1' : ''}`}><Badge value={h.status} /><span className="text-gray-500">{when(h.createdat)}</span>{h.internal && <span className="text-xs font-medium text-amber-800">Internal note</span>}{h.note && <span className="text-gray-700">&mdash; {h.note}</span>}
+                  {h.internal && h.note && <button type="button" className="text-xs font-medium text-red-600 hover:underline" onClick={() => { if (confirm('Delete this note?')) act(() => adminDeleteOrderNote(orderId, h.historyid), 'Note deleted'); }}>Delete</button>}</li>
               ))}
             </ol>
+          </Card>
+          <Card title="Internal notes">
+            <form className="flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); act(async () => { const r = await adminAddOrderNote(orderId, note); if (r.status === 201) setNote(''); return r; }, 'Note added'); }}>
+              <input required maxLength={1000} aria-label="Internal note" className={`${inputCls} min-w-0 flex-1`} placeholder="Only admins can see this" value={note} onChange={e => setNote(e.target.value)} />
+              <Button disabled={busy}>Add note</Button>
+            </form>
+            <p className="mt-2 text-xs text-gray-500">Shown in the history above, highlighted. Customers and sellers never see these.</p>
           </Card>
           {d.returns.length > 0 && (
             <Card title="Returns" action={<Link href="/admin/returns" className="text-sm text-primary-700 hover:underline">Manage</Link>}>
@@ -89,7 +99,15 @@ export default function AdminOrderDetail() {
 
           <Card title="Fulfilment">
             <div className="space-y-3 text-sm">
-              {o.trackingnumber && <div>Tracking{o.carrier ? ` (${o.carrier})` : ''}: <span className="font-mono">{o.trackingnumber}</span></div>}
+              {o.trackingnumber && !fix && <div>Tracking{o.carrier ? ` (${o.carrier})` : ''}: <span className="font-mono">{o.trackingnumber}</span>
+                {['Processing', 'Shipped', 'Delivered'].includes(o.orderstatus) && <button type="button" className="ml-2 text-xs font-medium text-primary-700 hover:underline" onClick={() => setFix({ tracking: o.trackingnumber, carrier: o.carrier ?? '' })}>Edit</button>}</div>}
+              {fix && (
+                <form className="space-y-2" onSubmit={e => { e.preventDefault(); act(() => adminFixTracking(orderId, fix.tracking, fix.carrier || undefined), 'Tracking updated'); setFix(null); }}>
+                  <select aria-label="Carrier" className={`${inputCls} w-full`} value={fix.carrier} onChange={e => setFix({ ...fix, carrier: e.target.value })}><option value="">Carrier (optional)</option>{['UPS', 'FedEx', 'USPS', 'DHL', 'Royal Mail', 'Other'].map(c => <option key={c} value={c}>{c}</option>)}</select>
+                  <input required minLength={3} maxLength={100} aria-label="Tracking number" className={`${inputCls} w-full`} value={fix.tracking} onChange={e => setFix({ ...fix, tracking: e.target.value })} />
+                  <div className="flex gap-2"><Button disabled={busy}>Save tracking</Button><Button type="button" variant="ghost" onClick={() => setFix(null)}>Cancel</Button></div>
+                </form>
+              )}
               {NEXT[o.orderstatus]?.length ? (
                 <>
                   {NEXT[o.orderstatus].some(s => s === 'Shipped') && (<>

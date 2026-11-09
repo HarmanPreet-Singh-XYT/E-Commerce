@@ -1,3 +1,4 @@
+import { IMAGE_REF_MESSAGE, isImageRef } from '../lib/uploads';
 import { checkSchema, ParamSchema } from 'express-validator';
 
 const id = (where: 'params' | 'body' = 'params'): ParamSchema => ({
@@ -85,7 +86,7 @@ export const adminProductCreate = checkSchema({
   isNew: { in: ['body'], optional: true, isBoolean: true, toBoolean: true },
   isSale: { in: ['body'], optional: true, isBoolean: true, toBoolean: true },
   'images': { in: ['body'], isArray: { options: { min: 1, max: 10 } }, errorMessage: 'At least one image is required' },
-  'images.*.link': { in: ['body'], isURL: { options: { protocols: ['http', 'https'], require_protocol: true } }, isLength: { options: { max: 255 } }, errorMessage: 'Image links must be http(s) URLs' },
+  'images.*.link': { in: ['body'], custom: { options: isImageRef }, errorMessage: IMAGE_REF_MESSAGE },
   'images.*.alt': { in: ['body'], isString: true, trim: true, isLength: { options: { min: 1, max: 200 } } },
   'colors': { in: ['body'], optional: true, isArray: { options: { max: 20 } } },
   'colors.*.name': { in: ['body'], isString: true, trim: true, isLength: { options: { min: 1, max: 50 } } },

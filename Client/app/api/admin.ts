@@ -189,3 +189,22 @@ export async function adminSettings() { return adminRequest('get', '/settings');
 export async function adminSaveSettings(body: Record<string, number | string | null>) { return adminRequest('put', '/settings', body); }
 export async function adminAuditLog(p: { page?: number; q?: string }) { return adminRequest('get', `/audit-log${qs(p)}`); }
 export async function adminEmailLog(p: { page?: number; q?: string; status?: string }) { return adminRequest('get', `/email-log${qs(p)}`); }
+
+// ---- marketplace sellers
+export async function adminSeller(id: number) { return adminRequest('get', `/sellers/${id}`); }
+export async function adminSetSellerStatus(id: number, status: 'approved' | 'rejected' | 'suspended', note?: string) { return adminRequest('post', `/sellers/${id}/status`, { status, note }); }
+export async function adminSetSellerCommission(id: number, commission_percent: number | null) { return adminRequest('put', `/sellers/${id}/commission`, { commission_percent }); }
+export async function adminRecordPayout(id: number, p: { amount: number; method?: string; viaStripe?: boolean; reference?: string; note?: string }) { return adminRequest('post', `/sellers/${id}/payouts`, p); }
+
+// ---- completing create / read / update / delete
+export async function adminDeleteProduct(id: number) { return adminRequest('delete', `/products/${id}`); }
+export async function adminUpdateImage(imageId: number, alt: string) { return adminRequest('patch', `/images/${imageId}`, { alt }); }
+export async function adminFixTracking(orderId: number, trackingnumber: string, carrier?: string) { return adminRequest('patch', `/orders/${orderId}/tracking`, { trackingnumber, carrier }); }
+export async function adminAddOrderNote(orderId: number, note: string) { return adminRequest('post', `/orders/${orderId}/notes`, { note }); }
+export async function adminDeleteOrderNote(orderId: number, historyId: number) { return adminRequest('delete', `/orders/${orderId}/notes/${historyId}`); }
+export async function adminUnassignCoupon(couponId: number, userId: number) { return adminRequest('delete', `/coupons/${couponId}/assign/${userId}`); }
+export async function adminDeleteGiftCard(id: number) { return adminRequest('delete', `/gift-cards/${id}`); }
+export async function adminDeleteMessage(id: number) { return adminRequest('delete', `/messages/${id}`); }
+export async function adminEditCustomer(id: number, body: { username?: string; mobile_number?: string; email?: string; dob?: string }) { return adminRequest('patch', `/customers/${id}`, body); }
+export async function adminDeleteCustomer(id: number) { return adminRequest('delete', `/customers/${id}`); }
+export async function adminEditSeller(id: number, body: Record<string, unknown>) { return adminRequest('patch', `/sellers/${id}`, body); }

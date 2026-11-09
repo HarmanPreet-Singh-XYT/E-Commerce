@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { adminCategories, adminCreateProduct } from '@/app/api/admin';
 import { Button, Card, Notice, inputCls } from '@/components/Admin/ui';
+import ImageUpload from '@/components/Admin/ImageUpload';
 
 type Img = { link: string; alt: string };
 type Color = { name: string; class: string };
@@ -71,7 +72,9 @@ export default function NewProduct() {
         <div className="space-y-2">
           {images.map((im, i) => (
             <div key={i} className="flex flex-wrap gap-2">
-              <input required type="url" aria-label={`Image ${i + 1} link`} placeholder="https://..." className={`${inputCls} min-w-0 flex-1`} value={im.link} onChange={e => setImages(images.map((x, j) => j === i ? { ...x, link: e.target.value } : x))} />
+              {im.link && <img src={im.link} alt="" className="h-9 w-9 rounded border object-cover" />}
+              <ImageUpload onUploaded={url => setImages(images.map((x, j) => j === i ? { ...x, link: url } : x))} />
+              <input required type="text" aria-label={`Image ${i + 1} link`} placeholder="Image link (https://…)" maxLength={255} className={`${inputCls} min-w-0 flex-1`} value={im.link} onChange={e => setImages(images.map((x, j) => j === i ? { ...x, link: e.target.value } : x))} />
               <input required aria-label={`Image ${i + 1} description`} placeholder="Describe the image" maxLength={200} className={`${inputCls} w-56`} value={im.alt} onChange={e => setImages(images.map((x, j) => j === i ? { ...x, alt: e.target.value } : x))} />
               {images.length > 1 && <Button type="button" variant="ghost" onClick={() => setImages(images.filter((_, j) => j !== i))}>Remove</Button>}
             </div>

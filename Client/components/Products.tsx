@@ -1,3 +1,4 @@
+import { imgProps } from '@/Helpers/images';
 import { money, percentOff } from '@/components/Admin/format';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import Quickview from './ProductUi/Quickview';
@@ -97,7 +98,7 @@ const ProductCard = ({ product }:{ product:Product }) => {
         <div className="absolute top-2 right-2 bg-gray-800 text-white px-2 py-0.5 z-10 text-xs uppercase rounded-sm">Sold out</div>
       )}
       <div className={`relative transition-transform mb-1 duration-300 ${isHovered && 'scale-105'}`}>
-        <img className='min-w-[200px] min-h-[210px]' src={product.images.imglink} alt={product.title} />
+        <img className='min-w-[200px] min-h-[210px]' {...imgProps(product.images.imglink, '(min-width:1280px) 220px, (min-width:640px) 25vw, 50vw')} alt={product.title} />
         {isHovered && (
           <button
             className='absolute bottom-2 left-1/2 rounded-xl transform -translate-x-1/2 w-[100px] h-[30px] flex items-center justify-center bg-black/50 text-white text-sm uppercase transition-opacity duration-300'
