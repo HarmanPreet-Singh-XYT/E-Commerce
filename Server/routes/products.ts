@@ -104,7 +104,7 @@ async function review(productID:string){
 }
 async function getColors(productID:string){
     try {
-        const result = await client.query(`SELECT colorid,colorname,colorclass FROM productcolors WHERE productid = $1`,[productID])
+        const result = await client.query(`SELECT colorid,colorname,colorclass,(stock IS NULL OR stock > 0) AS instock FROM productcolors WHERE productid = $1 ORDER BY colorid`,[productID])
         if (result.rows.length === 0) {
             return [];
         }
@@ -116,7 +116,7 @@ async function getColors(productID:string){
 }
 async function getSizes(productID:string){
     try {
-        const result = await client.query(`SELECT sizeid,sizename,instock FROM productsizes WHERE productid = $1`,[productID])
+        const result = await client.query(`SELECT sizeid,sizename,(instock AND (stock IS NULL OR stock > 0)) AS instock FROM productsizes WHERE productid = $1 ORDER BY sizeid`,[productID])
         if (result.rows.length === 0) {
             return [];
         }
@@ -176,6 +176,8 @@ router.get('/product/:productID',productIDSchema,async (req:Request,res:Response
                 imgcollection:images,
                 colors:colors,
                 sizes:sizes,
+                // Colour + size pairs that are sold out, so the page can grey them out as the shopper chooses.
+                soldOut:(await client.query(`SELECT colorid, sizeid FROM product_variants WHERE productid = $1 AND stock = 0`,[productID])).rows.map((v:{colorid:number,sizeid:number})=>[v.colorid,v.sizeid]),
                 reviews,
                 ratingcounts
             }

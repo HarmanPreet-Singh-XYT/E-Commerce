@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 
 const NAV = [
   ['/seller', 'Dashboard'], ['/seller/orders', 'Orders'], ['/seller/products', 'Products'], ['/seller/products/new', 'Add product'],
-  ['/seller/returns', 'Returns'], ['/seller/earnings', 'Earnings'], ['/seller/reviews', 'Reviews'], ['/seller/profile', 'Profile'],
+  ['/seller/messages', 'Messages'], ['/seller/returns', 'Returns'], ['/seller/earnings', 'Earnings'], ['/seller/reviews', 'Reviews'], ['/seller/profile', 'Profile'],
 ] as const;
 
 export default async function SellerLayout({ children }: { children: React.ReactNode }) {

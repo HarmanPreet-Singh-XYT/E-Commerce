@@ -11,6 +11,7 @@ interface ProductColor {
     colorid: number;
     colorname: string;
     colorclass: string;
+    instock?: boolean;
 }
 interface propType {
     sizes:ProductSize[];
@@ -41,6 +42,7 @@ const Options = ({sizes,colors,selectedColor,setSelectedColor,selectedSize,setSe
 
             <RadioGroup
             value={selectedColor}
+            by="colorid"
             onChange={setSelectedColor}
             className="mt-2 flex items-center space-x-3"
             >
@@ -48,13 +50,15 @@ const Options = ({sizes,colors,selectedColor,setSelectedColor,selectedSize,setSe
                 <Radio
                 key={color.colorname}
                 value={color}
-                aria-label={color.colorname}
+                disabled={color.instock === false}
+                aria-label={color.instock === false ? `${color.colorname} (sold out)` : color.colorname}
                 className={({ focus, checked }) =>
                     classNames(
                     color.colorclass,
                     focus && checked ? 'ring-3 ring-offset-1' : '',
                     !focus && checked ? 'ring-2' : '',
-                    'relative -m-0.5 flex cursor-pointer items-center justify-center rounded-full p-0.5 focus:outline-hidden'
+                    color.instock === false ? 'opacity-30 cursor-not-allowed' : 'cursor-pointer',
+                    'relative -m-0.5 flex items-center justify-center rounded-full p-0.5 focus:outline-hidden'
                     )
                 }
                 >
@@ -78,6 +82,7 @@ const Options = ({sizes,colors,selectedColor,setSelectedColor,selectedSize,setSe
 
             <RadioGroup
             value={selectedSize}
+            by="sizeid"
             onChange={setSelectedSize}
             className="mt-2 grid grid-cols-4 gap-4"
             >

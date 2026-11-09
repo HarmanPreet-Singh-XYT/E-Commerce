@@ -102,7 +102,10 @@ test.describe('guest cart', () => {
     await page.goto('/about');
     await page.evaluate(() => localStorage.setItem('guestCart.v1', JSON.stringify([{ productID: 'x', quantity: -5 }, { nope: true }, null, 'junk'])));
     await page.reload();
-    await expect((await openCart(page)).getByRole('link', { name: 'Checkout as guest' })).toBeVisible();
+    // Nothing in it was a real line, so the cart is simply empty (and offers no checkout).
+    const cart = await openCart(page);
+    await expect(cart.getByText('Your cart is empty')).toBeVisible();
+    await expect(cart.getByRole('link', { name: 'Checkout as guest' })).toHaveCount(0);
     await page.evaluate(() => localStorage.setItem('guestCart.v1', '{not json'));
     await page.goto('/guest-cart-checkout');
     await expect(page.getByRole('heading', { name: 'Your cart is empty' })).toBeVisible();

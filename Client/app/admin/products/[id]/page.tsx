@@ -4,7 +4,7 @@ import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
   adminAddColor, adminAddImage, adminAddSize, adminCategories, adminDeleteColor, adminDeleteImage, adminDeleteSize, adminProduct, adminSaveDetails,
-  adminList, adminDeleteProduct, adminUpdateImage, adminSetPrimaryImage, adminUpdateColor, adminUpdateProduct, adminUpdateSize, adminAdjustStock, adminArchiveProduct,
+  adminList, adminDeleteProduct, adminUpdateImage, adminSetPrimaryImage, adminUpdateColor, adminUpdateProduct, adminUpdateSize, adminSetVariant, adminAdjustStock, adminArchiveProduct,
 } from '@/app/api/admin';
 import { Badge, Button, Card, Notice, inputCls, run } from '@/components/Admin/ui';
 import ImageUpload from '@/components/Admin/ImageUpload';
@@ -127,6 +127,7 @@ export default function EditProduct() {
               <li key={c.colorid} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className={`inline-block h-5 w-5 rounded-full border ${c.colorclass}`} aria-hidden />
                 <span className="w-24 truncate">{c.colorname}</span>
+                {(x => <label className="flex items-center gap-1 text-gray-700">Stock<input type="number" min={0} max={1000000} aria-label={`Colour stock for ${x.colorname}`} placeholder="not counted" key={`${x.colorid}-${x.stock}`} defaultValue={x.stock ?? ''} disabled={busy} className={`${inputCls} w-24`} onBlur={e => { const raw = e.target.value.trim(); const v = raw === '' ? null : Number(raw); if (v === (x.stock ?? null) || (v !== null && (!Number.isInteger(v) || v < 0))) { e.target.value = x.stock ?? ''; return; } act(() => adminUpdateColor(x.colorid, { stock: v }), 'Stock saved'); }} /></label>)(c)}
                 <Button variant="ghost" disabled={busy} onClick={() => { const n = prompt('New colour name', c.colorname); if (n && n.trim()) act(() => adminUpdateColor(c.colorid, { name: n.trim() }), 'Colour renamed'); }}>Rename</Button>
                 <Button variant="ghost" disabled={busy} onClick={() => { if (confirm(`Delete ${c.colorname}?`)) act(() => adminDeleteColor(c.colorid), 'Colour removed'); }}>Delete</Button>
               </li>
@@ -146,6 +147,7 @@ export default function EditProduct() {
               <li key={s.sizeid} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="w-16 font-medium">{s.sizename}</span>
                 <label className="flex items-center gap-1 text-gray-700"><input type="checkbox" checked={s.instock} disabled={busy} onChange={e => { const v = e.target.checked; setD((d0: any) => ({ ...d0, sizes: d0.sizes.map((x: any) => x.sizeid === s.sizeid ? { ...x, instock: v } : x) })); act(() => adminUpdateSize(s.sizeid, { inStock: v }), `${s.sizename} ${v ? 'available' : 'unavailable'}`); }} /> Available</label>
+                {(x => <label className="flex items-center gap-1 text-gray-700">Stock<input type="number" min={0} max={1000000} aria-label={`Size stock for ${x.sizename}`} placeholder="not counted" key={`${x.sizeid}-${x.stock}`} defaultValue={x.stock ?? ''} disabled={busy} className={`${inputCls} w-24`} onBlur={e => { const raw = e.target.value.trim(); const v = raw === '' ? null : Number(raw); if (v === (x.stock ?? null) || (v !== null && (!Number.isInteger(v) || v < 0))) { e.target.value = x.stock ?? ''; return; } act(() => adminUpdateSize(x.sizeid, { stock: v }), 'Stock saved'); }} /></label>)(s)}
                 <Button variant="ghost" disabled={busy} onClick={() => { if (confirm(`Delete size ${s.sizename}?`)) act(() => adminDeleteSize(s.sizeid), 'Size removed'); }}>Delete</Button>
               </li>
             ))}
@@ -157,7 +159,33 @@ export default function EditProduct() {
           </form>
         </Card>
       </div>
-      <p className="text-xs text-gray-500">Colours and sizes already in customers&rsquo; carts or past orders can&rsquo;t be deleted. Mark a size unavailable instead.</p>
+      {d.colors.length > 0 && d.sizes.length > 0 && (
+        <Card title="Stock by colour and size">
+          <p className="mb-3 text-sm text-gray-600">Count each pairing on its own (for example red in size M). Leave a box empty to count that pairing only through the product, colour and size stock above.</p>
+          <div className="overflow-x-auto">
+            <table className="text-sm">
+              <thead><tr><th className="pr-4 text-left font-medium text-gray-500">&nbsp;</th>{d.sizes.map((sz: any) => <th key={sz.sizeid} className="px-2 pb-2 text-left font-medium text-gray-700">{sz.sizename}</th>)}</tr></thead>
+              <tbody>
+                {d.colors.map((c: any) => (
+                  <tr key={c.colorid}>
+                    <th scope="row" className="pr-4 text-left font-medium text-gray-700">{c.colorname}</th>
+                    {d.sizes.map((sz: any) => {
+                      const cur = (d.variants ?? []).find((v: any) => v.colorid === c.colorid && v.sizeid === sz.sizeid)?.stock ?? null;
+                      return (
+                        <td key={sz.sizeid} className="px-2 py-1">
+                          <input type="number" min={0} max={1000000} placeholder="not counted" aria-label={`Stock for ${c.colorname}, size ${sz.sizename}`} key={`${c.colorid}-${sz.sizeid}-${cur}`} defaultValue={cur ?? ''} disabled={busy} className={`${inputCls} w-24`}
+                            onBlur={e => { const raw = e.target.value.trim(); const v = raw === '' ? null : Number(raw); if (v === cur || (v !== null && (!Number.isInteger(v) || v < 0))) { e.target.value = cur ?? ''; return; } act(() => adminSetVariant(pid, c.colorid, sz.sizeid, v), 'Stock saved'); }} />
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+      <p className="text-xs text-gray-500">Leave Stock empty to use only the product's stock; fill it in to count that colour or size separately. Colours and sizes already in customers&rsquo; carts or past orders can&rsquo;t be deleted. Mark a size unavailable instead.</p>
     </div>
   );
 }

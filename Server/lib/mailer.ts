@@ -294,6 +294,11 @@ export const sendContactToSupport = async (m: { id: number; name: string; email:
 export const sendSellerMail = (template: string, to: string, subject: string, body: string): Promise<boolean> =>
   accountMail(template, to, subject, `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#333">${body}</div>`);
 
+/** "You have a new message" mail for a customer or seller conversation. The text is escaped; `path` is where to read and answer it. */
+export const sendConversationMail = (to: string, from: string, subject: string, text: string, path: string): Promise<boolean> =>
+  sendSellerMail('conversation_message', to, `New message: ${subject}`.slice(0, 200),
+    `<p><strong>${esc(from)}</strong> wrote about <em>${esc(subject)}</em>:</p><blockquote style="margin:12px 0;padding:8px 14px;border-left:3px solid #ccc;white-space:pre-line">${esc(text.slice(0, 1000))}</blockquote><p><a href="${esc(sellerLink(path))}">Read and reply</a></p>`);
+
 export const sellerLink = (path: string) => `${siteUrl()}${path}`;
 
 /** Tells each seller which of their items were just ordered and where to find them. */

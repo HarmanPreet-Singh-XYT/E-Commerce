@@ -37,6 +37,9 @@ Welcome to the repository for our full-stack E-Commerce platform built using the
 - **Guest checkout & guest cart:** logged-out visitors can build a multi-item cart (kept in their browser, per colour/size, surviving reloads) and check out without an account. Each guest gets an isolated 2-hour session, the receipt goes to their email with a signed link to track the order, and no guest session can ever see another customer's data. If the visitor signs in instead, their cart is merged into their account.
 - **Accounts & privacy:** email confirmation before ordering, password changes need the current password, a reset signs out every session, and customers can download all their data or delete their account (orders are kept, anonymised, for accounting).
 - **Catalogue management:** admin UI to add products, archive/restore them (hidden from the store, order history kept) and manage categories.
+- **Size, colour and combination stock:** a size, a colour, or one colour + size pairing (for example red in size M) can carry its own count on top of the product's stock. Leave it empty and that option is not counted separately. Checkout takes from every count that applies, cancellations and returns give them all back, and a sold-out size, colour or pairing is greyed out on the product page as the shopper chooses. Admins and sellers set the counts in the product editor, including a colour-by-size grid.
+- **Seller storefront:** sellers add a logo, banner picture, tagline and shipping and returns information, shown on their public store page and used for its social preview.
+- **Messages:** shoppers can message a seller from a product page or the seller's store (about a product or one of their own orders). Sellers answer from **Seller → Messages**, admins can read every conversation and step in from **Admin → Seller chats**, and each new message is emailed to the other side. Messaging needs a confirmed email and is rate-limited.
 - **Shipping:** rates by destination country with free-shipping thresholds, plus carrier selection (UPS, FedEx, USPS, DHL, Royal Mail) with tracking links in emails and order pages.
 - **Documents & SEO:** PDF invoices, sitemap.xml, robots.txt, and server-rendered product metadata with schema.org structured data.
 - **Marketing:** abandoned-cart reminders to customers who opted in (one email per cart state).
@@ -84,7 +87,7 @@ npm install
    ```
    Migrations also grandfather existing customers as email-verified; accounts created afterwards must confirm their email before ordering.
 
-   Prefer a single plain-SQL file? `ecommerce.current.sql` is the same database with every migration (001 to 017) already applied, so it can be loaded directly with `psql -U postgres -d ecommerce -f ecommerce.current.sql` and needs no migration step.
+   Prefer a single plain-SQL file? `ecommerce.current.sql` is the same database with every migration (001 to 019) already applied, so it can be loaded directly with `psql -U postgres -d ecommerce -f ecommerce.current.sql` and needs no migration step.
 
 ### 5. Running in Development
 Start the Backend Express Server:
@@ -158,6 +161,7 @@ See `Server/.env.example` for the optional settings (`SHIPPING_FLAT`, `FREE_SHIP
 
 - The browser never talks to the API. The Next.js server calls it with a shared `API_SECRET` **and** the customer's session token (httpOnly cookie). The API decides who is acting from that token alone: a `userID` in a request body or URL is only accepted if it is the token owner's.
 - Sessions are revocable (`token_version`): a password change or reset signs out everything else.
+- On start-up the server checks its configuration. With `NODE_ENV=production` (set in `docker-compose.yml`) it refuses to start if `JWT_ENCRYPTION_KEY` (32+ characters), `API_SECRET` (24+) or `DB_PASS` are missing, left as the `your_...` examples, or the default `postgres`. Missing Stripe or SMTP settings only produce a warning in the log.
 - Admin access is a database role checked on every request, and every admin write is recorded in `admin_audit_log`.
 - Rate limits are per IP **and** per account/coupon/email for the things attackers guess. The visitor IP is forwarded by the Next server (`x-client-ip`) and trusted only on requests that carry the API secret.
 - **Deployment notes:** put the Next.js server behind a proxy/load balancer that overwrites `X-Forwarded-For`; keep the API on a private network reachable only from it; set `TRUST_PROXY` only for proxies you run; serve over HTTPS (the session cookie is `secure` in production).

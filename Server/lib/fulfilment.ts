@@ -6,6 +6,7 @@ import { toCents } from './pricing';
 import { round2 } from './sellers';
 import { notifyOrder } from './mailer';
 import { trackingUrl } from './carriers';
+import { restoreStock } from './stock';
 
 /**
  * Sellers ship their own items. The customer-facing order moves on by itself:
@@ -101,7 +102,7 @@ export const cancelSellerItems = async (sellerId: number, orderid: number, reaso
     if (o.paymentmethod === 'Card' && o.paymentstatus !== 'Confirmed' && o.paymentstatus !== 'Partially Refunded') throw new CheckoutError('INVALID_STATE', 'The payment has not cleared yet, so nothing can be refunded. Try again shortly.');
 
     const live = (await conn.query(
-      `SELECT oi.orderitemid, oi.productid, oi.quantity, oi.unit_price, oi.seller_id, oi.fulfilment_status, p.title
+      `SELECT oi.orderitemid, oi.productid, oi.quantity, oi.sizeid, oi.colorid, oi.unit_price, oi.seller_id, oi.fulfilment_status, p.title
        FROM orderitems oi JOIN products p ON p.productid = oi.productid WHERE oi.orderid = $1 AND oi.fulfilment_status <> 'Cancelled' FOR UPDATE OF oi`, [orderid])).rows;
     const mine = live.filter(i => i.seller_id === sellerId && i.fulfilment_status === 'Pending');
     if (!mine.length) throw new CheckoutError('INVALID_STATE', 'You have no unshipped items in this order to cancel.');
@@ -123,10 +124,7 @@ export const cancelSellerItems = async (sellerId: number, orderid: number, reaso
       `UPDATE orders SET subtotal = subtotal - $2, discount_amount = ROUND(discount_amount * (1 - $3::numeric), 2), tax_amount = ROUND(tax_amount * (1 - $3::numeric), 2), totalamount = GREATEST(0, totalamount - $4) WHERE orderid = $1`,
       [orderid, round2(gross(mine)), f, refund]);
     await conn.query(`UPDATE orderitems SET fulfilment_status = 'Cancelled', cancel_reason = $2 WHERE orderitemid = ANY($1::int[])`, [mine.map(i => i.orderitemid), reasonText]);
-    for (const i of mine) {
-      await conn.query(`UPDATE products SET stock = stock + $2 WHERE productid = $1`, [i.productid, i.quantity]);
-      await conn.query(`UPDATE productparams SET sold = GREATEST(COALESCE(sold, 0) - $2, 0) WHERE productid = $1`, [i.productid, i.quantity]);
-    }
+    await restoreStock(conn, mine);
     await conn.query(`INSERT INTO order_status_history (orderid, status, note) VALUES ($1, $2, $3)`, [orderid, o.orderstatus, `Seller cancelled ${mine.map(i => `${i.title} x${i.quantity}`).join(', ')}: ${reasonText}`]);
     refunded = refund;
     what = mine.map(i => `${i.title} × ${i.quantity}`).join(', ');

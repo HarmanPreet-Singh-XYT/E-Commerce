@@ -104,6 +104,8 @@ const CartCheckout = () => {
     const orderCreationError = useRef(false);
     const [loadError, setLoadError] = useState<string|null>(null);
     const [orderError, setOrderError] = useState<string|null>(null);
+    // Why the card form could not start. Only relevant while card is the chosen way to pay.
+    const [cardError, setCardError] = useState<string|null>(null);
     async function dataRequest(userID:number){
         const response = await checkoutCartProductDataHandler(userID);
         switch (response.status) {
@@ -145,7 +147,7 @@ const CartCheckout = () => {
         // A gift card that covers the whole order needs no card payment, so there is nothing to start.
         const ClientS: {clientSecret:string,error?:string} = cp.coveredRef.current ? {clientSecret:''} : await paymentGatewayCartHandler(userID,cp.couponRef.current,cp.giftRef.current);
         // Say why card payment is unavailable (out of stock, bad coupon...) instead of showing an empty payment area.
-        setOrderError(ClientS.error ?? null);
+        setCardError(ClientS.error ?? null);
         setClientSecret(ClientS.clientSecret);
         setloading(false);
     }
@@ -452,7 +454,7 @@ const CartCheckout = () => {
             </div>
             
             <div className="space-y-3">
-            {orderError && <p role='alert' className='text-sm font-medium text-red-600'>{orderError}</p>}
+            {(orderError || (onlinePayment && !cp.covered ? cardError : null)) && <p role='alert' className='text-sm font-medium text-red-600'>{orderError || cardError}</p>}
             {(!onlinePayment || cp.covered) && <button form='informational-form' disabled={!loggedIn} type="submit" className="flex w-full items-center justify-center rounded-lg bg-primary-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-800 focus:outline-hidden focus:ring-4  focus:ring-primary-300">Place Order</button>}
             </div>
             <div id='payment-integration' className={`payment-integration`}>

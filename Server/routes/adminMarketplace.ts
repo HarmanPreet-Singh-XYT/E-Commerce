@@ -4,6 +4,7 @@ import { client } from '../data/DB';
 import { toHttp } from '../lib/errors';
 import { badRequest } from '../lib/http';
 import { getConfig } from '../lib/config';
+import { listConversations, readConversation, reply, setClosed } from '../lib/conversations';
 import { recordPayout, sellerBalance, setSellerStatus } from '../lib/sellers';
 
 /** Seller approvals, commission and payouts. Mounted inside the admin router (already behind requireAdmin + audit log). */
@@ -11,6 +12,27 @@ const router = express.Router();
 const fail = (res: Response, err: unknown) => { const { status, body } = toHttp(err); res.status(status).json(body); };
 const check = (req: Request, res: Response) => { const v = validationResult(req); if (!v.isEmpty()) { badRequest(res, v); return false; } return true; };
 const id = { in: ['params' as const], isInt: { options: { min: 1, max: 2_147_483_647 } }, toInt: true as const };
+
+// Conversations between customers and sellers: the store can read any of them, step in, and close or reopen them.
+router.get('/conversations', checkSchema({ page: { in: ['query'], optional: true, isInt: { options: { min: 1 } }, toInt: true }, closed: { in: ['query'], optional: true, isBoolean: true, toBoolean: true } }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const d = matchedData(req);
+  try { res.json(await listConversations({ kind: 'admin' }, { page: d.page, closed: d.closed })); } catch (err) { fail(res, err); }
+});
+router.get('/conversations/:id', checkSchema({ id }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  try { res.json(await readConversation(matchedData(req).id, { kind: 'admin' })); } catch (err) { fail(res, err); }
+});
+router.post('/conversations/:id/reply', checkSchema({ id, body: { in: ['body'], isString: true, trim: true, isLength: { options: { min: 1, max: 2000 } }, errorMessage: 'Write a message (up to 2000 characters)' } }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const d = matchedData(req);
+  try { await reply(d.id, 'admin', d.body); res.status(201).json({ ok: true }); } catch (err) { fail(res, err); }
+});
+router.post('/conversations/:id/close', checkSchema({ id, closed: { in: ['body'], optional: true, isBoolean: true, toBoolean: true } }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const d = matchedData(req);
+  try { await setClosed(d.id, d.closed ?? true); res.json({ ok: true }); } catch (err) { fail(res, err); }
+});
 
 router.get('/sellers/:id', checkSchema({ id }), async (req: Request, res: Response) => {
   if (!check(req, res)) return;

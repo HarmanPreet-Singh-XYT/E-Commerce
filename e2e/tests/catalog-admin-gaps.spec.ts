@@ -209,9 +209,9 @@ test.describe('admin: product editor, customers, messages and exports', () => {
     await expect(row).toContainText('$45.00'); // 25 + 5 shipping + 15 COD fee
     await expect(row).toContainText('Confirmed');
     await row.getByRole('link').first().click();
-    await expect(page).toHaveURL(/\/admin\/orders\?q=/);
-    await expect(page.getByLabel('Search orders')).toHaveValue(c.email);
-    await expect(page.getByRole('row').filter({ hasText: c.email })).toHaveCount(1);
+    await expect(page).toHaveURL(/\/admin\/customers\/\d+$/);
+    await expect(page.getByText(c.email).first()).toBeVisible();
+    await expect(page.getByText('$45.00').first()).toBeVisible();
   });
 
   test('CSV exports download for admins, neutralise spreadsheet formulas, and are closed to everyone else', async ({ page, context, browser }) => {

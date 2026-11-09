@@ -13,6 +13,8 @@ const bad = (res: Response) => res.status(400).json({ error: 'Validation error' 
 const ok = (req: Request) => validationResult(req).isEmpty();
 const id = (where: 'params' | 'body' = 'params') => ({ in: [where as 'params'], isInt: { options: { min: 1, max: 2_147_483_647 } }, toInt: true as const });
 const str = (min: number, max: number, opt = false) => ({ in: ['body' as const], ...(opt ? { optional: { options: { values: 'undefined' as const } } } : {}), isString: true as const, trim: true as const, isLength: { options: { min, max } } });
+/** Optional stock count for a size or colour: a whole number, or null to stop tracking it separately. */
+const variantStock = { in: ['body' as const], optional: { options: { values: 'undefined' as const } }, custom: { options: (v: unknown) => v === null || (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 1_000_000) }, errorMessage: 'Stock must be a whole number, or empty' };
 const bool = (opt = true) => ({ in: ['body' as const], ...(opt ? { optional: true as const } : {}), isBoolean: true as const, toBoolean: true as const });
 
 /**
@@ -67,11 +69,18 @@ router.post('/products', adminProductCreate, async (req: Request, res: Response)
       await conn.query(
         `INSERT INTO productparams (productid, issale, isnew, isdiscount) VALUES ($1,$2,$3,$4)`,
         [id, d.isSale ?? false, d.isNew ?? true, Number(d.discount) < Number(d.price)]);
-      for (const c of (d.colors ?? []) as { name: string; class: string }[]) {
-        await conn.query(`INSERT INTO productcolors (productid, colorname, colorclass) VALUES ($1,$2,$3)`, [id, c.name, c.class]);
+      const colorIds: number[] = [];
+      for (const c of (d.colors ?? []) as { name: string; class: string; stock?: number | null }[]) {
+        colorIds.push((await conn.query(`INSERT INTO productcolors (productid, colorname, colorclass, stock) VALUES ($1,$2,$3,$4) RETURNING colorid`, [id, c.name, c.class, c.stock ?? null])).rows[0].colorid);
       }
-      for (const sz of (d.sizes ?? []) as { name: string; inStock?: boolean }[]) {
-        await conn.query(`INSERT INTO productsizes (productid, sizename, instock) VALUES ($1,$2,$3)`, [id, sz.name, sz.inStock ?? true]);
+      const sizeIds: number[] = [];
+      for (const sz of (d.sizes ?? []) as { name: string; inStock?: boolean; stock?: number | null }[]) {
+        sizeIds.push((await conn.query(`INSERT INTO productsizes (productid, sizename, instock, stock) VALUES ($1,$2,$3,$4) RETURNING sizeid`, [id, sz.name, sz.inStock ?? true, sz.stock ?? null])).rows[0].sizeid);
+      }
+      for (const v of (d.variants ?? []) as { color: number; size: number; stock: number }[]) {
+        if (colorIds[v.color] === undefined || sizeIds[v.size] === undefined) throw new CheckoutError('INVALID', 'A colour and size count refers to an option that does not exist.');
+        await conn.query(
+          `INSERT INTO product_variants (productid, colorid, sizeid, stock) VALUES ($1,$2,$3,$4) ON CONFLICT (colorid, sizeid) DO UPDATE SET stock = EXCLUDED.stock`, [id, colorIds[v.color], sizeIds[v.size], v.stock]);
       }
       return id;
     });
@@ -145,10 +154,11 @@ router.get('/products/:id', checkSchema({ id: id() }), async (req: Request, res:
     if (!p) return res.status(404).json({ error: 'Product not found' });
     const [images, colors, sizes] = await Promise.all([
       client.query(`SELECT imageid, imglink, imgalt, isprimary FROM productimages WHERE productid = $1 ORDER BY isprimary DESC, imageid`, [pid]),
-      client.query(`SELECT colorid, colorname, colorclass FROM productcolors WHERE productid = $1 ORDER BY colorid`, [pid]),
-      client.query(`SELECT sizeid, sizename, instock FROM productsizes WHERE productid = $1 ORDER BY sizeid`, [pid]),
+      client.query(`SELECT colorid, colorname, colorclass, stock FROM productcolors WHERE productid = $1 ORDER BY colorid`, [pid]),
+      client.query(`SELECT sizeid, sizename, instock, stock FROM productsizes WHERE productid = $1 ORDER BY sizeid`, [pid]),
     ]);
-    res.json({ product: p, images: images.rows, colors: colors.rows, sizes: sizes.rows });
+    const variants = (await client.query(`SELECT colorid, sizeid, stock FROM product_variants WHERE productid = $1`, [pid])).rows;
+    res.json({ product: p, images: images.rows, colors: colors.rows, sizes: sizes.rows, variants });
   } catch (err) { fail(res, err); }
 });
 
@@ -239,21 +249,21 @@ router.delete('/images/:id', checkSchema({ id: id() }), async (req: Request, res
 const inUse = async (col: 'colorid' | 'sizeid', value: number): Promise<boolean> =>
   ((await client.query(`SELECT (EXISTS (SELECT 1 FROM orderitems WHERE ${col} = $1) OR EXISTS (SELECT 1 FROM cartitems WHERE ${col} = $1)) AS used`, [value])).rows[0].used);
 
-router.post('/products/:id/colors', checkSchema({ id: id(), name: str(1, 50), class: str(1, 100) }), async (req: Request, res: Response) => {
+router.post('/products/:id/colors', checkSchema({ id: id(), name: str(1, 50), class: str(1, 100), stock: variantStock }), async (req: Request, res: Response) => {
   const v = validationResult(req);
   if (!v.isEmpty()) return badRequest(res, v);
   const d = matchedData(req);
   try {
     if (!(await client.query(`SELECT 1 FROM products WHERE productid = $1`, [d.id])).rowCount) return res.status(404).json({ error: 'Product not found' });
-    res.status(201).json({ colorid: (await client.query(`INSERT INTO productcolors (productid, colorname, colorclass) VALUES ($1,$2,$3) RETURNING colorid`, [d.id, d.name, d.class])).rows[0].colorid });
+    res.status(201).json({ colorid: (await client.query(`INSERT INTO productcolors (productid, colorname, colorclass, stock) VALUES ($1,$2,$3,$4) RETURNING colorid`, [d.id, d.name, d.class, d.stock ?? null])).rows[0].colorid });
   } catch (err) { fail(res, err); }
 });
-router.patch('/colors/:id', checkSchema({ id: id(), name: str(1, 50, true), class: str(1, 100, true) }), async (req: Request, res: Response) => {
+router.patch('/colors/:id', checkSchema({ id: id(), name: str(1, 50, true), class: str(1, 100, true), stock: variantStock }), async (req: Request, res: Response) => {
   const v = validationResult(req);
   if (!v.isEmpty()) return badRequest(res, v);
   const d = matchedData(req);
   try {
-    const r = await client.query(`UPDATE productcolors SET colorname = COALESCE($2, colorname), colorclass = COALESCE($3, colorclass) WHERE colorid = $1`, [d.id, d.name ?? null, d.class ?? null]);
+    const r = await client.query(`UPDATE productcolors SET colorname = COALESCE($2, colorname), colorclass = COALESCE($3, colorclass), stock = CASE WHEN $4 THEN $5::int ELSE stock END WHERE colorid = $1`, [d.id, d.name ?? null, d.class ?? null, 'stock' in req.body, d.stock ?? null]);
     if (!r.rowCount) return res.status(404).json({ error: 'Colour not found' });
     res.json({ message: 'Saved' });
   } catch (err) { fail(res, err); }
@@ -268,21 +278,21 @@ router.delete('/colors/:id', checkSchema({ id: id() }), async (req: Request, res
   } catch (err) { fail(res, err); }
 });
 
-router.post('/products/:id/sizes', checkSchema({ id: id(), name: str(1, 10), inStock: bool() }), async (req: Request, res: Response) => {
+router.post('/products/:id/sizes', checkSchema({ id: id(), name: str(1, 10), inStock: bool(), stock: variantStock }), async (req: Request, res: Response) => {
   const v = validationResult(req);
   if (!v.isEmpty()) return badRequest(res, v);
   const d = matchedData(req);
   try {
     if (!(await client.query(`SELECT 1 FROM products WHERE productid = $1`, [d.id])).rowCount) return res.status(404).json({ error: 'Product not found' });
-    res.status(201).json({ sizeid: (await client.query(`INSERT INTO productsizes (productid, sizename, instock) VALUES ($1,$2,$3) RETURNING sizeid`, [d.id, d.name, d.inStock ?? true])).rows[0].sizeid });
+    res.status(201).json({ sizeid: (await client.query(`INSERT INTO productsizes (productid, sizename, instock, stock) VALUES ($1,$2,$3,$4) RETURNING sizeid`, [d.id, d.name, d.inStock ?? true, d.stock ?? null])).rows[0].sizeid });
   } catch (err) { fail(res, err); }
 });
-router.patch('/sizes/:id', checkSchema({ id: id(), name: str(1, 10, true), inStock: bool() }), async (req: Request, res: Response) => {
+router.patch('/sizes/:id', checkSchema({ id: id(), name: str(1, 10, true), inStock: bool(), stock: variantStock }), async (req: Request, res: Response) => {
   const v = validationResult(req);
   if (!v.isEmpty()) return badRequest(res, v);
   const d = matchedData(req);
   try {
-    const r = await client.query(`UPDATE productsizes SET sizename = COALESCE($2, sizename), instock = COALESCE($3, instock) WHERE sizeid = $1`, [d.id, d.name ?? null, d.inStock ?? null]);
+    const r = await client.query(`UPDATE productsizes SET sizename = COALESCE($2, sizename), instock = COALESCE($3, instock), stock = CASE WHEN $4 THEN $5::int ELSE stock END WHERE sizeid = $1`, [d.id, d.name ?? null, d.inStock ?? null, 'stock' in req.body, d.stock ?? null]);
     if (!r.rowCount) return res.status(404).json({ error: 'Size not found' });
     res.json({ message: 'Saved' });
   } catch (err) { fail(res, err); }
@@ -294,6 +304,26 @@ router.delete('/sizes/:id', checkSchema({ id: id() }), async (req: Request, res:
     const r = await client.query(`DELETE FROM productsizes WHERE sizeid = $1`, [matchedData(req).id]);
     if (!r.rowCount) return res.status(404).json({ error: 'Size not found' });
     res.json({ message: 'Size removed' });
+  } catch (err) { fail(res, err); }
+});
+
+// Stock for one colour + size pair. A number counts that pair on its own; null stops counting it separately.
+router.put('/products/:id/variants', checkSchema({
+  id: id(), colorid: { in: ['body'], isInt: { options: { min: 1, max: 2_147_483_647 } }, toInt: true },
+  sizeid: { in: ['body'], isInt: { options: { min: 1, max: 2_147_483_647 } }, toInt: true },
+  stock: { in: ['body'], custom: { options: (v: unknown) => v === null || (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 1_000_000) }, errorMessage: 'Stock must be a whole number, or empty' },
+}), async (req: Request, res: Response) => {
+  const v = validationResult(req);
+  if (!v.isEmpty()) return badRequest(res, v);
+  const d = matchedData(req);
+  try {
+    const ok = (await client.query(
+      `SELECT (EXISTS (SELECT 1 FROM productcolors WHERE colorid = $2 AND productid = $1) AND EXISTS (SELECT 1 FROM productsizes WHERE sizeid = $3 AND productid = $1)) AS ok`, [d.id, d.colorid, d.sizeid])).rows[0].ok;
+    if (!ok) return res.status(404).json({ error: 'That colour and size do not belong to this product' });
+    if (d.stock === null) await client.query(`DELETE FROM product_variants WHERE colorid = $1 AND sizeid = $2`, [d.colorid, d.sizeid]);
+    else await client.query(
+      `INSERT INTO product_variants (productid, colorid, sizeid, stock) VALUES ($1,$2,$3,$4) ON CONFLICT (colorid, sizeid) DO UPDATE SET stock = EXCLUDED.stock`, [d.id, d.colorid, d.sizeid, d.stock]);
+    res.json({ message: 'Saved' });
   } catch (err) { fail(res, err); }
 });
 

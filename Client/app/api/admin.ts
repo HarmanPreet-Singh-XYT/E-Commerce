@@ -134,7 +134,7 @@ export async function adminDeleteImage(imageId: number) {
 export async function adminAddColor(id: number, name: string, cls: string) {
   return adminRequest('post', `/products/${id}/colors`, { name, class: cls });
 }
-export async function adminUpdateColor(colorId: number, d: { name?: string; class?: string }) {
+export async function adminUpdateColor(colorId: number, d: { name?: string; class?: string; stock?: number | null }) {
   return adminRequest('patch', `/colors/${colorId}`, d);
 }
 export async function adminDeleteColor(colorId: number) {
@@ -143,7 +143,7 @@ export async function adminDeleteColor(colorId: number) {
 export async function adminAddSize(id: number, name: string, inStock: boolean) {
   return adminRequest('post', `/products/${id}/sizes`, { name, inStock });
 }
-export async function adminUpdateSize(sizeId: number, d: { name?: string; inStock?: boolean }) {
+export async function adminUpdateSize(sizeId: number, d: { name?: string; inStock?: boolean; stock?: number | null }) {
   return adminRequest('patch', `/sizes/${sizeId}`, d);
 }
 export async function adminDeleteSize(sizeId: number) {
@@ -208,3 +208,7 @@ export async function adminDeleteMessage(id: number) { return adminRequest('dele
 export async function adminEditCustomer(id: number, body: { username?: string; mobile_number?: string; email?: string; dob?: string }) { return adminRequest('patch', `/customers/${id}`, body); }
 export async function adminDeleteCustomer(id: number) { return adminRequest('delete', `/customers/${id}`); }
 export async function adminEditSeller(id: number, body: Record<string, unknown>) { return adminRequest('patch', `/sellers/${id}`, body); }
+
+export async function adminSetVariant(id: number, colorid: number, sizeid: number, stock: number | null) {
+  return adminRequest('put', `/products/${id}/variants`, { colorid, sizeid, stock });
+}

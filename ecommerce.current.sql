@@ -322,6 +322,79 @@ ALTER SEQUENCE public.contact_queries_queryid_seq OWNED BY public.contact_querie
 
 
 --
+-- Name: conversation_messages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.conversation_messages (
+    messageid integer NOT NULL,
+    conversationid integer NOT NULL,
+    sender character varying(10) NOT NULL,
+    body text NOT NULL,
+    createdat timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT conversation_messages_sender_check CHECK (((sender)::text = ANY (ARRAY[('customer'::character varying)::text, ('seller'::character varying)::text, ('admin'::character varying)::text])))
+);
+
+
+--
+-- Name: conversation_messages_messageid_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.conversation_messages_messageid_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: conversation_messages_messageid_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.conversation_messages_messageid_seq OWNED BY public.conversation_messages.messageid;
+
+
+--
+-- Name: conversations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.conversations (
+    conversationid integer NOT NULL,
+    userid integer NOT NULL,
+    seller_id integer NOT NULL,
+    productid integer,
+    orderid integer,
+    subject character varying(200) NOT NULL,
+    createdat timestamp with time zone DEFAULT now() NOT NULL,
+    last_message_at timestamp with time zone DEFAULT now() NOT NULL,
+    customer_unread integer DEFAULT 0 NOT NULL,
+    seller_unread integer DEFAULT 0 NOT NULL,
+    closed_at timestamp with time zone
+);
+
+
+--
+-- Name: conversations_conversationid_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.conversations_conversationid_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: conversations_conversationid_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.conversations_conversationid_seq OWNED BY public.conversations.conversationid;
+
+
+--
 -- Name: coupons; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -645,6 +718,40 @@ ALTER SEQUENCE public.payments_paymentid_seq OWNED BY public.payments.paymentid;
 
 
 --
+-- Name: product_variants; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.product_variants (
+    variantid integer NOT NULL,
+    productid integer NOT NULL,
+    colorid integer NOT NULL,
+    sizeid integer NOT NULL,
+    stock integer NOT NULL,
+    CONSTRAINT product_variants_stock_check CHECK ((stock >= 0))
+);
+
+
+--
+-- Name: product_variants_variantid_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.product_variants_variantid_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: product_variants_variantid_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.product_variants_variantid_seq OWNED BY public.product_variants.variantid;
+
+
+--
 -- Name: productcolors; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -652,7 +759,9 @@ CREATE TABLE public.productcolors (
     colorid integer NOT NULL,
     productid integer,
     colorname character varying(50) NOT NULL,
-    colorclass character varying(50)
+    colorclass character varying(50),
+    stock integer,
+    CONSTRAINT productcolors_stock_check CHECK (((stock IS NULL) OR (stock >= 0)))
 );
 
 
@@ -797,7 +906,9 @@ CREATE TABLE public.productsizes (
     sizeid integer NOT NULL,
     productid integer,
     sizename character varying(10) NOT NULL,
-    instock boolean NOT NULL
+    instock boolean NOT NULL,
+    stock integer,
+    CONSTRAINT productsizes_stock_check CHECK (((stock IS NULL) OR (stock >= 0)))
 );
 
 
@@ -1026,6 +1137,10 @@ CREATE TABLE public.sellers (
     decision_note text,
     stripe_account_id character varying(64),
     stripe_ready boolean DEFAULT false NOT NULL,
+    banner_url character varying(500),
+    tagline character varying(160),
+    shipping_policy text,
+    return_policy text,
     CONSTRAINT sellers_commission_percent_check CHECK (((commission_percent IS NULL) OR ((commission_percent >= (0)::numeric) AND (commission_percent <= (100)::numeric)))),
     CONSTRAINT sellers_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('approved'::character varying)::text, ('rejected'::character varying)::text, ('suspended'::character varying)::text, ('closed'::character varying)::text])))
 );
@@ -1315,6 +1430,20 @@ ALTER TABLE ONLY public.contact_queries ALTER COLUMN queryid SET DEFAULT nextval
 
 
 --
+-- Name: conversation_messages messageid; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversation_messages ALTER COLUMN messageid SET DEFAULT nextval('public.conversation_messages_messageid_seq'::regclass);
+
+
+--
+-- Name: conversations conversationid; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations ALTER COLUMN conversationid SET DEFAULT nextval('public.conversations_conversationid_seq'::regclass);
+
+
+--
 -- Name: coupons couponid; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -1368,6 +1497,13 @@ ALTER TABLE ONLY public.orders ALTER COLUMN orderid SET DEFAULT nextval('public.
 --
 
 ALTER TABLE ONLY public.payments ALTER COLUMN paymentid SET DEFAULT nextval('public.payments_paymentid_seq'::regclass);
+
+
+--
+-- Name: product_variants variantid; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_variants ALTER COLUMN variantid SET DEFAULT nextval('public.product_variants_variantid_seq'::regclass);
 
 
 --
@@ -1608,6 +1744,18 @@ INSERT INTO public.categories (categoryid, name, slug, maincategory) VALUES (912
 
 
 --
+-- Data for Name: conversation_messages; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: conversations; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: coupons; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -1672,62 +1820,68 @@ INSERT INTO public.payments (paymentid, orderid, paymentmethod, paymentstatus, a
 
 
 --
+-- Data for Name: product_variants; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: productcolors; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000001, 34000034, 'Brown', 'bg-brown-500');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000002, 34000034, 'Black', 'bg-black');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000003, 34100034, 'White', 'bg-white');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000004, 34100034, 'Blue', 'bg-blue-500');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000005, 34200034, 'Gray', 'bg-gray-500');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000006, 34200034, 'Black', 'bg-black');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000007, 34300034, 'Black', 'bg-black');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000008, 34300034, 'Floral', 'bg-floral');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000009, 34400034, 'Brown', 'bg-brown-500');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000010, 34400034, 'Black', 'bg-black');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000011, 34500034, 'Black', 'bg-black');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000012, 34500034, 'Brown', 'bg-brown-500');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000013, 34600034, 'Black', 'bg-black');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000014, 34600034, 'Silver', 'bg-silver-500');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000015, 34700034, 'Red', 'bg-red-500');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000016, 34700034, 'Black', 'bg-black');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000017, 34800034, 'Brown', 'bg-brown-500');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000018, 34800034, 'Black', 'bg-black');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000019, 34900034, 'Black', 'bg-black');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000020, 34900034, 'Gray', 'bg-gray-500');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000021, 35000034, 'Black', 'bg-black');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000022, 35000034, 'Brown', 'bg-brown-500');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000023, 35100034, 'White', 'bg-white');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000024, 35100034, 'Gray', 'bg-gray-200');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (10000025, 35100034, 'Black', 'bg-gray-900');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000001, 20000001, 'Red', 'bg-red-400');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000002, 20000002, 'Pink', 'bg-pink-400');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000003, 20000003, 'Black', 'bg-black');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000004, 20000004, 'White', 'bg-white');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000005, 20000005, 'Blue', 'bg-blue-400');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000006, 20000006, 'Brown', 'bg-yellow-700');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000007, 20000007, 'Black', 'bg-black');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000008, 20000008, 'Grey', 'bg-gray-400');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000009, 20000009, 'White', 'bg-white');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000010, 20000010, 'Black', 'bg-black');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000011, 20000011, 'Gold', 'bg-yellow-500');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000012, 20000012, 'White', 'bg-white');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000013, 20000013, 'White', 'bg-white');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000014, 20000014, 'Black', 'bg-black');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000015, 20000015, 'Black', 'bg-black');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000016, 20000016, 'Brown', 'bg-yellow-700');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000017, 20000017, 'Brown', 'bg-yellow-700');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000018, 20000018, 'Silver', 'bg-gray-300');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000019, 20000019, 'Red', 'bg-red-400');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000020, 20000020, 'Black', 'bg-black');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000021, 20000021, 'Platinum', 'bg-gray-200');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000022, 20000022, 'Black', 'bg-black');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000023, 20000023, 'White', 'bg-white');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (20000024, 20000024, 'Rose Gold', 'bg-pink-300');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (30000025, 30000025, 'Blue', 'bg-blue-400');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (30000026, 30000026, 'Gray', 'bg-gray-400');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (30000027, 30000027, 'Pink', 'bg-pink-400');
-INSERT INTO public.productcolors (colorid, productid, colorname, colorclass) VALUES (30000028, 30000028, 'Brown', 'bg-yellow-700');
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000001, 34000034, 'Brown', 'bg-brown-500', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000002, 34000034, 'Black', 'bg-black', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000003, 34100034, 'White', 'bg-white', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000004, 34100034, 'Blue', 'bg-blue-500', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000005, 34200034, 'Gray', 'bg-gray-500', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000006, 34200034, 'Black', 'bg-black', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000007, 34300034, 'Black', 'bg-black', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000008, 34300034, 'Floral', 'bg-floral', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000009, 34400034, 'Brown', 'bg-brown-500', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000010, 34400034, 'Black', 'bg-black', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000011, 34500034, 'Black', 'bg-black', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000012, 34500034, 'Brown', 'bg-brown-500', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000013, 34600034, 'Black', 'bg-black', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000014, 34600034, 'Silver', 'bg-silver-500', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000015, 34700034, 'Red', 'bg-red-500', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000016, 34700034, 'Black', 'bg-black', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000017, 34800034, 'Brown', 'bg-brown-500', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000018, 34800034, 'Black', 'bg-black', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000019, 34900034, 'Black', 'bg-black', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000020, 34900034, 'Gray', 'bg-gray-500', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000021, 35000034, 'Black', 'bg-black', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000022, 35000034, 'Brown', 'bg-brown-500', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000023, 35100034, 'White', 'bg-white', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000024, 35100034, 'Gray', 'bg-gray-200', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (10000025, 35100034, 'Black', 'bg-gray-900', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000001, 20000001, 'Red', 'bg-red-400', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000002, 20000002, 'Pink', 'bg-pink-400', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000003, 20000003, 'Black', 'bg-black', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000004, 20000004, 'White', 'bg-white', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000005, 20000005, 'Blue', 'bg-blue-400', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000006, 20000006, 'Brown', 'bg-yellow-700', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000007, 20000007, 'Black', 'bg-black', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000008, 20000008, 'Grey', 'bg-gray-400', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000009, 20000009, 'White', 'bg-white', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000010, 20000010, 'Black', 'bg-black', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000011, 20000011, 'Gold', 'bg-yellow-500', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000012, 20000012, 'White', 'bg-white', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000013, 20000013, 'White', 'bg-white', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000014, 20000014, 'Black', 'bg-black', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000015, 20000015, 'Black', 'bg-black', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000016, 20000016, 'Brown', 'bg-yellow-700', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000017, 20000017, 'Brown', 'bg-yellow-700', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000018, 20000018, 'Silver', 'bg-gray-300', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000019, 20000019, 'Red', 'bg-red-400', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000020, 20000020, 'Black', 'bg-black', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000021, 20000021, 'Platinum', 'bg-gray-200', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000022, 20000022, 'Black', 'bg-black', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000023, 20000023, 'White', 'bg-white', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (20000024, 20000024, 'Rose Gold', 'bg-pink-300', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (30000025, 30000025, 'Blue', 'bg-blue-400', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (30000026, 30000026, 'Gray', 'bg-gray-400', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (30000027, 30000027, 'Pink', 'bg-pink-400', NULL);
+INSERT INTO public.productcolors (colorid, productid, colorname, colorclass, stock) VALUES (30000028, 30000028, 'Brown', 'bg-yellow-700', NULL);
 
 
 --
@@ -1872,76 +2026,76 @@ INSERT INTO public.products (productid, title, description, categoryid, price, d
 -- Data for Name: productsizes; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000001, 34000034, 'S', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000002, 34000034, 'M', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000003, 34000034, 'L', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000004, 34000034, 'XL', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000005, 34100034, 'S', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000006, 34100034, 'M', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000007, 34100034, 'L', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000008, 34100034, 'XL', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000009, 34200034, 'S', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000010, 34200034, 'M', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000011, 34200034, 'L', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000012, 34200034, 'XL', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000013, 34300034, 'S', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000014, 34300034, 'M', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000015, 34300034, 'L', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000016, 34300034, 'XL', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000017, 34400034, '7', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000018, 34400034, '8', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000019, 34400034, '9', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000020, 34400034, '10', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000021, 34500034, 'One Size', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000022, 34600034, 'One Size', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000023, 34700034, '7', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000024, 34700034, '8', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000025, 34700034, '9', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000026, 34700034, '10', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000027, 34800034, 'S', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000028, 34800034, 'M', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000029, 34800034, 'L', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000030, 34800034, 'XL', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000031, 34900034, '7', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000032, 34900034, '8', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000033, 34900034, '9', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000034, 34900034, '10', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000035, 35000034, '7', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000036, 35000034, '8', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000037, 35000034, '9', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000038, 35000034, '10', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000039, 35100034, 'S', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000040, 35100034, 'M', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000041, 35100034, 'L', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (10000042, 35100034, 'XL', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000001, 20000001, 'S', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000002, 20000002, 'M', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000003, 20000003, 'L', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000004, 20000004, 'XL', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000005, 20000005, 'XXL', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000006, 20000006, 'M', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000007, 20000007, 'L', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000008, 20000008, 'XL', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000009, 20000009, '10', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000010, 20000010, '9', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000011, 20000011, '8', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000012, 20000012, '7', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000013, 20000013, '10', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000014, 20000014, '9', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000015, 20000015, '8', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000016, 20000016, '7', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000017, 20000017, 'Default', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000018, 20000018, 'Default', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000019, 20000019, 'Default', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000020, 20000020, 'Default', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000021, 20000021, '6', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000022, 20000022, '7', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000023, 20000023, 'Default', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (20000024, 20000024, 'Default', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (30000025, 30000025, 'S', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (30000026, 30000026, 'M', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (30000027, 30000027, 'L', true);
-INSERT INTO public.productsizes (sizeid, productid, sizename, instock) VALUES (30000028, 30000028, 'XL', true);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000001, 34000034, 'S', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000002, 34000034, 'M', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000003, 34000034, 'L', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000004, 34000034, 'XL', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000005, 34100034, 'S', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000006, 34100034, 'M', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000007, 34100034, 'L', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000008, 34100034, 'XL', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000009, 34200034, 'S', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000010, 34200034, 'M', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000011, 34200034, 'L', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000012, 34200034, 'XL', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000013, 34300034, 'S', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000014, 34300034, 'M', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000015, 34300034, 'L', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000016, 34300034, 'XL', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000017, 34400034, '7', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000018, 34400034, '8', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000019, 34400034, '9', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000020, 34400034, '10', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000021, 34500034, 'One Size', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000022, 34600034, 'One Size', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000023, 34700034, '7', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000024, 34700034, '8', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000025, 34700034, '9', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000026, 34700034, '10', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000027, 34800034, 'S', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000028, 34800034, 'M', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000029, 34800034, 'L', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000030, 34800034, 'XL', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000031, 34900034, '7', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000032, 34900034, '8', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000033, 34900034, '9', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000034, 34900034, '10', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000035, 35000034, '7', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000036, 35000034, '8', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000037, 35000034, '9', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000038, 35000034, '10', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000039, 35100034, 'S', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000040, 35100034, 'M', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000041, 35100034, 'L', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (10000042, 35100034, 'XL', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000001, 20000001, 'S', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000002, 20000002, 'M', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000003, 20000003, 'L', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000004, 20000004, 'XL', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000005, 20000005, 'XXL', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000006, 20000006, 'M', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000007, 20000007, 'L', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000008, 20000008, 'XL', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000009, 20000009, '10', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000010, 20000010, '9', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000011, 20000011, '8', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000012, 20000012, '7', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000013, 20000013, '10', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000014, 20000014, '9', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000015, 20000015, '8', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000016, 20000016, '7', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000017, 20000017, 'Default', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000018, 20000018, 'Default', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000019, 20000019, 'Default', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000020, 20000020, 'Default', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000021, 20000021, '6', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000022, 20000022, '7', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000023, 20000023, 'Default', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (20000024, 20000024, 'Default', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (30000025, 30000025, 'S', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (30000026, 30000026, 'M', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (30000027, 30000027, 'L', true, NULL);
+INSERT INTO public.productsizes (sizeid, productid, sizename, instock, stock) VALUES (30000028, 30000028, 'XL', true, NULL);
 
 
 --
@@ -1989,6 +2143,8 @@ INSERT INTO public.schema_migrations (name, applied_at) VALUES ('014_marketplace
 INSERT INTO public.schema_migrations (name, applied_at) VALUES ('015_marketplace_completion.sql', '2026-11-08 04:00:45.341354');
 INSERT INTO public.schema_migrations (name, applied_at) VALUES ('016_admin_seller_crud.sql', '2026-11-08 04:07:11.127583');
 INSERT INTO public.schema_migrations (name, applied_at) VALUES ('017_banner_active.sql', '2026-11-08 04:09:08.804726');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('018_variants_messaging_storefront.sql', '2026-11-09 03:49:22.428861');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('019_variant_stock.sql', '2026-11-09 04:23:15.696195');
 
 
 --
@@ -2001,9 +2157,9 @@ INSERT INTO public.schema_migrations (name, applied_at) VALUES ('017_banner_acti
 -- Data for Name: sellers; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode, userid, status, commission_percent, payout_details, applied_at, decided_at, decision_note, stripe_account_id, stripe_ready) VALUES (1, 'John Doe', 'johndoe@example.com', 'password123', '1234567890', 'Doe Electronics', 'TX12345678', 'REG123456', 'http://doeelectronics.example.com', 'Leading supplier of electronic gadgets.', 'http://doeelectronics.example.com/profile.jpg', '2023-01-15', 4.50, '123 Main St', 'Suite 100', 'New York', 'NY', 'USA', '10001', NULL, 'approved', NULL, NULL, '2026-11-08 04:00:45.272757+00', NULL, NULL, NULL, false);
-INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode, userid, status, commission_percent, payout_details, applied_at, decided_at, decision_note, stripe_account_id, stripe_ready) VALUES (2, 'Jane Smith', 'janesmith@example.com', 'password456', '0987654321', 'Smith Fashion', 'TX87654321', 'REG654321', 'http://smithfashion.example.com', 'High-quality fashion apparel and accessories.', 'http://smithfashion.example.com/profile.jpg', '2022-03-10', 4.80, '456 Market St', '', 'San Francisco', 'CA', 'USA', '94105', NULL, 'approved', NULL, NULL, '2026-11-08 04:00:45.272757+00', NULL, NULL, NULL, false);
-INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode, userid, status, commission_percent, payout_details, applied_at, decided_at, decision_note, stripe_account_id, stripe_ready) VALUES (3, 'Alice Johnson', 'alicejohnson@example.com', 'password789', '5555555555', 'Johnson Home Goods', 'TX11223344', 'REG112233', 'http://johnsonhomegoods.example.com', 'Home goods and furniture.', 'http://johnsonhomegoods.example.com/profile.jpg', '2021-07-22', 4.30, '789 Broadway', 'Apt 5', 'Los Angeles', 'CA', 'USA', '90001', NULL, 'approved', NULL, NULL, '2026-11-08 04:00:45.272757+00', NULL, NULL, NULL, false);
+INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode, userid, status, commission_percent, payout_details, applied_at, decided_at, decision_note, stripe_account_id, stripe_ready, banner_url, tagline, shipping_policy, return_policy) VALUES (1, 'John Doe', 'johndoe@example.com', 'password123', '1234567890', 'Doe Electronics', 'TX12345678', 'REG123456', 'http://doeelectronics.example.com', 'Leading supplier of electronic gadgets.', 'http://doeelectronics.example.com/profile.jpg', '2023-01-15', 4.50, '123 Main St', 'Suite 100', 'New York', 'NY', 'USA', '10001', NULL, 'approved', NULL, NULL, '2026-11-08 04:00:45.272757+00', NULL, NULL, NULL, false, NULL, NULL, NULL, NULL);
+INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode, userid, status, commission_percent, payout_details, applied_at, decided_at, decision_note, stripe_account_id, stripe_ready, banner_url, tagline, shipping_policy, return_policy) VALUES (2, 'Jane Smith', 'janesmith@example.com', 'password456', '0987654321', 'Smith Fashion', 'TX87654321', 'REG654321', 'http://smithfashion.example.com', 'High-quality fashion apparel and accessories.', 'http://smithfashion.example.com/profile.jpg', '2022-03-10', 4.80, '456 Market St', '', 'San Francisco', 'CA', 'USA', '94105', NULL, 'approved', NULL, NULL, '2026-11-08 04:00:45.272757+00', NULL, NULL, NULL, false, NULL, NULL, NULL, NULL);
+INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode, userid, status, commission_percent, payout_details, applied_at, decided_at, decision_note, stripe_account_id, stripe_ready, banner_url, tagline, shipping_policy, return_policy) VALUES (3, 'Alice Johnson', 'alicejohnson@example.com', 'password789', '5555555555', 'Johnson Home Goods', 'TX11223344', 'REG112233', 'http://johnsonhomegoods.example.com', 'Home goods and furniture.', 'http://johnsonhomegoods.example.com/profile.jpg', '2021-07-22', 4.30, '789 Broadway', 'Apt 5', 'Los Angeles', 'CA', 'USA', '90001', NULL, 'approved', NULL, NULL, '2026-11-08 04:00:45.272757+00', NULL, NULL, NULL, false, NULL, NULL, NULL, NULL);
 
 
 --
@@ -2107,6 +2263,20 @@ SELECT pg_catalog.setval('public.contact_queries_queryid_seq', 1, false);
 
 
 --
+-- Name: conversation_messages_messageid_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.conversation_messages_messageid_seq', 1, false);
+
+
+--
+-- Name: conversations_conversationid_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.conversations_conversationid_seq', 1, false);
+
+
+--
 -- Name: coupons_couponid_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
@@ -2160,6 +2330,13 @@ SELECT pg_catalog.setval('public.orders_orderid_seq', 16176577, true);
 --
 
 SELECT pg_catalog.setval('public.payments_paymentid_seq', 86243815, true);
+
+
+--
+-- Name: product_variants_variantid_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.product_variants_variantid_seq', 1, false);
 
 
 --
@@ -2348,6 +2525,22 @@ ALTER TABLE ONLY public.contact_queries
 
 
 --
+-- Name: conversation_messages conversation_messages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversation_messages
+    ADD CONSTRAINT conversation_messages_pkey PRIMARY KEY (messageid);
+
+
+--
+-- Name: conversations conversations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations
+    ADD CONSTRAINT conversations_pkey PRIMARY KEY (conversationid);
+
+
+--
 -- Name: coupons coupons_code_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2425,6 +2618,22 @@ ALTER TABLE ONLY public.orders
 
 ALTER TABLE ONLY public.payments
     ADD CONSTRAINT payments_pkey PRIMARY KEY (paymentid);
+
+
+--
+-- Name: product_variants product_variants_colorid_sizeid_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_variants
+    ADD CONSTRAINT product_variants_colorid_sizeid_key UNIQUE (colorid, sizeid);
+
+
+--
+-- Name: product_variants product_variants_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_variants
+    ADD CONSTRAINT product_variants_pkey PRIMARY KEY (variantid);
 
 
 --
@@ -2610,6 +2819,27 @@ CREATE INDEX checkout_sessions_created_idx ON public.checkout_sessions USING btr
 
 
 --
+-- Name: conversation_messages_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX conversation_messages_idx ON public.conversation_messages USING btree (conversationid, messageid);
+
+
+--
+-- Name: conversations_seller_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX conversations_seller_idx ON public.conversations USING btree (seller_id, last_message_at DESC);
+
+
+--
+-- Name: conversations_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX conversations_user_idx ON public.conversations USING btree (userid, last_message_at DESC);
+
+
+--
 -- Name: giftcards_code_uniq; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2656,6 +2886,13 @@ CREATE INDEX orders_userid_idx ON public.orders USING btree (userid);
 --
 
 CREATE UNIQUE INDEX payments_gateway_id_uniq ON public.payments USING btree (paymentgateway_id) WHERE (paymentgateway_id IS NOT NULL);
+
+
+--
+-- Name: product_variants_product_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX product_variants_product_idx ON public.product_variants USING btree (productid);
 
 
 --
@@ -2819,6 +3056,46 @@ ALTER TABLE ONLY public.checkout_sessions
 
 
 --
+-- Name: conversation_messages conversation_messages_conversationid_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversation_messages
+    ADD CONSTRAINT conversation_messages_conversationid_fkey FOREIGN KEY (conversationid) REFERENCES public.conversations(conversationid) ON DELETE CASCADE;
+
+
+--
+-- Name: conversations conversations_orderid_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations
+    ADD CONSTRAINT conversations_orderid_fkey FOREIGN KEY (orderid) REFERENCES public.orders(orderid) ON DELETE SET NULL;
+
+
+--
+-- Name: conversations conversations_productid_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations
+    ADD CONSTRAINT conversations_productid_fkey FOREIGN KEY (productid) REFERENCES public.products(productid) ON DELETE SET NULL;
+
+
+--
+-- Name: conversations conversations_seller_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations
+    ADD CONSTRAINT conversations_seller_id_fkey FOREIGN KEY (seller_id) REFERENCES public.sellers(seller_id) ON DELETE CASCADE;
+
+
+--
+-- Name: conversations conversations_userid_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations
+    ADD CONSTRAINT conversations_userid_fkey FOREIGN KEY (userid) REFERENCES public.users(userid) ON DELETE CASCADE;
+
+
+--
 -- Name: order_status_history order_status_history_changed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2880,6 +3157,30 @@ ALTER TABLE ONLY public.orders
 
 ALTER TABLE ONLY public.payments
     ADD CONSTRAINT payments_orderid_fkey FOREIGN KEY (orderid) REFERENCES public.orders(orderid) ON DELETE CASCADE;
+
+
+--
+-- Name: product_variants product_variants_colorid_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_variants
+    ADD CONSTRAINT product_variants_colorid_fkey FOREIGN KEY (colorid) REFERENCES public.productcolors(colorid) ON DELETE CASCADE;
+
+
+--
+-- Name: product_variants product_variants_productid_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_variants
+    ADD CONSTRAINT product_variants_productid_fkey FOREIGN KEY (productid) REFERENCES public.products(productid) ON DELETE CASCADE;
+
+
+--
+-- Name: product_variants product_variants_sizeid_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_variants
+    ADD CONSTRAINT product_variants_sizeid_fkey FOREIGN KEY (sizeid) REFERENCES public.productsizes(sizeid) ON DELETE CASCADE;
 
 
 --

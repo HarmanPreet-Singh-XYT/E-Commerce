@@ -10,8 +10,9 @@ import { updateReturn } from '../lib/orders';
 import { refreshConnectStatus, startOnboarding } from '../lib/connect';
 import { requireActiveSeller, requireSellerProfile } from '../middleware/sellerAuth';
 import { REFUND_SHARE } from '../lib/sql';
-import { uploadHandlers } from '../lib/uploads';
+import { IMAGE_REF_MESSAGE, isImageRef, uploadHandlers } from '../lib/uploads';
 import { productEditing } from './productEditing';
+import { assertAccess, listConversations, readConversation, reply, setClosed } from '../lib/conversations';
 import { PHONE_RE } from '../validators/addressRules';
 
 /**
@@ -33,6 +34,16 @@ const profileFields = {
   payout_details: optStr(1000),
 };
 
+/** Public storefront details. Sent as '' to clear a field; only fields present in the request are touched. */
+const imageField = { in: ['body' as const], optional: { options: { values: 'undefined' as const } }, custom: { options: (v: unknown) => v === '' || isImageRef(v) }, errorMessage: IMAGE_REF_MESSAGE };
+const storefrontFields = {
+  tagline: { in: ['body' as const], optional: { options: { values: 'undefined' as const } }, isString: true as const, trim: true as const, isLength: { options: { max: 160 } }, errorMessage: 'The tagline can be up to 160 characters' },
+  shipping_policy: { in: ['body' as const], optional: { options: { values: 'undefined' as const } }, isString: true as const, trim: true as const, isLength: { options: { max: 2000 } }, errorMessage: 'Shipping information can be up to 2000 characters' },
+  return_policy: { in: ['body' as const], optional: { options: { values: 'undefined' as const } }, isString: true as const, trim: true as const, isLength: { options: { max: 2000 } }, errorMessage: 'Return information can be up to 2000 characters' },
+  profile_image_url: imageField,
+  banner_url: imageField,
+};
+
 router.post('/apply', checkSchema(profileFields), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
   const d = matchedData(req);
@@ -46,14 +57,14 @@ router.use(requireSellerProfile);
 router.get('/me', async (req: Request, res: Response) => {
   try {
     const s = (await client.query(
-      `SELECT seller_id, company_name, name, email, phone_number, store_url, business_description, payout_details, status, applied_at, decided_at, decision_note,
+      `SELECT seller_id, company_name, name, email, phone_number, store_url, business_description, payout_details, tagline, shipping_policy, return_policy, profile_image_url, banner_url, status, applied_at, decided_at, decision_note,
               COALESCE(commission_percent, $2) AS commission_percent, (commission_percent IS NOT NULL) AS custom_commission
        FROM sellers WHERE seller_id = $1`, [req.sellerId, getConfig().commissionPercent])).rows[0];
     res.json({ seller: s, balance: req.sellerStatus === 'approved' || req.sellerStatus === 'suspended' ? await sellerBalance(req.sellerId as number) : null });
   } catch (err) { fail(res, err); }
 });
 
-router.patch('/me', checkSchema(Object.fromEntries(Object.entries(profileFields).map(([k, v]) => [k, { ...v, optional: { options: { values: 'undefined' } } }])) as never), async (req: Request, res: Response) => {
+router.patch('/me', checkSchema({ ...Object.fromEntries(Object.entries(profileFields).map(([k, v]) => [k, { ...v, optional: (v as { optional?: unknown }).optional ?? { options: { values: 'undefined' } } }])), ...storefrontFields } as never), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
   const d = matchedData(req);
   try {
@@ -61,11 +72,36 @@ router.patch('/me', checkSchema(Object.fromEntries(Object.entries(profileFields)
       `UPDATE sellers SET company_name = COALESCE($2, company_name), business_description = COALESCE($3, business_description), phone_number = COALESCE($4, phone_number),
               store_url = COALESCE($5, store_url), payout_details = COALESCE($6, payout_details) WHERE seller_id = $1`,
       [req.sellerId, d.company_name ?? null, d.business_description ?? null, d.phone_number ?? null, d.store_url ?? null, d.payout_details ?? null]);
+    for (const k of Object.keys(storefrontFields)) {
+      if (req.body[k] !== undefined) await client.query(`UPDATE sellers SET ${k} = $2 WHERE seller_id = $1`, [req.sellerId, d[k] === '' ? null : d[k]]);
+    }
     res.json({ ok: true });
   } catch (err) { fail(res, err); }
 });
 
 router.use(requireActiveSeller);
+
+// Conversations with customers. Suspended and closed sellers can still read; only an approved seller can answer.
+const approvedOnly = (req: Request, res: Response, next: express.NextFunction) => (req.sellerStatus === 'approved' ? next() : res.status(403).json({ error: 'Your seller account is not active.' }));
+const mine = (req: Request) => ({ kind: 'seller' as const, sellerId: req.sellerId as number });
+router.get('/conversations', checkSchema({ page: pageQ }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  try { res.json(await listConversations(mine(req), { page: matchedData(req).page })); } catch (err) { fail(res, err); }
+});
+router.get('/conversations/:id', checkSchema({ id: idParam }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  try { res.json(await readConversation(matchedData(req).id, mine(req))); } catch (err) { fail(res, err); }
+});
+router.post('/conversations/:id/reply', approvedOnly, checkSchema({ id: idParam, body: { in: ['body'], isString: true, trim: true, isLength: { options: { min: 1, max: 2000 } }, errorMessage: 'Write a message (up to 2000 characters)' } }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const d = matchedData(req);
+  try { await assertAccess(d.id, mine(req)); await reply(d.id, 'seller', d.body); res.status(201).json({ ok: true }); } catch (err) { fail(res, err); }
+});
+router.post('/conversations/:id/close', approvedOnly, checkSchema({ id: idParam, closed: { in: ['body'], optional: true, isBoolean: true, toBoolean: true } }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const d = matchedData(req);
+  try { await assertAccess(d.id, mine(req)); await setClosed(d.id, d.closed ?? true); res.json({ ok: true }); } catch (err) { fail(res, err); }
+});
 
 // Product photos. Only an active seller may upload.
 router.post('/uploads/image', (req: Request, res: Response, next) => (req.sellerStatus === 'approved' ? next() : res.status(403).json({ error: 'Your seller account is not active.' })), ...uploadHandlers);

@@ -14,10 +14,11 @@ export async function adminAddImage(id: number, link: string, alt: string, prima
 export async function adminSetPrimaryImage(imageId: number) { return sellerRequest('post', `/images/${imageId}/primary`, {}); }
 export async function adminDeleteImage(imageId: number) { return sellerRequest('delete', `/images/${imageId}`); }
 export async function adminAddColor(id: number, name: string, cls: string) { return sellerRequest('post', `/products/${id}/colors`, { name, class: cls }); }
-export async function adminUpdateColor(colorId: number, d: { name?: string; class?: string }) { return sellerRequest('patch', `/colors/${colorId}`, d); }
+export async function adminUpdateColor(colorId: number, d: { name?: string; class?: string; stock?: number | null }) { return sellerRequest('patch', `/colors/${colorId}`, d); }
 export async function adminDeleteColor(colorId: number) { return sellerRequest('delete', `/colors/${colorId}`); }
 export async function adminAddSize(id: number, name: string, inStock: boolean) { return sellerRequest('post', `/products/${id}/sizes`, { name, inStock }); }
-export async function adminUpdateSize(sizeId: number, d: { name?: string; inStock?: boolean }) { return sellerRequest('patch', `/sizes/${sizeId}`, d); }
+export async function adminUpdateSize(sizeId: number, d: { name?: string; inStock?: boolean; stock?: number | null }) { return sellerRequest('patch', `/sizes/${sizeId}`, d); }
 export async function adminDeleteSize(sizeId: number) { return sellerRequest('delete', `/sizes/${sizeId}`); }
 export async function adminDeleteProduct(id: number) { return sellerRequest('delete', `/products/${id}`); }
 export async function adminUpdateImage(imageId: number, alt: string) { return sellerRequest('patch', `/images/${imageId}`, { alt }); }
+export async function adminSetVariant(id: number, colorid: number, sizeid: number, stock: number | null) { return sellerRequest('put', `/products/${id}/variants`, { colorid, sizeid, stock }); }

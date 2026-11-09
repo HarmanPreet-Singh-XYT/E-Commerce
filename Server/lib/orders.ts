@@ -57,6 +57,9 @@ export const quote = async (
 ): Promise<Quote> => {
   const lines: Quote['lines'] = [];
   const wanted = new Map<number, number>();
+  const wantedSize = new Map<number, number>();
+  const wantedColor = new Map<number, number>();
+  const wantedCombo = new Map<string, number>();
   for (const it of p.items) {
     if (!Number.isInteger(it.quantity) || it.quantity < 1 || it.quantity > MAX_LINE_QUANTITY) throw new CheckoutError('PRODUCT_NOT_FOUND', 'Invalid quantity');
     const { rows } = await db.query(
@@ -64,7 +67,10 @@ export const quote = async (
               (SELECT COUNT(*) FROM productcolors WHERE productid = p.productid)::int AS ncolors,
               (SELECT COUNT(*) FROM productsizes  WHERE productid = p.productid)::int AS nsizes,
               EXISTS (SELECT 1 FROM productcolors WHERE productid = p.productid AND colorid = $2) AS color_ok,
-              (SELECT instock FROM productsizes WHERE productid = p.productid AND sizeid = $3) AS instock
+              (SELECT instock FROM productsizes WHERE productid = p.productid AND sizeid = $3) AS instock,
+              (SELECT stock FROM productsizes WHERE productid = p.productid AND sizeid = $3) AS size_stock,
+              (SELECT stock FROM productcolors WHERE productid = p.productid AND colorid = $2) AS color_stock,
+              (SELECT stock FROM product_variants WHERE productid = p.productid AND colorid = $2 AND sizeid = $3) AS combo_stock
        FROM products p
        WHERE p.productid = $1 AND p.archived_at IS NULL`, [it.productid, it.colorid ?? 0, it.sizeid ?? 0]);
     const r = rows[0];
@@ -76,6 +82,23 @@ export const quote = async (
     wanted.set(it.productid, (wanted.get(it.productid) ?? 0) + it.quantity);
     if (rows[0].stock < wanted.get(it.productid)!) {
       throw new CheckoutError('OUT_OF_STOCK', 'Insufficient stock', { productid: it.productid, available: rows[0].stock });
+    }
+    // Sizes and colours may carry their own count on top of the product's.
+    if (r.nsizes > 0 && r.size_stock !== null) {
+      const want = (wantedSize.get(it.sizeid!) ?? 0) + it.quantity;
+      wantedSize.set(it.sizeid!, want);
+      if (r.size_stock < want) throw new CheckoutError('OUT_OF_STOCK', 'Selected size is out of stock', { productid: it.productid, available: r.size_stock });
+    }
+    if (r.ncolors > 0 && r.color_stock !== null) {
+      const want = (wantedColor.get(it.colorid!) ?? 0) + it.quantity;
+      wantedColor.set(it.colorid!, want);
+      if (r.color_stock < want) throw new CheckoutError('OUT_OF_STOCK', 'Selected colour is out of stock', { productid: it.productid, available: r.color_stock });
+    }
+    if (r.combo_stock !== null && r.combo_stock !== undefined) {
+      const key = `${it.colorid}:${it.sizeid}`;
+      const want = (wantedCombo.get(key) ?? 0) + it.quantity;
+      wantedCombo.set(key, want);
+      if (r.combo_stock < want) throw new CheckoutError('OUT_OF_STOCK', 'That colour and size is out of stock', { productid: it.productid, available: r.combo_stock });
     }
     lines.push({ ...it, colorid: r.ncolors > 0 ? it.colorid : null, sizeid: r.nsizes > 0 ? it.sizeid : null, title: rows[0].title, unit_price: Number(rows[0].unit_price) });
   }

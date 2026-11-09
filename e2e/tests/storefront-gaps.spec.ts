@@ -106,7 +106,7 @@ test.describe('new accounts and email confirmation', () => {
     await page.locator('input[name=mobilenum]').fill(`+44 79${String(Date.now()).slice(-8)}`);
     await page.locator('input[name=dob]').fill('1990-05-05');
     await page.getByRole('checkbox').first().check();
-    await page.getByRole('button', { name: /sign up|create/i }).first().click();
+    await page.locator('form button[type=submit]').click();
     await expect(page).toHaveURL(/\/welcome\?email=/);
     await expect(page.getByRole('heading', { name: /Welcome to/ })).toBeVisible();
     await expect(page.getByText(email)).toBeVisible();
@@ -136,7 +136,7 @@ test.describe('new accounts and email confirmation', () => {
     await page.locator('input[name=mobilenum]').fill(`+44 78${String(Date.now()).slice(-8)}`);
     await page.locator('input[name=dob]').fill('1990-05-05');
     await page.getByRole('checkbox').first().check();
-    await page.getByRole('button', { name: /sign up|create/i }).first().click();
+    await page.locator('form button[type=submit]').click();
     await expect(page).toHaveURL(/\/welcome\?email=/);
     await page.goto('/sign-in');
     await page.locator('input[name=email]').fill(email);

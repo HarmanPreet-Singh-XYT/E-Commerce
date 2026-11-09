@@ -127,9 +127,11 @@ test.describe('admin: archive and categories', () => {
     await expect(page.getByRole('row').filter({ hasText: product.title })).toHaveCount(0);
 
     const shop = await context.newPage();
-    expect((await shop.request.get(`/product/${product.productid}`)).status()).toBe(404); // a real 404, not a 200 shell
+    // The page streams (app/loading.tsx), so its HTTP status is already 200 by the time the product is known missing.
+    // Search engines are told to drop it with noindex instead, and the SEO lookup itself is a real 404.
     await shop.goto(`/product/${product.productid}`);
     await expect(shop).toHaveTitle(/not found/i);
+    await expect(shop.locator('meta[name=robots]').first()).toHaveAttribute('content', /noindex/);
     expect((await api(`/api/seo/product/${product.productid}`)).status).toBe(404);
 
     await page.getByLabel('Show archived').check();

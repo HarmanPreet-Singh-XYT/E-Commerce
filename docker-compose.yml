@@ -32,6 +32,7 @@ services:
       context: ./Server
       dockerfile: Dockerfile
     environment:
+      NODE_ENV: production # the server refuses to start with a missing or placeholder secret
       FRONTEND_SERVER_ORIGIN: ${FRONTEND_SERVER_ORIGIN}
       DB_USER: ${DB_USER}
       DB_PASS: ${DB_PASS}

@@ -104,7 +104,12 @@ export async function cleanup() {
   // Everything these tests create: e2e accounts, guest accounts and anonymised (deleted) accounts.
   const mine = `SELECT userid FROM users WHERE email LIKE 'e2e%@example.com' OR is_guest OR deleted_at IS NOT NULL`;
   const myOrders = `SELECT orderid FROM orders WHERE userid IN (${mine})`;
+  const mySellers = `SELECT seller_id FROM sellers WHERE userid IN (${mine})`;
   await db.query(`DELETE FROM orderitems WHERE orderid IN (${myOrders})`);
+  await db.query(`DELETE FROM orderitems WHERE seller_id IN (${mySellers})`);
+  await db.query(`DELETE FROM seller_payouts WHERE seller_id IN (${mySellers})`).catch(() => {});
+  await db.query(`DELETE FROM products WHERE seller_id IN (${mySellers})`);
+  await db.query(`DELETE FROM sellers WHERE seller_id IN (${mySellers})`);
   await db.query(`DELETE FROM orders WHERE orderid IN (${myOrders})`);
   await db.query(`DELETE FROM usercoupons WHERE userid IN (${mine})`);
   await db.query(`DELETE FROM wishlistitems WHERE userid IN (${mine})`);

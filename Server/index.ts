@@ -8,10 +8,12 @@ import { loadSettings } from './lib/config';
 import { getStorage } from './lib/storage';
 import { uploadsDisabled } from './lib/uploads';
 import { client } from './data/DB';
+import { runPreflight } from './lib/preflight';
 
 const port = process.env.PORT || 3500;
 
 const startServer = async () => {
+  if (!runPreflight()) process.exit(1);
   await connectDB();
   if (process.env.AUTO_MIGRATE !== 'false') {
     const applied = await migrate(client);

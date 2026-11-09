@@ -91,9 +91,16 @@ export const adminProductCreate = checkSchema({
   'colors': { in: ['body'], optional: true, isArray: { options: { max: 20 } } },
   'colors.*.name': { in: ['body'], isString: true, trim: true, isLength: { options: { min: 1, max: 50 } } },
   'colors.*.class': { in: ['body'], isString: true, trim: true, isLength: { options: { min: 1, max: 100 } } },
+  'colors.*.stock': { in: ['body'], optional: { options: { values: 'undefined' } }, custom: { options: (v: unknown) => v === null || (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 1_000_000) }, errorMessage: 'Stock must be a whole number, or empty' },
   'sizes': { in: ['body'], optional: true, isArray: { options: { max: 30 } } },
   'sizes.*.name': { in: ['body'], isString: true, trim: true, isLength: { options: { min: 1, max: 10 } } },
+  'sizes.*.stock': { in: ['body'], optional: { options: { values: 'undefined' } }, custom: { options: (v: unknown) => v === null || (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 1_000_000) }, errorMessage: 'Stock must be a whole number, or empty' },
   'sizes.*.inStock': { in: ['body'], optional: true, isBoolean: true, toBoolean: true },
+  // Stock for one colour + size pair, by position in the colours and sizes lists above (they have no ids yet).
+  'variants': { in: ['body'], optional: true, isArray: { options: { max: 600 } } },
+  'variants.*.color': { in: ['body'], isInt: { options: { min: 0, max: 19 } }, toInt: true },
+  'variants.*.size': { in: ['body'], isInt: { options: { min: 0, max: 29 } }, toInt: true },
+  'variants.*.stock': { in: ['body'], isInt: { options: { min: 0, max: 1_000_000 } }, toInt: true },
 });
 export const adminArchive = checkSchema({
   id: id(),

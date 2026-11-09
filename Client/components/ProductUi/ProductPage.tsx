@@ -10,6 +10,7 @@ import productDataHandler from '@/app/api/product'
 import { useParams, useRouter } from 'next/navigation'
 import Loading from '../Loading'
 import Options from './Product/Options'
+import ContactSeller from '../Messages/ContactSeller'
 import { cartAddHandler,wishlistAddHandler } from '@/app/api/itemLists'
 import userData from '@/controllers/userData'
 import { useApp } from '@/Helpers/AccountDialog'
@@ -47,6 +48,7 @@ interface ProductColor {
   colorid: number;
   colorname: string;
   colorclass: string;
+  instock?: boolean;
 }
 
 // Interface for categories
@@ -73,6 +75,8 @@ interface Product {
   imgcollection: ProductImage[] | [];
   colors: ProductColor[] | [];
   sizes: ProductSize[] | [];
+  /** Colour + size pairs with nothing left: [colorid, sizeid]. */
+  soldOut?: [number, number][];
   reviews: Review[] | [];
   ratingcounts?: Record<number, number>;
 }
@@ -118,6 +122,17 @@ const ProductPage = () => {
     const data = dataVar.current;
     const [selectedColor, setSelectedColor] = useState<ProductColor>({colorid:0,colorname:'Default',colorclass:'col_default'});
     const [selectedSize, setSelectedSize] = useState<ProductSize>({sizeid:0,sizename:'Default',instock:true});
+    // What can really be bought: a size or colour is unavailable on its own account, or in the chosen pairing.
+    const soldOutPairs = new Set((data.soldOut ?? []).map(([c, s]) => `${c}:${s}`));
+    const pairOut = (colorid: number, sizeid: number) => soldOutPairs.has(`${colorid}:${sizeid}`);
+    const sizesView = data.sizes.map(sz => ({ ...sz, instock: sz.instock && !pairOut(selectedColor.colorid, sz.sizeid) }));
+    const colorsView = data.colors.map(c => ({ ...c, instock: c.instock !== false && (data.sizes.length === 0 || data.sizes.some(sz => sz.instock && !pairOut(c.colorid, sz.sizeid))) }));
+    const colorOut = selectedColor.colorid !== 0 && colorsView.find(c => c.colorid === selectedColor.colorid)?.instock === false;
+    const sizeOut = selectedSize.sizeid !== 0 && sizesView.find(sz => sz.sizeid === selectedSize.sizeid)?.instock === false;
+    // Changing colour can leave the chosen size sold out in that colour: move to one that is available.
+    useEffect(() => {
+      if (sizeOut) { const next = sizesView.find(sz => sz.instock); if (next) setSelectedSize(next); }
+    }, [sizeOut, selectedColor.colorid]);
     const [selectedImage, setselectedImage] = useState({imgLink:'',imgAlt:''});
     const [quantity, setQuantity] = useState<number>(1);
     const [wishPrompt, setWishPrompt] = useState(false);
@@ -169,7 +184,7 @@ const ProductPage = () => {
       }
     async function setUpData(){
       if(data != undefined){
-        data.colors.length > 0 && setSelectedColor(data.colors[0]);
+        data.colors.length > 0 && setSelectedColor(colorsView.find(c => c.instock) ?? data.colors[0]);
         data.sizes.length > 0 && setSelectedSize(data.sizes.find(sz => sz.instock) ?? data.sizes[0]);
         setselectedImage({imgLink:data.imglink,imgAlt:data.imgalt})
         if(data.sizes.length > 0 && data.colors.length > 0){
@@ -212,7 +227,8 @@ const ProductPage = () => {
       setNotice(null);
       switch (key) {
         case 'cart':
-        if(selectedSize.sizeid !== 0 && !selectedSize.instock){ setNotice({kind:'error',text:'That size is out of stock. Please choose another.'}); setbtnLoading(false); return; }
+        if(colorOut){ setNotice({kind:'error',text:'That colour is sold out. Please choose another.'}); setbtnLoading(false); return; }
+        if(sizeOut){ setNotice({kind:'error',text:'That size is out of stock. Please choose another.'}); setbtnLoading(false); return; }
         if(isLogged){
           const added = await cartAddHandler({cartItemID:listID.cartItemID,userID:defaultAccount.userID,productID:data.productid,productPrice:parseFloat(data.discountedprice),colorID:selectedColor.colorid,sizeID:selectedSize.sizeid,quantity});
           if(added.status !== 200){
@@ -280,6 +296,7 @@ const ProductPage = () => {
                 <div className='border-b pb-5 mb-2'>
                     <h1 className='text-3xl max-w-[600px] font-medium'>{data.title}</h1>
                     {data.seller && (data.sellerid ? <p className='text-silver'>By <Link href={`/sellers/${data.sellerid}`} className='hover:underline'>{data.seller}</Link></p> : <p className='text-silver'>By {data.seller}</p>)}
+                    {data.sellerid && <ContactSeller sellerId={data.sellerid} productId={data.productid} subject={`Question about ${data.title}`.slice(0, 200)} />}
                     <div className="flex items-center">
                         <p className='mr-1 text-sm'>{data.stars}</p>
                         <Stars stars={data.stars}/>
@@ -308,7 +325,7 @@ const ProductPage = () => {
                     
                 </div>
                 {/*  */}
-                  <Options sizes={data.sizes} colors={data.colors} selectedColor={selectedColor} setSelectedColor={setSelectedColor} selectedSize={selectedSize} setSelectedSize={setSelectedSize} colRef={colRef} sizeRef={sizeRef} cartItemData={cartItemData}/>
+                  <Options sizes={sizesView} colors={colorsView} selectedColor={selectedColor} setSelectedColor={setSelectedColor} selectedSize={selectedSize} setSelectedSize={setSelectedSize} colRef={colRef} sizeRef={sizeRef} cartItemData={cartItemData}/>
                 {/*  */}
                 <div className='flex gap-5'>
                     <button disabled={btnLoading || data.stock <= 0} onClick={()=>itemStateUpdate('cart')} className='w-[200px] h-[50px] bg-yellow-400 rounded-lg hover:border-yellow-400 hover:border-2 hover:bg-white transition-colors duration-300 font-semibold'>
@@ -319,7 +336,7 @@ const ProductPage = () => {
         
     </div></div> : data.stock <= 0 ? "SOLD OUT" : "ADD TO CART"}
                       </button>
-                    <button disabled={data.stock <= 0 || (selectedSize.sizeid !== 0 && !selectedSize.instock)} onClick={()=>router.push(`/checkout/${data.productid}/${selectedSize.sizeid}/${selectedColor.colorid}?qty=${quantity}`)} className='w-[200px] h-[50px] rounded-lg font-semibold border-yellow-400 hover:bg-yellow-400 transition-colors duration-300 border-2'>BUY NOW</button>
+                    <button disabled={data.stock <= 0 || sizeOut || colorOut} onClick={()=>router.push(`/checkout/${data.productid}/${selectedSize.sizeid}/${selectedColor.colorid}?qty=${quantity}`)} className='w-[200px] h-[50px] rounded-lg font-semibold border-yellow-400 hover:bg-yellow-400 transition-colors duration-300 border-2'>BUY NOW</button>
                 </div>
                 {notice && <p role={notice.kind==='error'?'alert':'status'} className={`text-sm ${notice.kind==='error'?'text-red-600':'text-green-600'}`}>{notice.text}</p>}
                 <div className='flex gap-10 text-silver text-sm border-b pb-10'>

@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 const NAV = [
   ['/admin', 'Dashboard'], ['/admin/orders', 'Orders'], ['/admin/customers', 'Customers'], ['/admin/messages', 'Messages'], ['/admin/products', 'Products & stock'],
   ['/admin/products/new', 'Add product'], ['/admin/categories', 'Categories'], ['/admin/returns', 'Returns'], ['/admin/coupons', 'Coupons'], ['/admin/gift-cards', 'Gift cards'], ['/admin/shipping', 'Shipping'],
-  ['/admin/banners', 'Banners'], ['/admin/deals', 'Deals'], ['/admin/articles', 'Blog'], ['/admin/reviews', 'Reviews'], ['/admin/sellers', 'Sellers'], ['/admin/settings', 'Settings'], ['/admin/activity', 'Activity'],
+  ['/admin/banners', 'Banners'], ['/admin/deals', 'Deals'], ['/admin/articles', 'Blog'], ['/admin/reviews', 'Reviews'], ['/admin/sellers', 'Sellers'], ['/admin/conversations', 'Seller chats'], ['/admin/settings', 'Settings'], ['/admin/activity', 'Activity'],
 ] as const;
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {

@@ -44,6 +44,9 @@ const Account = () => {
             <li>
               <a href="/orders" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Orders</a>
             </li>
+            <li>
+              <a href="/messages" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Messages</a>
+            </li>
             {isAdmin && (
               <li>
                 <a href="/admin" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Admin panel</a>

@@ -9,7 +9,7 @@ router.get('/sellers/:id', async (req: Request, res: Response) => {
   if (!Number.isInteger(sid) || sid < 1 || sid > 2_147_483_647) return res.status(404).json({ error: 'Seller not found' });
   try {
     const seller = (await client.query(
-      `SELECT seller_id, company_name, business_description, store_url, join_date FROM sellers WHERE seller_id = $1 AND status = 'approved'`, [sid])).rows[0];
+      `SELECT seller_id, company_name, business_description, store_url, join_date, tagline, shipping_policy, return_policy, profile_image_url, banner_url FROM sellers WHERE seller_id = $1 AND status = 'approved'`, [sid])).rows[0];
     if (!seller) return res.status(404).json({ error: 'Seller not found' });
     const products = (await client.query(
       `SELECT p.productid, p.title, p.price, p.discount, p.stock, COALESCE(pp.stars, 0) AS stars, i.imglink, i.imgalt
