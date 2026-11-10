@@ -2,6 +2,7 @@ import { LIVE_ITEM } from './sql';
 import PDFDocument from 'pdfkit';
 import { Pool, PoolClient } from 'pg';
 import { formatMoney } from './money';
+import { baseCode, formatIn } from './currency';
 
 type Db = Pool | PoolClient;
 
@@ -21,6 +22,8 @@ export interface InvoiceData {
   tax: number;
   total: number;
   refunded: number;
+  /** What the customer was charged, when that was not in the store's currency. */
+  charged?: { text: string; code: string; rate: number };
   paymentMethod: string;
   paymentStatus: string;
   orderStatus: string;
@@ -31,7 +34,7 @@ const n = (v: unknown) => Number(v ?? 0);
 /** Loads an order's invoice figures. Returns null if the order doesn't exist (callers check ownership). */
 export const loadInvoice = async (db: Db, orderid: number): Promise<(InvoiceData & { userid: number }) | null> => {
   const o = (await db.query(
-    `SELECT o.*, u.username, u.email, p.paymentmethod, p.paymentstatus, p.refunded_amount,
+    `SELECT o.*, u.username, u.email, p.paymentmethod, p.paymentstatus, p.refunded_amount, p.currency, p.fx_rate, p.charge_minor,
             s.shippingcost, a.addressline1, a.addressline2, a.city, a.state, a.postalcode, a.country
      FROM orders o
      JOIN users u ON u.userid = o.userid
@@ -57,6 +60,7 @@ export const loadInvoice = async (db: Db, orderid: number): Promise<(InvoiceData
     customer: { name: o.username, email: o.email },
     address: o.addressline1 ? { line1: o.addressline1, line2: o.addressline2 || undefined, city: o.city, state: o.state, postalcode: o.postalcode, country: o.country } : null,
     items: lines,
+    ...(o.currency && o.charge_minor !== null && String(o.currency).trim() !== baseCode() ? { charged: { code: String(o.currency).trim(), rate: Number(o.fx_rate), text: formatIn(String(o.currency).trim() === 'JPY' ? Number(o.charge_minor) : Number(o.charge_minor) / 100, String(o.currency).trim()) } } : {}),
     subtotal, discount, couponCode: o.coupon_code, giftCard: n(o.gift_card_amount), shipping, tax, total,
     // Whatever isn't explained by items, discount, shipping and tax is the cash-on-delivery fee.
     codFee: Math.max(0, Math.round((total - (subtotal - discount + shipping + tax)) * 100) / 100),
@@ -130,6 +134,7 @@ export const renderInvoicePdf = (d: InvoiceData): Promise<Buffer> =>
     row('Total', money(d.total), true);
     if (d.giftCard > 0) row('Paid by gift card', `-${money(d.giftCard)}`);
     if (d.refunded > 0) row('Refunded', `-${money(d.refunded)}`);
+    if (d.charged) row(`Charged in ${d.charged.code}`, d.charged.text);
 
     doc.font('Helvetica').fontSize(9).fillColor('#555');
     const paid = d.paymentStatus === 'Confirmed';

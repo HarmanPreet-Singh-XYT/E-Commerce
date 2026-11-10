@@ -5,6 +5,7 @@ process.env.DB_USER ??= 'postgres';
 process.env.DB_PASS ??= 'test';
 process.env.DB_NAME ??= 'ecommerce_test';
 process.env.API_SECRET = 'test-api-secret';
+process.env.BOT_PROTECTION = 'off'; // botguard.test.ts turns it on for itself
 process.env.JWT_ENCRYPTION_KEY = 'test-jwt-key';
 process.env.STRIPE_SECRET_KEY = 'sk_test_dummy';
 process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test_secret';

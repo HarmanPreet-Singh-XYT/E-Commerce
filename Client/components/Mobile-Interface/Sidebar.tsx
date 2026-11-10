@@ -1,4 +1,5 @@
 import React,{useEffect, useState} from 'react'
+import CurrencyPicker from '../CurrencyPicker';
 import MenuType from './SidebarType/MenuType';
 import CategoryType from './SidebarType/CategoryType';
 import { useMenu } from '@/Helpers/MenuContext';
@@ -34,6 +35,7 @@ const Sidebar = () => {
                 </div>
             )}
         <div className={`flex flex-col p-4 items-center fixed w-[320px] bg-white h-full left-0 z-50 gap-5 lg:hidden overflow-y-auto transform transition-transform duration-500 ease-in-out ${menu.sidebar ? 'translate-x-0' : '-translate-x-full'}`}>
+            {menu.sidebarType==="menu" && <CurrencyPicker className="self-start" />}
             {menu.sidebarType==="menu" && <MenuType/>}
             {menu.sidebarType==="category" && <CategoryType/>}
         </div>

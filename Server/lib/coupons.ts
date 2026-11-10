@@ -9,13 +9,15 @@ export interface AppliedCoupon {
   code: string;
   discount: number;
   freeShipping: boolean;
+  /** Set when a seller made the coupon: it applies to (and is paid for by) that seller's items only. */
+  sellerId?: number;
 }
 
 /**
  * Checks a coupon against a cart subtotal for one user and returns the
  * discount it would give. Does not consume it; see redeemCoupon.
  */
-export const validateCoupon = async (db: Db, userid: number, rawCode: string, subtotal: number): Promise<AppliedCoupon> => {
+export const validateCoupon = async (db: Db, userid: number, rawCode: string, subtotal: number, bySeller?: Map<number, number>): Promise<AppliedCoupon> => {
   const code = rawCode.trim().toUpperCase();
   const fail = (msg: string) => new CheckoutError('COUPON_INVALID', msg);
 
@@ -23,10 +25,19 @@ export const validateCoupon = async (db: Db, userid: number, rawCode: string, su
   const c = rows[0];
   if (!c || !c.active) throw fail('Coupon not found');
 
+  // A seller's coupon works on that seller's items only: the minimum and the percentage are judged on them.
+  let base = subtotal;
+  if (c.seller_id) {
+    const seller = (await db.query(`SELECT status FROM sellers WHERE seller_id = $1`, [c.seller_id])).rows[0];
+    if (seller?.status !== 'approved') throw fail('Coupon not found');
+    base = bySeller?.get(c.seller_id) ?? 0;
+    if (base <= 0) throw fail('This coupon is for another seller’s products. Add one of their items to use it.');
+  }
+
   const now = Date.now();
   if (c.validfrom && new Date(c.validfrom).getTime() > now) throw fail('Coupon is not valid yet');
   if (c.validuntil && new Date(c.validuntil).getTime() < now) throw fail('Coupon has expired');
-  if (c.minpurchaseamount && subtotal < Number(c.minpurchaseamount)) {
+  if (c.minpurchaseamount && base < Number(c.minpurchaseamount)) {
     throw fail(`Minimum purchase of ${Number(c.minpurchaseamount).toFixed(2)} required`);
   }
   if (c.usage_limit !== null && c.used_count >= c.usage_limit) throw fail('Coupon usage limit reached');
@@ -35,11 +46,11 @@ export const validateCoupon = async (db: Db, userid: number, rawCode: string, su
   if (uc.rows[0]?.usedat) throw fail('Coupon already used');
   if (!c.is_public && uc.rows.length === 0) throw fail('Coupon not found');
 
-  let discountCents = Math.round((toCents(subtotal) * Number(c.discountpercentage || 0)) / 100);
+  let discountCents = Math.round((toCents(base) * Number(c.discountpercentage || 0)) / 100);
   if (c.maxdiscountamount) discountCents = Math.min(discountCents, toCents(c.maxdiscountamount));
-  discountCents = Math.min(discountCents, toCents(subtotal));
+  discountCents = Math.min(discountCents, toCents(base));
 
-  return { couponid: c.couponid, code: c.code, discount: fromCents(discountCents), freeShipping: !!c.free_shipping };
+  return { couponid: c.couponid, code: c.code, discount: fromCents(discountCents), freeShipping: !!c.free_shipping, ...(c.seller_id ? { sellerId: c.seller_id as number } : {}) };
 };
 
 /**

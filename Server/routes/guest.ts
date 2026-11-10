@@ -58,7 +58,7 @@ router.get('/track/:token', async (req: Request, res: Response) => {
   try {
     const o = (await client.query(
       `SELECT o.orderid, o.createdat, o.orderstatus, o.totalamount, o.subtotal, o.discount_amount, o.tax_amount, o.coupon_code,
-              p.paymentmethod, p.paymentstatus, s.shippingcost, s.trackingnumber, s.carrier, s.deliveredat AS estimated_delivery,
+              p.paymentmethod, p.paymentstatus, p.currency, p.fx_rate, s.shippingcost, s.trackingnumber, s.carrier, s.deliveredat AS estimated_delivery,
               a.city, a.country
        FROM orders o JOIN payments p ON p.orderid = o.orderid
        LEFT JOIN shipping s ON s.orderid = o.orderid LEFT JOIN addresses a ON a.addressid = s.addressid

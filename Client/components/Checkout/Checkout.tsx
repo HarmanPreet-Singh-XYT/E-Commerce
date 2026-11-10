@@ -1,4 +1,7 @@
 import { money } from '@/components/Admin/format';
+import { displayCtx, formatCtx, presentPricing } from '@/Helpers/presentment';
+import CurrencyNotice from './CurrencyNotice';
+import { selectedCode } from '@/Helpers/currencyStore';
 import React,{useLayoutEffect,useState,useRef, useEffect} from 'react'
 import userData from '@/controllers/userData';
 import useAuth from '@/controllers/Authentication';
@@ -66,6 +69,8 @@ const Checkout = () => {
     const params = useParams<{ productID: string,colorID:string,sizeID:string }>()
     const [loading, setloading] = useState(true);
     const [clientSecret, setClientSecret] = useState("");
+    // Lets Stripe's form offer to save the card and re-offer saved ones (absent for guests or when unavailable).
+    const [customerSessionClientSecret, setCustomerSessionClientSecret] = useState<string|undefined>(undefined);
     const dataChecked = useRef(false);
     const found = useRef(false);
     const [onlinePayment, setonlinePayment] = useState(true);
@@ -108,6 +113,10 @@ const Checkout = () => {
     const formattedShipping = shipping.toFixed(2);
     const [dialogType, setdialogType] = useState<null|string>(null);
     const formattedTotalAmount = totalAmount.toFixed(2);
+    // In another currency every row is shared out so the rows add up exactly to the total that is charged.
+    const ctx = displayCtx();
+    const view = cp.pricing ? presentPricing(cp.pricing, ctx) : null;
+    const show = (n: number) => formatCtx(n, ctx);
     const orderID = useRef(0);
     const {checkSession} = useAuth();
     const { grabUserData } = userData();
@@ -158,17 +167,18 @@ const Checkout = () => {
     async function paymentGateway(userID:number){
         !loading && setloading(true);
         // A gift card that covers the whole order needs no card payment, so there is nothing to start.
-        const ClientS: {clientSecret:string,error?:string} = cp.coveredRef.current ? {clientSecret:''} : await paymentGatewayHandler(params.productID,userID,params.colorID,params.sizeID,cp.couponRef.current,cp.giftRef.current,qty.current);
+        const ClientS: {clientSecret:string,customerSessionClientSecret?:string,error?:string} = cp.coveredRef.current ? {clientSecret:''} : await paymentGatewayHandler(params.productID,userID,params.colorID,params.sizeID,cp.couponRef.current,cp.giftRef.current,qty.current,selectedCode());
         // Say why card payment is unavailable (out of stock, bad coupon...) instead of showing an empty payment area.
         setCardError(ClientS.error ?? null);
         setClientSecret(ClientS.clientSecret);
+        setCustomerSessionClientSecret(ClientS.customerSessionClientSecret);
         setloading(false);
     }
     async function createOrder(e:any){
         e.preventDefault();
         setOrderError(null);
         setloading(true);
-        const createOrder = await paymentOnDeliveryHandler({userid:genUserData.current.userID,productid:params.productID,colorid:params.colorID,sizeid:params.sizeID,quantity:qty.current,couponCode:cp.couponRef.current,giftCardCode:cp.giftRef.current,giftOnly:cp.coveredRef.current})
+        const createOrder = await paymentOnDeliveryHandler({userid:genUserData.current.userID,currency:selectedCode(),productid:params.productID,colorid:params.colorID,sizeid:params.sizeID,quantity:qty.current,couponCode:cp.couponRef.current,giftCardCode:cp.giftRef.current,giftOnly:cp.coveredRef.current})
         switch (createOrder.status) {
             case 200:
                 setloading(false);
@@ -191,6 +201,7 @@ const Checkout = () => {
     };
     const options = {
         clientSecret,
+        ...(customerSessionClientSecret ? { customerSessionClientSecret } : {}),
         appearance
     };
   if (loadError) return (
@@ -410,7 +421,7 @@ const Checkout = () => {
                         <p className='text-sm text-silver'>Quantity: <span className='text-black font-semibold'>{qty.current}</span></p>
                     </div>
                     <div>
-                        <p className='font-medium text-3xl'>{money(parseFloat(data.discount) * qty.current)}</p>
+                        <p className='font-medium text-3xl'>{view ? show(view.subtotal) : money(parseFloat(data.discount) * qty.current)}</p>
                         <p className='font-medium text-xl line-through'>{money(parseFloat(data.price) * qty.current)}</p>
                     </div>
                     </div>
@@ -435,38 +446,39 @@ const Checkout = () => {
                 <div className="-my-3 divide-y divide-gray-200">
                     <dl className="flex items-center justify-between gap-4 py-3">
                     <dt className="text-base font-normal text-gray-500">Subtotal</dt>
-                    <dd className="text-base font-medium text-gray-900">{money(formattedSubTotal)}</dd>
+                    <dd className="text-base font-medium text-gray-900">{view ? show(view.subtotal) : money(formattedSubTotal)}</dd>
                     </dl>
 
                     <dl className="flex items-center justify-between gap-4 py-3">
                     <dt className="text-base font-normal text-gray-500">Shipping Charge</dt>
-                    <dd className="text-base font-medium text-gray-900">{money(formattedShipping)}</dd>
+                    <dd className="text-base font-medium text-gray-900">{view ? show(view.shipping) : money(formattedShipping)}</dd>
                     </dl>
 
                     {paymentCharge != 0 && <dl className="flex items-center justify-between gap-4 py-3">
                     <dt className="text-base font-normal text-gray-500">Payment Processing Charge</dt>
-                    <dd className="text-base font-medium text-gray-900">{money(cp.pricing ? cp.pricing.codFee.toFixed(2) : paymentCharge)}</dd>
+                    <dd className="text-base font-medium text-gray-900">{view ? show(view.codFee) : money(paymentCharge)}</dd>
                     </dl>}
 
                     {cp.coupon && cp.pricing && <dl className="flex items-center justify-between gap-4 py-3">
                     <dt className="text-base font-normal text-gray-500">Coupon ({cp.coupon})</dt>
-                    <dd className="text-base font-medium text-green-500">-{money(cp.pricing.discount)}</dd>
+                    <dd className="text-base font-medium text-green-500">-{view ? show(view.discount) : money(cp.pricing.discount)}</dd>
                     </dl>}
 
                     {cp.pricing && cp.pricing.tax > 0 && <dl className="flex items-center justify-between gap-4 py-3">
                     <dt className="text-base font-normal text-gray-500">Sales tax</dt>
-                    <dd className="text-base font-medium text-gray-900">{money(cp.pricing.tax.toFixed(2))}</dd>
+                    <dd className="text-base font-medium text-gray-900">{view ? show(view.tax) : money(cp.pricing.tax.toFixed(2))}</dd>
                     </dl>}
 
                     <dl className="flex items-center justify-between gap-4 py-3">
                     <dt className="text-base font-bold text-gray-900">Total</dt>
-                    <dd className="text-base font-bold text-gray-900">{money(formattedTotalAmount)}</dd>
+                    <dd className="text-base font-bold text-gray-900">{view ? show(view.total) : money(formattedTotalAmount)}</dd>
                     </dl>
                     <GiftCardSummary cp={cp} />
                 </div>
             </div>
             
             <div className="space-y-3">
+            <CurrencyNotice online={onlinePayment && !cp.covered} />
             {(orderError || (onlinePayment && !cp.covered ? cardError : null)) && <p role='alert' className='text-sm font-medium text-red-600'>{orderError || cardError}</p>}
             {(!onlinePayment || cp.covered) && <button form='informational-form' disabled={!loggedIn} type="submit" className="flex w-full items-center justify-center rounded-lg bg-primary-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-800 focus:outline-hidden focus:ring-4  focus:ring-primary-300">Place Order</button>}
             </div>

@@ -15,7 +15,7 @@ router.get('/checkout-cart/product-details/:userID', cartUserParamSchema, async 
   const { userID } = matchedData(req);
   try {
     const { rows } = await client.query(
-      `SELECT p.title, p.price, p.discount, ps.sizename, pc.colorname, pi.imglink, pi.imgalt, c.quantity
+      `SELECT p.title, p.price, COALESCE((SELECT v.price FROM product_variants v WHERE v.colorid = c.colorid AND v.sizeid = c.sizeid), p.discount) AS discount, ps.sizename, pc.colorname, pi.imglink, pi.imgalt, c.quantity
        FROM cartitems c
        JOIN products p ON p.productid = c.productid
        LEFT JOIN productsizes ps ON ps.productid = p.productid AND ps.sizeid = c.sizeid
@@ -36,7 +36,7 @@ router.post('/cart-payment-on-delivery/create-order', cartUserSchema, async (req
   const d = matchedData(req);
   try {
     const items = await loadCartItems(client, d.userID);
-    const { orderid } = await placeCodOrder({ userid: d.userID, items, couponCode: d.couponCode, giftCardCode: d.giftCardCode, method: d.giftOnly ? 'gift' : 'cod', clearCart: true });
+    const { orderid } = await placeCodOrder({ userid: d.userID, items, couponCode: d.couponCode, giftCardCode: d.giftCardCode, method: d.giftOnly ? 'gift' : 'cod', clearCart: true, currency: d.currency });
     res.status(200).json({ message: 'Successfully created orders', orderid });
   } catch (err) {
     const { status, body } = toHttp(err);
@@ -62,8 +62,8 @@ router.post('/create/cart-payment/create-payment-intent', cartUserSchema, async 
   const d = matchedData(req);
   try {
     const items = await loadCartItems(client, d.userID);
-    const { clientSecret, pricing } = await createCardIntent({ userid: d.userID, source: 'cart', items, couponCode: d.couponCode, giftCardCode: d.giftCardCode });
-    res.send({ clientSecret, pricing });
+    const { clientSecret, customerSessionClientSecret, pricing, charge } = await createCardIntent({ userid: d.userID, source: 'cart', items, couponCode: d.couponCode, giftCardCode: d.giftCardCode, currency: d.currency });
+    res.send({ clientSecret, customerSessionClientSecret, pricing, charge });
   } catch (err) {
     const { status, body } = toHttp(err);
     res.status(status).json(body);

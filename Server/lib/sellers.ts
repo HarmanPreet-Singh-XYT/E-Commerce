@@ -31,8 +31,8 @@ export const applyAsSeller = async (userid: number, a: ApplicationInput): Promis
   if (!u) throw new CheckoutError('NOT_FOUND', 'Account not found');
   if ((await client.query(`SELECT 1 FROM sellers WHERE userid = $1`, [userid])).rowCount) throw new CheckoutError('INVALID_STATE', 'You have already applied to sell.');
   const r = await client.query(
-    `INSERT INTO sellers (company_name, name, email, phone_number, store_url, business_description, payout_details, password, join_date, userid, status, applied_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,CURRENT_DATE,$9,'pending',now()) RETURNING seller_id`,
+    `INSERT INTO sellers (company_name, name, email, phone_number, store_url, business_description, payout_details, password, join_date, userid, status, applied_at, terms_accepted_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,CURRENT_DATE,$9,'pending',now(),now()) RETURNING seller_id`,
     [a.company_name, u.username, u.email, a.phone_number ?? null, a.store_url ?? null, a.business_description ?? null, a.payout_details ?? null,
       bcrypt.hashSync(randomBytes(24).toString('hex'), 4), userid]);
   void sendSellerMail('seller_application', u.email, 'We received your seller application',

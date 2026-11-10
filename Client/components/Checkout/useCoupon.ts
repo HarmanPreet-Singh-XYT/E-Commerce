@@ -1,4 +1,4 @@
-import { money } from '@/components/Admin/format';
+import { money, moneyWithBase } from '@/components/Admin/format';
 import { useCallback, useRef, useState } from 'react';
 
 export interface Pricing { subtotal: number; discount: number; shipping: number; codFee: number; tax: number; total: number; giftCard: number; due: number }
@@ -83,7 +83,7 @@ export default function useCoupon(quoteFn: QuoteFn, onChange: () => void) {
       setGift(code);
       take(r, isCovered);
       const used = Number(r.data.giftCard?.amount ?? 0);
-      setGiftMessage({ kind: 'ok', text: isCovered ? `Gift card applied: it covers your whole order (${money(used)})` : `Gift card applied: ${money(used)} off this order` });
+      setGiftMessage({ kind: 'ok', text: isCovered ? `Gift card applied: it covers your whole order (${moneyWithBase(used)})` : `Gift card applied: ${moneyWithBase(used)} off this order` });
       onChange();
     } else {
       setGiftMessage({ kind: 'error', text: r.data?.error ?? 'That gift card could not be applied' });

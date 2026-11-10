@@ -7,7 +7,7 @@ beforeEach(resetData);
 const makeSeller = async (name = 'TEST Shop') => {
   const admin = await makeUser('admin');
   const user = await makeUser();
-  const a = await api.post('/api/seller/apply', { company_name: name }, user.token);
+  const a = await api.post('/api/seller/apply', { accept_terms: true, company_name: name }, user.token);
   await api.post(`/api/admin/sellers/${a.body.seller_id}/status`, { status: 'approved' }, admin.token);
   return { admin, user, sellerId: a.body.seller_id as number };
 };

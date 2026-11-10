@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import backendClient from '@/Helpers/backendClient';
-import { money } from '@/components/Admin/format';
+import { moneyAt } from '@/components/Admin/format';
 import GuestOrderActions from './GuestOrderActions';
 import Shipments from '@/components/Orders/Shipments';
 
@@ -39,9 +39,9 @@ export default async function Track({ params }: { params: Promise<{ token: strin
           {history.map((h: any, i: number) => <li key={i}><span className="font-medium">{h.status}</span> <span className="text-gray-500">{new Date(h.createdat).toLocaleString()}</span></li>)}
         </ol>
         <table className="w-full text-sm"><tbody className="divide-y divide-gray-100">
-          {items.map((it: any, i: number) => <tr key={i}><td className="py-2">{it.title} <span className="text-gray-500">&times; {it.quantity}</span></td><td className="text-right">{money(Number(it.unit_price) * it.quantity)}</td></tr>)}
+          {items.map((it: any, i: number) => <tr key={i}><td className="py-2">{it.title} <span className="text-gray-500">&times; {it.quantity}</span></td><td className="text-right">{moneyAt(Number(it.unit_price) * it.quantity, o.currency, o.fx_rate)}</td></tr>)}
         </tbody></table>
-        <div className="flex justify-between border-t pt-3 text-base font-semibold"><span>Total ({o.paymentmethod})</span><span>{money(o.totalamount)}</span></div>
+        <div className="flex justify-between border-t pt-3 text-base font-semibold"><span>Total ({o.paymentmethod})</span><span>{moneyAt(o.totalamount, o.currency, o.fx_rate)}</span></div>
         <GuestOrderActions token={token} status={o.orderstatus} />
         <p className="text-xs text-gray-500">Questions? Reply to your confirmation email and quote the order number.</p>
       </div>

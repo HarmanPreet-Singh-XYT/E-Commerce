@@ -1,4 +1,5 @@
 import express, { Request, Response } from 'express';
+import { addCurrency, allCurrencies, baseCode, refreshRates, updateCurrency } from '../lib/currency';
 import bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
 import { checkSchema, matchedData, validationResult } from 'express-validator';
@@ -196,7 +197,7 @@ router.get('/customers/:id', checkSchema({ id: id() }), async (req: Request, res
   try {
     const u = (await client.query(
       `SELECT userid, username, email, mobile_number, dob, role, createdat, (email_verified_at IS NOT NULL) AS verified, COALESCE(promotional,false) AS promotional,
-              (disabled_at IS NOT NULL) AS disabled, disabled_at
+              (disabled_at IS NOT NULL) AS disabled, disabled_at, (totp_enabled_at IS NOT NULL) AS two_factor
        FROM users WHERE userid = $1 AND NOT is_guest AND deleted_at IS NULL`, [uid])).rows[0];
     if (!u) return res.status(404).json({ error: 'Customer not found' });
     const [addresses, orders, coupons] = await Promise.all([
@@ -208,13 +209,25 @@ router.get('/customers/:id', checkSchema({ id: id() }), async (req: Request, res
   } catch (err) { fail(res, err); }
 });
 
-router.patch('/customers/:id/role', checkSchema({ id: id(), role: { in: ['body'], isIn: { options: [['customer', 'admin']] } } }), async (req: Request, res: Response) => {
+router.patch('/customers/:id/role', checkSchema({ id: id(), role: { in: ['body'], isIn: { options: [['customer', 'support', 'admin']] } } }), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
   const d = matchedData(req);
   if (d.id === req.adminId) return res.status(400).json({ error: 'You cannot change your own role. Ask another admin.' });
   try {
     const r = await client.query(`UPDATE users SET role = $2 WHERE userid = $1 AND NOT is_guest AND deleted_at IS NULL RETURNING userid`, [d.id, d.role]);
     if (!r.rows[0]) return res.status(404).json({ error: 'Customer not found' });
+    res.json({ ok: true });
+  } catch (err) { fail(res, err); }
+});
+
+// For someone who lost their phone and their recovery codes: switches their two-step sign-in off (they sign out everywhere).
+router.post('/customers/:id/reset-2fa', checkSchema({ id: id() }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  try {
+    const r = await client.query(
+      `UPDATE users SET totp_secret = NULL, totp_pending = NULL, totp_enabled_at = NULL, totp_last_step = NULL, totp_recovery = NULL, token_version = token_version + 1
+       WHERE userid = $1 AND NOT is_guest AND deleted_at IS NULL AND totp_enabled_at IS NOT NULL RETURNING userid`, [matchedData(req).id]);
+    if (!r.rowCount) return res.status(404).json({ error: 'That customer has not turned on two-step sign-in.' });
     res.json({ ok: true });
   } catch (err) { fail(res, err); }
 });
@@ -226,7 +239,7 @@ router.post('/customers/:id/disabled', checkSchema({ id: id(), disabled: { in: [
   try {
     const u = (await client.query(`SELECT role FROM users WHERE userid = $1 AND NOT is_guest AND deleted_at IS NULL`, [d.id])).rows[0];
     if (!u) return res.status(404).json({ error: 'Customer not found' });
-    if (d.disabled && u.role === 'admin') return res.status(400).json({ error: 'Remove admin rights before disabling this account.' });
+    if (d.disabled && (u.role === 'admin' || u.role === 'support')) return res.status(400).json({ error: 'Remove staff rights before disabling this account.' });
     // Bumping token_version signs the person out everywhere straight away.
     await client.query(`UPDATE users SET disabled_at = CASE WHEN $2 THEN now() ELSE NULL END, token_version = token_version + CASE WHEN $2 THEN 1 ELSE 0 END WHERE userid = $1`, [d.id, d.disabled]);
     res.json({ ok: true });
@@ -325,6 +338,35 @@ router.post('/gift-cards/:id/adjust', checkSchema({ id: id(), delta: num(-10000,
   } catch (err) { fail(res, err); }
 });
 
+// ================================================================ currencies
+router.get('/currencies', async (_req, res) => {
+  try { res.json({ base: baseCode(), markup: getConfig().fxMarkupPercent, currencies: (await allCurrencies()).map(c => ({ ...c, effective_rate: c.code === baseCode() ? 1 : Number((c.rate * (1 + getConfig().fxMarkupPercent / 100)).toPrecision(10)) })) }); }
+  catch (err) { fail(res, err); }
+});
+const rateField = { in: ['body' as const], optional: { options: { values: 'undefined' as const } }, isFloat: { options: { min: 0.000001, max: 1_000_000 } }, toFloat: true as const, errorMessage: 'The rate must be a positive number' };
+router.put('/currencies/:code', checkSchema({
+  code: { in: ['params'], matches: { options: /^[A-Za-z]{3}$/ } }, rate: rateField,
+  enabled: { in: ['body'], optional: true, isBoolean: true, toBoolean: true },
+  name: { in: ['body'], optional: true, isString: true, trim: true, isLength: { options: { min: 2, max: 60 } } },
+  decimals: { in: ['body'], optional: true, isIn: { options: [[0, 2]] }, toInt: true },
+}), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const d = matchedData(req);
+  try { res.json({ currency: await updateCurrency(d.code, d) }); } catch (err) { fail(res, err); }
+});
+router.post('/currencies', checkSchema({
+  code: { in: ['body'], matches: { options: /^[A-Za-z]{3}$/ }, errorMessage: 'Use the 3-letter currency code, for example CZK' },
+  name: { in: ['body'], isString: true, trim: true, isLength: { options: { min: 2, max: 60 } } },
+  rate: { ...rateField, optional: false }, decimals: { in: ['body'], optional: true, isIn: { options: [[0, 2]] }, toInt: true },
+}), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const d = matchedData(req);
+  try { await addCurrency(d.code, d.name, d.rate, d.decimals ?? 2); res.status(201).json({ ok: true }); } catch (err) { fail(res, err); }
+});
+router.post('/currencies/refresh', async (_req: Request, res: Response) => {
+  try { res.json(await refreshRates()); } catch (err) { fail(res, err); }
+});
+
 // ================================================================ store settings
 const BOUNDS: Record<SettingKey, { min: number; max: number; int?: boolean; nullable?: boolean }> = {
   shippingFlat: { min: 0, max: 100_000 },
@@ -335,6 +377,7 @@ const BOUNDS: Record<SettingKey, { min: number; max: number; int?: boolean; null
   lowStockThreshold: { min: 0, max: 100_000, int: true },
   deliveryDays: { min: 0, max: 90, int: true },
   commissionPercent: { min: 0, max: 100 },
+  fxMarkupPercent: { min: 0, max: 20 },
 };
 const settingsView = () => {
   const cfg = getConfig();

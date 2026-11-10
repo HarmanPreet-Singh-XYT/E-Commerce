@@ -12,6 +12,8 @@ const SignIn = () => {
     const {checkLogin,checkAuthLogin} = useAuth();
     const [loading, setloading] = useState(false);
     const [resendNote, setResendNote] = useState<string|null>(null);
+    // After the password is accepted for an account with two-step sign-in, the form asks for the code.
+    const [twoFactor, setTwoFactor] = useState<null | { wrong: boolean }>(null);
     async function resendConfirmation(){
         const email = (document.getElementById('email') as HTMLInputElement | null)?.value.trim();
         if(!email){ setResendNote('Enter your email address above first.'); return; }
@@ -21,7 +23,7 @@ const SignIn = () => {
     async function login(e:any,remember:boolean){
         e.preventDefault();
         setloading(true);
-        await checkLogin({email:e.target.email.value,password:e.target.password.value},remember,setloading);
+        await checkLogin({email:e.target.email.value,password:e.target.password.value,code:e.target.code?.value},remember,setloading,(wrong)=>setTwoFactor({wrong}));
     }
     const responseGoogle = async (authResult:any) => {
 		try {
@@ -112,6 +114,13 @@ const SignIn = () => {
                                         <label className="block mb-2 text-sm font-medium text-gray-900">Password</label>
                                         <input aria-label="Password" autoComplete="current-password" minLength={8} maxLength={32} required type="password" name="password" id="password" placeholder="••••••••" className="bg-gray-50 border border-gray-300 text-gray-900 sm:text-sm rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5"/>
                                     </div>
+                                    {twoFactor && (
+                                        <div>
+                                            <label htmlFor="code" className="block mb-2 text-sm font-medium text-gray-900">Authenticator code</label>
+                                            <input aria-label="Authenticator code" autoFocus autoComplete="one-time-code" inputMode="text" required maxLength={20} name="code" id="code" placeholder="123456 or a recovery code" className="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg block w-full p-2.5" />
+                                            <p role={twoFactor.wrong ? 'alert' : 'status'} className={`mt-1 text-sm ${twoFactor.wrong ? 'text-red-600' : 'text-gray-600'}`}>{twoFactor.wrong ? 'That code is not right. Try the newest one, or a recovery code.' : 'Open your authenticator app and enter the 6-digit code.'}</p>
+                                        </div>
+                                    )}
                                     <div className="flex items-center justify-between">
                                         <div className="flex items-start">
                                             <div className="flex items-center h-5">

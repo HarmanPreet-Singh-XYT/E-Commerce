@@ -1,10 +1,10 @@
 'use server'
 import { userClient } from '../../Helpers/backendClient';
 
-export default async function paymentGatewayHandler(productID:string|string[],userID:number,colorID:string|string[],sizeID:string|string[],couponCode?:string|null,giftCardCode?:string|null,quantity?:number) {
+export default async function paymentGatewayHandler(productID:string|string[],userID:number,colorID:string|string[],sizeID:string|string[],couponCode?:string|null,giftCardCode?:string|null,quantity?:number,currency?:string) {
   try {
-    const response = await (await userClient()).post(`/api/create/payment/create-payment-intent`,{ item:productID,userID,colorID,sizeID,quantity,couponCode:couponCode||undefined,giftCardCode:giftCardCode||undefined });
-    return {status:response.status,clientSecret:response.data.clientSecret as string};
+    const response = await (await userClient()).post(`/api/create/payment/create-payment-intent`,{ item:productID,userID,colorID,sizeID,quantity,couponCode:couponCode||undefined,giftCardCode:giftCardCode||undefined,currency:currency||undefined });
+    return {status:response.status,clientSecret:response.data.clientSecret as string,customerSessionClientSecret:(response.data.customerSessionClientSecret as string|null) ?? undefined};
   } catch (error: any) {
     if (error.response) {
       return { status: error.response.status, clientSecret: '', error: (error.response.data?.error as string|undefined) ?? 'We could not start the payment.' };
@@ -34,9 +34,9 @@ export async function orderStatusDataHandler({orderID}:{orderID:string|string[]}
     return { status: 500, error: 'Internal Server Error' };
   }
 };
-export async function paymentOnDeliveryHandler({userid, productid, colorid, sizeid, couponCode, giftCardCode, giftOnly,quantity}:{userid:number,productid:string|string[],colorid:string|string[],sizeid:string|string[],quantity?:number,couponCode?:string|null,giftCardCode?:string|null,giftOnly?:boolean}) {
+export async function paymentOnDeliveryHandler({userid, productid, colorid, sizeid, couponCode, giftCardCode, giftOnly,quantity,currency}:{currency?:string,userid:number,productid:string|string[],colorid:string|string[],sizeid:string|string[],quantity?:number,couponCode?:string|null,giftCardCode?:string|null,giftOnly?:boolean}) {
   try {
-    const response = await (await userClient()).post(`/api/payment-on-delivery/create-order`,{ userid, productid, colorid, sizeid, quantity, couponCode: couponCode || undefined, giftCardCode: giftCardCode || undefined, giftOnly: giftOnly || undefined });
+    const response = await (await userClient()).post(`/api/payment-on-delivery/create-order`,{ userid, productid, colorid, sizeid, quantity, couponCode: couponCode || undefined, giftCardCode: giftCardCode || undefined, giftOnly: giftOnly || undefined, currency: currency || undefined });
     return {status:response.status,data:response.data};
   } catch (error: any) {
     if (error.response) {
@@ -78,9 +78,9 @@ export async function cartCardCheckoutHandler(userID:number,paymentid:string,pay
     return { status: 500, error: 'Internal Server Error' };
   }
 };
-export async function cartCashCheckoutHandler(userID:number,couponCode?:string|null,giftCardCode?:string|null,giftOnly?:boolean) {
+export async function cartCashCheckoutHandler(userID:number,couponCode?:string|null,giftCardCode?:string|null,giftOnly?:boolean,currency?:string) {
   try {
-    const response = await (await userClient()).post(`/api/cart-payment-on-delivery/create-order`,{ userID, couponCode: couponCode || undefined, giftCardCode: giftCardCode || undefined, giftOnly: giftOnly || undefined });
+    const response = await (await userClient()).post(`/api/cart-payment-on-delivery/create-order`,{ userID, couponCode: couponCode || undefined, giftCardCode: giftCardCode || undefined, giftOnly: giftOnly || undefined, currency: currency || undefined });
     return {status:response.status,data:response.data};
   } catch (error: any) {
     if (error.response) {
@@ -89,10 +89,10 @@ export async function cartCashCheckoutHandler(userID:number,couponCode?:string|n
     return { status: 500, error: 'Internal Server Error' };
   }
 };
-export async function paymentGatewayCartHandler(userID:number,couponCode?:string|null,giftCardCode?:string|null) {
+export async function paymentGatewayCartHandler(userID:number,couponCode?:string|null,giftCardCode?:string|null,currency?:string) {
   try {
-    const response = await (await userClient()).post(`/api/create/cart-payment/create-payment-intent`,{ userID, couponCode: couponCode || undefined, giftCardCode: giftCardCode || undefined });
-    return {status:response.status,clientSecret:response.data.clientSecret as string};
+    const response = await (await userClient()).post(`/api/create/cart-payment/create-payment-intent`,{ userID, couponCode: couponCode || undefined, giftCardCode: giftCardCode || undefined, currency: currency || undefined });
+    return {status:response.status,clientSecret:response.data.clientSecret as string,customerSessionClientSecret:(response.data.customerSessionClientSecret as string|null) ?? undefined};
   } catch (error: any) {
     if (error.response) {
       return { status: error.response.status, clientSecret: '', error: (error.response.data?.error as string|undefined) ?? 'We could not start the payment.' };

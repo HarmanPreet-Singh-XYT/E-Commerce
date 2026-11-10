@@ -1,13 +1,13 @@
 import 'dotenv/config';
 import { Pool } from 'pg';
 
-/** Usage: npm run make-admin -- user@example.com [--revoke] */
+/** Usage: npm run make-admin -- user@example.com [--support | --revoke] */
 const [email, flag] = process.argv.slice(2);
 if (!email) {
-  console.error('Usage: npm run make-admin -- <email> [--revoke]');
+  console.error('Usage: npm run make-admin -- <email> [--support | --revoke]');
   process.exit(1);
 }
-const role = flag === '--revoke' ? 'customer' : 'admin';
+const role = flag === '--revoke' ? 'customer' : flag === '--support' ? 'support' : 'admin';
 const pool = new Pool({
   user: process.env.DB_USER, password: process.env.DB_PASS, host: process.env.DB_HOST,
   port: parseInt(process.env.DB_PORT || '5432', 10), database: process.env.DB_NAME,

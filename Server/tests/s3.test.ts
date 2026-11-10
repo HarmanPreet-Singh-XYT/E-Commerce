@@ -42,7 +42,7 @@ afterEach(() => setStorage(undefined));
 
 const makeSeller = async () => {
   const admin = await makeUser('admin'); const user = await makeUser();
-  const a = await api.post('/api/seller/apply', { company_name: 'TEST S3 Shop' }, user.token);
+  const a = await api.post('/api/seller/apply', { accept_terms: true, company_name: 'TEST S3 Shop' }, user.token);
   await api.post(`/api/admin/sellers/${a.body.seller_id}/status`, { status: 'approved' }, admin.token);
   return { user };
 };

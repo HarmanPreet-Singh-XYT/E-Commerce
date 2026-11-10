@@ -1,9 +1,9 @@
 "use server"
 import backendClient from '../../Helpers/backendClient';
 
-export default async function contactHandler({name,email,phone,method,message}:{name:string,email:string,phone:string,method:string,message:string}) {
+export default async function contactHandler({name,email,phone,method,message,form_token,hp_extra}:{name:string,email:string,phone:string,method:string,message:string,form_token?:string,hp_extra?:string}) {
   try {
-    const response = await backendClient.post(`/api/contact`,{name,email,phone,method,message});
+    const response = await backendClient.post(`/api/contact`,{name,email,phone,method,message,form_token,hp_extra});
     return {status:response.status,data:response.data}
   } catch (error: any) {
     if (error.response) {

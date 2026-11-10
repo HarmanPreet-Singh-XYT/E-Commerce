@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { sellerStats } from '@/app/api/seller';
 import { Card, Stat } from '@/components/Admin/ui';
-import { money } from '@/components/Admin/format';
+import { baseMoney as money } from '@/components/Admin/format';
 
 export const dynamic = 'force-dynamic';
 

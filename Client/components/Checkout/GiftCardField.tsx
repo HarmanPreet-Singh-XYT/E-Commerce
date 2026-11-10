@@ -1,4 +1,5 @@
 import { money } from '@/components/Admin/format';
+import { displayCtx, formatCtx, presentPricing } from '@/Helpers/presentment';
 import type useCoupon from './useCoupon';
 
 type Coupon = ReturnType<typeof useCoupon>;
@@ -28,15 +29,18 @@ export function GiftCardField({ cp, method }: { cp: Coupon; method: 'card' | 'co
 /** Summary rows: what the gift card pays and what is still due. Renders nothing without a gift card. */
 export function GiftCardSummary({ cp }: { cp: Coupon }) {
   if (!cp.gift || !cp.pricing || cp.pricing.giftCard <= 0) return null;
+  const ctx = displayCtx();
+  const view = presentPricing(cp.pricing, ctx);
+  const show = (n: number) => formatCtx(n, ctx);
   return (
     <>
       <dl className="flex items-center justify-between gap-4 py-3">
         <dt className="text-base font-normal text-gray-500">Gift card</dt>
-        <dd className="text-base font-medium text-green-500">-{money(cp.pricing.giftCard)}</dd>
+        <dd className="text-base font-medium text-green-500">-{show(view.giftCard)}</dd>
       </dl>
       <dl className="flex items-center justify-between gap-4 py-3">
         <dt className="text-base font-bold text-gray-900">To pay now</dt>
-        <dd className="text-base font-bold text-gray-900">{money(cp.pricing.due.toFixed(2))}</dd>
+        <dd className="text-base font-bold text-gray-900">{show(view.due)}</dd>
       </dl>
     </>
   );

@@ -37,7 +37,7 @@ wait_for() { # url, name
 
 echo "==> starting API server"
 (cd Server && PORT=3500 FRONTEND_SERVER_ORIGIN=http://localhost:3000 JWT_ENCRYPTION_KEY=e2e-jwt-key API_SECRET=$API_SECRET \
-  STRIPE_SECRET_KEY=sk_test_dummy STRIPE_WEBHOOK_SECRET=whsec_e2e GOOGLE_CLIENT_ID=x GOOGLE_CLIENT_SECRET=x \
+  BOT_MIN_SECONDS=0 STRIPE_SECRET_KEY=sk_test_dummy STRIPE_WEBHOOK_SECRET=whsec_e2e GOOGLE_CLIENT_ID=x GOOGLE_CLIENT_SECRET=x \
   exec npx tsx index.ts) > "$LOG_DIR/server.log" 2>&1 &
 PIDS+=($!)
 wait_for http://localhost:3500/ "API server"

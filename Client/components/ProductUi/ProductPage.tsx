@@ -5,6 +5,7 @@ import { ShoppingCartIcon, ReceiptRefundIcon, HeartIcon, BanknotesIcon, GlobeAlt
 import { useAppDispatch,useAppSelector } from '@/app/hooks'
 import { addItemToCart,addItemToWishlist } from '@/features/UIUpdates/CartWishlist'
 import ReviewSection from './Product/ReviewSection'
+import RelatedProducts, { type Related } from './Product/RelatedProducts'
 import ProductNotFound from './Product/ProductNotFound'
 import productDataHandler from '@/app/api/product'
 import { useParams, useRouter } from 'next/navigation'
@@ -77,6 +78,9 @@ interface Product {
   sizes: ProductSize[] | [];
   /** Colour + size pairs with nothing left: [colorid, sizeid]. */
   soldOut?: [number, number][];
+  related?: Related[];
+  /** Pairings with their own selling price: [colorid, sizeid, price]. */
+  variantPrices?: [number, number, number][];
   reviews: Review[] | [];
   ratingcounts?: Record<number, number>;
 }
@@ -128,6 +132,9 @@ const ProductPage = () => {
     const sizesView = data.sizes.map(sz => ({ ...sz, instock: sz.instock && !pairOut(selectedColor.colorid, sz.sizeid) }));
     const colorsView = data.colors.map(c => ({ ...c, instock: c.instock !== false && (data.sizes.length === 0 || data.sizes.some(sz => sz.instock && !pairOut(c.colorid, sz.sizeid))) }));
     const colorOut = selectedColor.colorid !== 0 && colorsView.find(c => c.colorid === selectedColor.colorid)?.instock === false;
+    // The price of the chosen colour + size (some pairings cost more), else the product's own.
+    const pairPrice = (data.variantPrices ?? []).find(([c, z]) => c === selectedColor.colorid && z === selectedSize.sizeid)?.[2];
+    const shownPrice = pairPrice !== undefined ? pairPrice : parseFloat(data.discountedprice);
     const sizeOut = selectedSize.sizeid !== 0 && sizesView.find(sz => sz.sizeid === selectedSize.sizeid)?.instock === false;
     // Changing colour can leave the chosen size sold out in that colour: move to one that is available.
     useEffect(() => {
@@ -151,7 +158,7 @@ const ProductPage = () => {
       productImg:data.imglink,
       productAlt:data.imgalt,
       productName:data.title,
-      productPrice:parseFloat(data.discountedprice),
+      productPrice:shownPrice,
       productColor:colRef.current,
       productSize:sizeRef.current,
       colorID:selectedColor.colorid,
@@ -230,7 +237,7 @@ const ProductPage = () => {
         if(colorOut){ setNotice({kind:'error',text:'That colour is sold out. Please choose another.'}); setbtnLoading(false); return; }
         if(sizeOut){ setNotice({kind:'error',text:'That size is out of stock. Please choose another.'}); setbtnLoading(false); return; }
         if(isLogged){
-          const added = await cartAddHandler({cartItemID:listID.cartItemID,userID:defaultAccount.userID,productID:data.productid,productPrice:parseFloat(data.discountedprice),colorID:selectedColor.colorid,sizeID:selectedSize.sizeid,quantity});
+          const added = await cartAddHandler({cartItemID:listID.cartItemID,userID:defaultAccount.userID,productID:data.productid,productPrice:shownPrice,colorID:selectedColor.colorid,sizeID:selectedSize.sizeid,quantity});
           if(added.status !== 200){
             setNotice({kind:'error',text:(added as any).data?.error ?? 'We could not add this to your cart. It may be out of stock.'});
             setbtnLoading(false);
@@ -306,9 +313,9 @@ const ProductPage = () => {
                     </div>
                 </div>
                 <div className='flex gap-5 items-center'>
-                    <p className='font-bold text-3xl'>{money(data.discountedprice)}</p>
+                    <p className='font-bold text-3xl'>{money(shownPrice)}</p>
                     <p className='line-through'>{money(data.price)}</p>
-                    <p className='text-yellow-500'>{percentageDifference(parseFloat(data.discountedprice),parseFloat(data.price))}% off</p>
+                    <p className='text-yellow-500'>{percentageDifference(shownPrice,parseFloat(data.price))}% off</p>
                 </div>
                 {data.stock <= 0
                   ? <p role='status' className='text-red-600'><span className='font-semibold'>Out of stock</span>: this item is currently unavailable.</p>
@@ -384,6 +391,7 @@ const ProductPage = () => {
         </div>
         <div ref={ref}>
         <ReviewSection data={data.reviews} setdialogType={setdialogType} setloading={setloading} reviewCount={data.reviewcount} setselectedReview={setselectedReview}  setselectedRating={setselectedRating} allReview={false} productID={data.productid} ratingCounts={data.ratingcounts}/>
+        <RelatedProducts items={data.related} />
         </div></>
         }</>}
         {(dataChecked && !found.current) && <ProductNotFound/>}

@@ -1,12 +1,13 @@
 "use client"
 import { useCallback, useEffect, useState } from 'react';
-import { adminAdjustStock, adminArchiveProduct, adminProducts, adminUpdateProduct } from '@/app/api/admin';
+import { adminAdjustStock, adminArchiveProduct, adminDuplicateProduct, adminProducts, adminUpdateProduct } from '@/app/api/admin';
 import { Button, Card, Empty, Notice, Pager, inputCls, money, run } from '@/components/Admin/ui';
 
 function Row({ p, onChanged, setMsg }: { p: any; onChanged: () => void; setMsg: (m: any) => void }) {
   const [price, setPrice] = useState(String(p.discount ?? ''));
   const [delta, setDelta] = useState('');
   const [busy, setBusy] = useState(false);
+  const copy = async () => { setBusy(true); const r = await adminDuplicateProduct(p.productid); if (r.status === 201) window.location.href = `/admin/products/${r.data.productid}`; else { setMsg({ kind: 'error', text: r.error ?? 'Could not copy the product' }); setBusy(false); } };
   const dirtyPrice = Number(price) !== Number(p.discount);
 
   const go = async (fn: () => Promise<any>, ok: string) => { setBusy(true); if (await run(setMsg, fn, ok)) { setDelta(''); onChanged(); } setBusy(false); };
@@ -26,6 +27,7 @@ function Row({ p, onChanged, setMsg }: { p: any; onChanged: () => void; setMsg: 
         <div className="flex items-center gap-1">
           <input aria-label={`Stock change for ${p.title}`} type="number" step="1" className={`${inputCls} w-24`} placeholder="+/- qty" value={delta} onChange={e => setDelta(e.target.value)} />
           <Button disabled={busy || !delta || !Number.isInteger(Number(delta)) || Number(delta) === 0} onClick={() => go(() => adminAdjustStock(p.productid, Number(delta)), `Stock adjusted for ${p.title}`)}>Apply</Button>
+          <Button variant="ghost" disabled={busy} onClick={copy}>Duplicate</Button>
           <Button variant="ghost" disabled={busy} onClick={() => { if (p.archived_at || confirm(`Archive "${p.title}"? It disappears from the store but keeps its order history.`)) go(() => adminArchiveProduct(p.productid, !p.archived_at), p.archived_at ? `${p.title} restored` : `${p.title} archived`); }}>{p.archived_at ? 'Restore' : 'Archive'}</Button>
         </div>
       </td>
@@ -50,7 +52,7 @@ export default function AdminProducts() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-semibold text-gray-900">Products &amp; stock</h1><div className="flex gap-4 text-sm font-medium"><a href="/admin/products/new" className="text-primary-700 hover:underline">Add product</a><a href="/admin/export/products" className="text-primary-700 hover:underline">Export CSV</a></div></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-semibold text-gray-900">Products &amp; stock</h1><div className="flex gap-4 text-sm font-medium"><a href="/admin/products/new" className="text-primary-700 hover:underline">Add product</a><a href="/admin/products/import" className="text-primary-700 hover:underline">Import CSV</a><a href="/admin/export/products" className="text-primary-700 hover:underline">Export CSV</a></div></div>
       <form className="flex flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); setPage(1); setQuery(q); }}>
         <input aria-label="Search products" className={`${inputCls} w-64`} placeholder="Search by title" value={q} onChange={e => setQ(e.target.value)} />
         <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={lowStock} onChange={e => { setPage(1); setLowStock(e.target.checked); }} /> Low stock only</label>

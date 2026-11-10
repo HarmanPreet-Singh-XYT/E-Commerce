@@ -1,4 +1,5 @@
 import express from 'express';
+import { getConfig } from './lib/config';
 import userUpdate from './routes/userUpdate'
 import authentication from './routes/authentication';
 import userOTP from './routes/userOTP';
@@ -19,7 +20,12 @@ import account2 from './routes/account2'
 import seller from './routes/seller'
 import sellersPublic from './routes/sellersPublic'
 import messages from './routes/messages'
-import { authRateLimiterMiddleware, contactLimiter, couponLimiter, otpSendLimiter, signinLimiter } from './middleware/rateLimit';
+import wishlistShare from './routes/wishlistShare'
+import twoFactor from './routes/twoFactor'
+import savedCards from './routes/savedCards'
+import { issueFormToken } from './lib/botguard';
+import { baseCode, enabledCurrencies } from './lib/currency';
+import { authRateLimiterMiddleware, clientIp, keyedLimiter, contactLimiter, couponLimiter, otpSendLimiter, signinLimiter } from './middleware/rateLimit';
 import { requireUser } from './lib/auth';
 import { serveUpload, uploadSettings } from './lib/uploads';
 import requireAdmin, { auditAdmin } from './middleware/adminAuth';
@@ -30,6 +36,18 @@ router.use('/user/resend-confirmation', authRateLimiterMiddleware);
 router.use('/user/send-forgot-otp', authRateLimiterMiddleware, otpSendLimiter);
 router.use('/user/reset-password', authRateLimiterMiddleware, signinLimiter);
 router.use('/contact', contactLimiter);
+// Store-wide facts the shop front shows (e.g. the free-shipping banner), so the text can never disagree with the real rules.
+router.get('/store-info', (_req, res) => {
+  const t = getConfig().freeShippingThreshold;
+  res.set('Cache-Control', 'public, max-age=60').json({ freeShippingThreshold: Number.isFinite(t) ? t : null });
+});
+// The currencies a shopper can see prices and pay in (rates already include the store's conversion markup).
+router.get('/currencies', async (_req, res) => {
+  try { res.set('Cache-Control', 'public, max-age=60').json({ base: baseCode(), currencies: await enabledCurrencies() }); }
+  catch (err) { console.error(err); res.status(500).json({ error: 'Internal Server Error' }); }
+});
+// The form token a page asks for when it shows a public form (see lib/botguard).
+router.get('/form-token', keyedLimiter(300, 60, req => clientIp(req), 'Please slow down.'), (_req, res) => { res.set('Cache-Control', 'no-store').json({ token: issueFormToken() }); });
 router.use('/auth/google', authRateLimiterMiddleware);
 
 // Everything below acts on one customer's data. The session token decides who
@@ -39,7 +57,7 @@ router.use([
   '/payment-on-delivery', '/card', '/create/payment', '/checkout/quote', '/coupon', '/orders/status',
   '/user/addresses', '/user/cart-items', '/user/wishlist-items', '/user/coupons', '/user/all-data', '/user/orders',
   '/user/returns', '/user/cart/merge', '/user/preferences', '/user/wishlist', '/user/resend-verification', '/user/export', '/user/delete-account', '/user/insert', '/user/delete', '/user/order-detail', '/user/invoice', '/update',
-  '/review/create', '/review/edit', '/review/delete', '/seller', '/messages',
+  '/review/create', '/review/edit', '/review/delete', '/seller', '/messages', '/user/2fa', '/user/saved-cards',
 ], requireUser);
 router.use('/coupon', couponLimiter);
 // Catalogue writes are admin-only.
@@ -59,6 +77,9 @@ router.use('/',customerOrders);
 router.use('/admin',admin);
 router.use('/seller',seller);
 router.use('/messages',messages);
+router.use('/user/2fa',twoFactor);
+router.use('/user/saved-cards',savedCards);
+router.use('/',wishlistShare);
 router.use('/',sellersPublic);
 router.get('/upload-settings', uploadSettings);
 router.get('/uploads/:name', serveUpload);

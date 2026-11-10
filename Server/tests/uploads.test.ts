@@ -26,7 +26,7 @@ const upload = (url: string, body: Buffer | string, type: string, token?: string
 };
 const makeSeller = async () => {
   const admin = await makeUser('admin'); const user = await makeUser();
-  const a = await api.post('/api/seller/apply', { company_name: 'TEST Uploader' }, user.token);
+  const a = await api.post('/api/seller/apply', { accept_terms: true, company_name: 'TEST Uploader' }, user.token);
   await api.post(`/api/admin/sellers/${a.body.seller_id}/status`, { status: 'approved' }, admin.token);
   return { admin, user, sellerId: a.body.seller_id as number };
 };
@@ -135,7 +135,7 @@ describe('image uploads', () => {
     expect((await upload('/api/seller/uploads/image', PNG, 'image/png', customer.token)).status).toBe(404);
     expect((await upload('/api/seller/uploads/image', PNG, 'image/png')).status).toBe(401);
     const pending = await makeUser();
-    await api.post('/api/seller/apply', { company_name: 'TEST Pending' }, pending.token);
+    await api.post('/api/seller/apply', { accept_terms: true, company_name: 'TEST Pending' }, pending.token);
     expect((await upload('/api/seller/uploads/image', PNG, 'image/png', pending.token)).status).toBe(403);
     expect((await upload('/api/admin/uploads/image', PNG, 'image/png', customer.token)).status).toBe(403);
   });
@@ -212,5 +212,37 @@ describe('turning uploads off (DISABLE_UPLOADS)', () => {
       expect(got.status).toBe(200);
     });
     expect((await upload('/api/seller/uploads/image', PNG, 'image/png', s.user.token)).status).toBe(201); // back on once the switch is removed
+  });
+});
+
+describe('pictures in messages', () => {
+  it('lets a customer attach an uploaded picture (with or without text) and the seller see and answer with one', async () => {
+    const s = await makeSeller(); const buyer = await makeUser();
+    const up = await upload('/api/messages/upload', PNG, 'image/png', buyer.token);
+    expect(up.status).toBe(201);
+    const start = await api.post('/api/messages', { seller_id: s.sellerId, subject: 'Damaged', body: '', image: up.body.url }, buyer.token);
+    expect(start.status).toBe(201);
+    const id = start.body.conversationid;
+    const list = await api.get('/api/seller/conversations', s.user.token);
+    expect(list.body.conversations[0].last_body).toBe('Sent a picture');
+    const thread = await api.get(`/api/seller/conversations/${id}`, s.user.token);
+    expect(thread.body.messages[0]).toMatchObject({ sender: 'customer', body: '', image: up.body.url });
+    // The picture itself can be fetched.
+    const file = await request(app).get(`/api/${up.body.url.slice(1)}`).set('x-api-secret', process.env.API_SECRET as string);
+    expect(file.status).toBe(200);
+
+    const sellerUp = await upload('/api/seller/uploads/image', JPG, 'image/jpeg', s.user.token);
+    expect((await api.post(`/api/seller/conversations/${id}/reply`, { body: 'Sorry! Here is the return label.', image: sellerUp.body.url }, s.user.token)).status).toBe(201);
+    expect((await api.get(`/api/messages/${id}`, buyer.token)).body.messages[1]).toMatchObject({ sender: 'seller', image: sellerUp.body.url });
+  });
+
+  it('refuses pictures from elsewhere, empty messages, and uploads from signed-out visitors', async () => {
+    const s = await makeSeller(); const buyer = await makeUser();
+    const msg = { seller_id: s.sellerId, subject: 'Hello' };
+    expect((await api.post('/api/messages', { ...msg, body: 'hi', image: 'https://evil.example/pixel.png' }, buyer.token)).status).toBe(400);
+    expect((await api.post('/api/messages', { ...msg, body: 'hi', image: '/uploads/../../etc/passwd' }, buyer.token)).status).toBe(400);
+    expect((await api.post('/api/messages', { ...msg, body: '' }, buyer.token)).status).toBe(400);
+    expect((await upload('/api/messages/upload', PNG, 'image/png')).status).toBe(401);
+    expect((await upload('/api/messages/upload', Buffer.from('not a picture'), 'image/png', buyer.token)).status).toBeGreaterThanOrEqual(400);
   });
 });

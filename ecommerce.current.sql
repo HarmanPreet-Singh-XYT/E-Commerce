@@ -280,6 +280,9 @@ CREATE TABLE public.checkout_sessions (
     source character varying(10) NOT NULL,
     createdat timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     gift_code character varying(100),
+    currency character(3),
+    fx_rate numeric(18,8),
+    charge_minor bigint,
     CONSTRAINT checkout_sessions_source_check CHECK (((source)::text = ANY (ARRAY[('product'::character varying)::text, ('cart'::character varying)::text])))
 );
 
@@ -331,6 +334,7 @@ CREATE TABLE public.conversation_messages (
     sender character varying(10) NOT NULL,
     body text NOT NULL,
     createdat timestamp with time zone DEFAULT now() NOT NULL,
+    image character varying(255),
     CONSTRAINT conversation_messages_sender_check CHECK (((sender)::text = ANY (ARRAY[('customer'::character varying)::text, ('seller'::character varying)::text, ('admin'::character varying)::text])))
 );
 
@@ -413,7 +417,8 @@ CREATE TABLE public.coupons (
     is_public boolean DEFAULT false NOT NULL,
     free_shipping boolean DEFAULT false NOT NULL,
     usage_limit integer,
-    used_count integer DEFAULT 0 NOT NULL
+    used_count integer DEFAULT 0 NOT NULL,
+    seller_id integer
 );
 
 
@@ -435,6 +440,23 @@ CREATE SEQUENCE public.coupons_couponid_seq
 --
 
 ALTER SEQUENCE public.coupons_couponid_seq OWNED BY public.coupons.couponid;
+
+
+--
+-- Name: currencies; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.currencies (
+    code character(3) NOT NULL,
+    name character varying(60) NOT NULL,
+    rate numeric(18,8) NOT NULL,
+    decimals smallint DEFAULT 2 NOT NULL,
+    enabled boolean DEFAULT false NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    source character varying(10) DEFAULT 'manual'::character varying NOT NULL,
+    CONSTRAINT currencies_decimals_check CHECK ((decimals = ANY (ARRAY[0, 2]))),
+    CONSTRAINT currencies_rate_check CHECK ((rate > (0)::numeric))
+);
 
 
 --
@@ -693,7 +715,11 @@ CREATE TABLE public.payments (
     billingaddress integer,
     paymentgateway_id character varying(255),
     refunded_amount numeric(10,2) DEFAULT 0 NOT NULL,
-    item_refunded numeric(10,2) DEFAULT 0 NOT NULL
+    item_refunded numeric(10,2) DEFAULT 0 NOT NULL,
+    currency character(3),
+    fx_rate numeric(18,8),
+    charge_minor bigint,
+    refunded_charge_minor bigint DEFAULT 0 NOT NULL
 );
 
 
@@ -726,7 +752,10 @@ CREATE TABLE public.product_variants (
     productid integer NOT NULL,
     colorid integer NOT NULL,
     sizeid integer NOT NULL,
-    stock integer NOT NULL,
+    stock integer,
+    price numeric(10,2),
+    CONSTRAINT product_variants_has_value CHECK (((stock IS NOT NULL) OR (price IS NOT NULL))),
+    CONSTRAINT product_variants_price_check CHECK (((price IS NULL) OR (price >= (0)::numeric))),
     CONSTRAINT product_variants_stock_check CHECK ((stock >= 0))
 );
 
@@ -1141,7 +1170,12 @@ CREATE TABLE public.sellers (
     tagline character varying(160),
     shipping_policy text,
     return_policy text,
+    terms_accepted_at timestamp with time zone,
+    shipping_rate numeric(8,2),
+    free_shipping_over numeric(10,2),
     CONSTRAINT sellers_commission_percent_check CHECK (((commission_percent IS NULL) OR ((commission_percent >= (0)::numeric) AND (commission_percent <= (100)::numeric)))),
+    CONSTRAINT sellers_free_shipping_over_check CHECK (((free_shipping_over IS NULL) OR (free_shipping_over >= (0)::numeric))),
+    CONSTRAINT sellers_shipping_rate_check CHECK (((shipping_rate IS NULL) OR (shipping_rate >= (0)::numeric))),
     CONSTRAINT sellers_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('approved'::character varying)::text, ('rejected'::character varying)::text, ('suspended'::character varying)::text, ('closed'::character varying)::text])))
 );
 
@@ -1324,7 +1358,13 @@ CREATE TABLE public.users (
     is_guest boolean DEFAULT false NOT NULL,
     guest_contact_email character varying(128),
     signup_unconfirmed boolean DEFAULT false NOT NULL,
-    disabled_at timestamp with time zone
+    disabled_at timestamp with time zone,
+    totp_secret text,
+    totp_pending text,
+    totp_enabled_at timestamp with time zone,
+    totp_last_step bigint,
+    totp_recovery text[],
+    stripe_customer_id character varying(64)
 );
 
 
@@ -1346,6 +1386,17 @@ CREATE SEQUENCE public.users_userid_seq
 --
 
 ALTER SEQUENCE public.users_userid_seq OWNED BY public.users.userid;
+
+
+--
+-- Name: wishlist_shares; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.wishlist_shares (
+    userid integer NOT NULL,
+    token character varying(40) NOT NULL,
+    createdat timestamp with time zone DEFAULT now() NOT NULL
+);
 
 
 --
@@ -1759,12 +1810,37 @@ INSERT INTO public.categories (categoryid, name, slug, maincategory) VALUES (912
 -- Data for Name: coupons; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.coupons (couponid, code, description, discountpercentage, maxdiscountamount, minpurchaseamount, validfrom, validuntil, createdat, updatedat, active, is_public, free_shipping, usage_limit, used_count) VALUES (1, 'SUMMER2024', 'Summer Sale 2024', 15.00, 50.00, 100.00, '2024-06-21 00:00:00', '2024-09-21 00:00:00', '2024-06-21 13:45:05.864108', '2024-06-21 13:45:05.864108', true, false, false, NULL, 0);
-INSERT INTO public.coupons (couponid, code, description, discountpercentage, maxdiscountamount, minpurchaseamount, validfrom, validuntil, createdat, updatedat, active, is_public, free_shipping, usage_limit, used_count) VALUES (2, 'WINTER2024', 'Winter Wonderland Sale 2024', 20.00, 75.00, 150.00, '2024-11-01 00:00:00', '2025-02-28 00:00:00', '2024-06-21 13:46:37.489218', '2024-06-21 13:46:37.489218', true, false, false, NULL, 0);
-INSERT INTO public.coupons (couponid, code, description, discountpercentage, maxdiscountamount, minpurchaseamount, validfrom, validuntil, createdat, updatedat, active, is_public, free_shipping, usage_limit, used_count) VALUES (3, 'SPRING2025', 'Spring Fling Sale 2025', 10.00, 30.00, 80.00, '2025-03-01 00:00:00', '2025-05-31 00:00:00', '2024-06-21 13:46:37.489218', '2024-06-21 13:46:37.489218', true, false, false, NULL, 0);
-INSERT INTO public.coupons (couponid, code, description, discountpercentage, maxdiscountamount, minpurchaseamount, validfrom, validuntil, createdat, updatedat, active, is_public, free_shipping, usage_limit, used_count) VALUES (4, 'BLACKFRIDAY2024', 'Black Friday Sale 2024', 50.00, 100.00, 200.00, '2024-11-29 00:00:00', '2024-11-30 00:00:00', '2024-06-21 13:46:37.489218', '2024-06-21 13:46:37.489218', true, false, false, NULL, 0);
-INSERT INTO public.coupons (couponid, code, description, discountpercentage, maxdiscountamount, minpurchaseamount, validfrom, validuntil, createdat, updatedat, active, is_public, free_shipping, usage_limit, used_count) VALUES (5, 'CYBERMONDAY2024', 'Cyber Monday Sale 2024', 30.00, 60.00, 120.00, '2024-12-02 00:00:00', '2024-12-03 00:00:00', '2024-06-21 13:46:37.489218', '2024-06-21 13:46:37.489218', true, false, false, NULL, 0);
-INSERT INTO public.coupons (couponid, code, description, discountpercentage, maxdiscountamount, minpurchaseamount, validfrom, validuntil, createdat, updatedat, active, is_public, free_shipping, usage_limit, used_count) VALUES (6, 'NEWYEAR2025', 'New Year Sale 2025', 25.00, 50.00, 100.00, '2025-01-01 00:00:00', '2025-01-15 00:00:00', '2024-06-21 13:46:37.489218', '2024-06-21 13:46:37.489218', true, false, false, NULL, 0);
+INSERT INTO public.coupons (couponid, code, description, discountpercentage, maxdiscountamount, minpurchaseamount, validfrom, validuntil, createdat, updatedat, active, is_public, free_shipping, usage_limit, used_count, seller_id) VALUES (1, 'SUMMER2024', 'Summer Sale 2024', 15.00, 50.00, 100.00, '2024-06-21 00:00:00', '2024-09-21 00:00:00', '2024-06-21 13:45:05.864108', '2024-06-21 13:45:05.864108', true, false, false, NULL, 0, NULL);
+INSERT INTO public.coupons (couponid, code, description, discountpercentage, maxdiscountamount, minpurchaseamount, validfrom, validuntil, createdat, updatedat, active, is_public, free_shipping, usage_limit, used_count, seller_id) VALUES (2, 'WINTER2024', 'Winter Wonderland Sale 2024', 20.00, 75.00, 150.00, '2024-11-01 00:00:00', '2025-02-28 00:00:00', '2024-06-21 13:46:37.489218', '2024-06-21 13:46:37.489218', true, false, false, NULL, 0, NULL);
+INSERT INTO public.coupons (couponid, code, description, discountpercentage, maxdiscountamount, minpurchaseamount, validfrom, validuntil, createdat, updatedat, active, is_public, free_shipping, usage_limit, used_count, seller_id) VALUES (3, 'SPRING2025', 'Spring Fling Sale 2025', 10.00, 30.00, 80.00, '2025-03-01 00:00:00', '2025-05-31 00:00:00', '2024-06-21 13:46:37.489218', '2024-06-21 13:46:37.489218', true, false, false, NULL, 0, NULL);
+INSERT INTO public.coupons (couponid, code, description, discountpercentage, maxdiscountamount, minpurchaseamount, validfrom, validuntil, createdat, updatedat, active, is_public, free_shipping, usage_limit, used_count, seller_id) VALUES (4, 'BLACKFRIDAY2024', 'Black Friday Sale 2024', 50.00, 100.00, 200.00, '2024-11-29 00:00:00', '2024-11-30 00:00:00', '2024-06-21 13:46:37.489218', '2024-06-21 13:46:37.489218', true, false, false, NULL, 0, NULL);
+INSERT INTO public.coupons (couponid, code, description, discountpercentage, maxdiscountamount, minpurchaseamount, validfrom, validuntil, createdat, updatedat, active, is_public, free_shipping, usage_limit, used_count, seller_id) VALUES (5, 'CYBERMONDAY2024', 'Cyber Monday Sale 2024', 30.00, 60.00, 120.00, '2024-12-02 00:00:00', '2024-12-03 00:00:00', '2024-06-21 13:46:37.489218', '2024-06-21 13:46:37.489218', true, false, false, NULL, 0, NULL);
+INSERT INTO public.coupons (couponid, code, description, discountpercentage, maxdiscountamount, minpurchaseamount, validfrom, validuntil, createdat, updatedat, active, is_public, free_shipping, usage_limit, used_count, seller_id) VALUES (6, 'NEWYEAR2025', 'New Year Sale 2025', 25.00, 50.00, 100.00, '2025-01-01 00:00:00', '2025-01-15 00:00:00', '2024-06-21 13:46:37.489218', '2024-06-21 13:46:37.489218', true, false, false, NULL, 0, NULL);
+
+
+--
+-- Data for Name: currencies; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('USD', 'US dollar', 1.00000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('EUR', 'Euro', 0.92000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('GBP', 'British pound', 0.79000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('CAD', 'Canadian dollar', 1.36000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('AUD', 'Australian dollar', 1.52000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('NZD', 'New Zealand dollar', 1.65000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('JPY', 'Japanese yen', 150.00000000, 0, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('INR', 'Indian rupee', 83.00000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('CHF', 'Swiss franc', 0.88000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('SEK', 'Swedish krona', 10.50000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('NOK', 'Norwegian krone', 10.70000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('DKK', 'Danish krone', 6.90000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('SGD', 'Singapore dollar', 1.34000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('HKD', 'Hong Kong dollar', 7.80000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('MXN', 'Mexican peso', 17.00000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('BRL', 'Brazilian real', 5.00000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('ZAR', 'South African rand', 18.50000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('AED', 'UAE dirham', 3.67000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
+INSERT INTO public.currencies (code, name, rate, decimals, enabled, updated_at, source) VALUES ('PLN', 'Polish zloty', 4.00000000, 2, false, '2026-11-09 06:55:39.047193+00', 'manual');
 
 
 --
@@ -1816,7 +1892,7 @@ INSERT INTO public.orders (orderid, userid, totalamount, orderstatus, createdat,
 -- Data for Name: payments; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.payments (paymentid, orderid, paymentmethod, paymentstatus, amount, transactionid, createdat, updatedat, billingaddress, paymentgateway_id, refunded_amount, item_refunded) VALUES (86243815, 16176577, 'Card', 'Confirmed', 10.00, 'TS-52566197-86243815-16176577', '2024-07-17 16:48:18.810615', '2024-07-17 16:48:18.810615', 49256814, 'pi_3PdVs6D7p9TT9EWx0h8Bnud2', 0.00, 0.00);
+INSERT INTO public.payments (paymentid, orderid, paymentmethod, paymentstatus, amount, transactionid, createdat, updatedat, billingaddress, paymentgateway_id, refunded_amount, item_refunded, currency, fx_rate, charge_minor, refunded_charge_minor) VALUES (86243815, 16176577, 'Card', 'Confirmed', 10.00, 'TS-52566197-86243815-16176577', '2024-07-17 16:48:18.810615', '2024-07-17 16:48:18.810615', 49256814, 'pi_3PdVs6D7p9TT9EWx0h8Bnud2', 0.00, 0.00, NULL, NULL, NULL, 0);
 
 
 --
@@ -2145,6 +2221,15 @@ INSERT INTO public.schema_migrations (name, applied_at) VALUES ('016_admin_selle
 INSERT INTO public.schema_migrations (name, applied_at) VALUES ('017_banner_active.sql', '2026-11-08 04:09:08.804726');
 INSERT INTO public.schema_migrations (name, applied_at) VALUES ('018_variants_messaging_storefront.sql', '2026-11-09 03:49:22.428861');
 INSERT INTO public.schema_migrations (name, applied_at) VALUES ('019_variant_stock.sql', '2026-11-09 04:23:15.696195');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('020_seller_terms.sql', '2026-11-09 06:01:27.015459');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('021_seller_shipping.sql', '2026-11-09 06:01:27.133306');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('022_wishlist_share.sql', '2026-11-09 06:01:27.248181');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('023_message_images.sql', '2026-11-09 06:01:27.354782');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('024_variant_price.sql', '2026-11-09 06:36:48.592676');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('025_seller_coupons.sql', '2026-11-09 06:36:48.748294');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('026_two_factor.sql', '2026-11-09 06:36:48.908401');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('027_saved_cards.sql', '2026-11-09 06:36:49.052817');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('028_currencies.sql', '2026-11-09 06:55:39.128878');
 
 
 --
@@ -2157,9 +2242,9 @@ INSERT INTO public.schema_migrations (name, applied_at) VALUES ('019_variant_sto
 -- Data for Name: sellers; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode, userid, status, commission_percent, payout_details, applied_at, decided_at, decision_note, stripe_account_id, stripe_ready, banner_url, tagline, shipping_policy, return_policy) VALUES (1, 'John Doe', 'johndoe@example.com', 'password123', '1234567890', 'Doe Electronics', 'TX12345678', 'REG123456', 'http://doeelectronics.example.com', 'Leading supplier of electronic gadgets.', 'http://doeelectronics.example.com/profile.jpg', '2023-01-15', 4.50, '123 Main St', 'Suite 100', 'New York', 'NY', 'USA', '10001', NULL, 'approved', NULL, NULL, '2026-11-08 04:00:45.272757+00', NULL, NULL, NULL, false, NULL, NULL, NULL, NULL);
-INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode, userid, status, commission_percent, payout_details, applied_at, decided_at, decision_note, stripe_account_id, stripe_ready, banner_url, tagline, shipping_policy, return_policy) VALUES (2, 'Jane Smith', 'janesmith@example.com', 'password456', '0987654321', 'Smith Fashion', 'TX87654321', 'REG654321', 'http://smithfashion.example.com', 'High-quality fashion apparel and accessories.', 'http://smithfashion.example.com/profile.jpg', '2022-03-10', 4.80, '456 Market St', '', 'San Francisco', 'CA', 'USA', '94105', NULL, 'approved', NULL, NULL, '2026-11-08 04:00:45.272757+00', NULL, NULL, NULL, false, NULL, NULL, NULL, NULL);
-INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode, userid, status, commission_percent, payout_details, applied_at, decided_at, decision_note, stripe_account_id, stripe_ready, banner_url, tagline, shipping_policy, return_policy) VALUES (3, 'Alice Johnson', 'alicejohnson@example.com', 'password789', '5555555555', 'Johnson Home Goods', 'TX11223344', 'REG112233', 'http://johnsonhomegoods.example.com', 'Home goods and furniture.', 'http://johnsonhomegoods.example.com/profile.jpg', '2021-07-22', 4.30, '789 Broadway', 'Apt 5', 'Los Angeles', 'CA', 'USA', '90001', NULL, 'approved', NULL, NULL, '2026-11-08 04:00:45.272757+00', NULL, NULL, NULL, false, NULL, NULL, NULL, NULL);
+INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode, userid, status, commission_percent, payout_details, applied_at, decided_at, decision_note, stripe_account_id, stripe_ready, banner_url, tagline, shipping_policy, return_policy, terms_accepted_at, shipping_rate, free_shipping_over) VALUES (1, 'John Doe', 'johndoe@example.com', 'password123', '1234567890', 'Doe Electronics', 'TX12345678', 'REG123456', 'http://doeelectronics.example.com', 'Leading supplier of electronic gadgets.', 'http://doeelectronics.example.com/profile.jpg', '2023-01-15', 4.50, '123 Main St', 'Suite 100', 'New York', 'NY', 'USA', '10001', NULL, 'approved', NULL, NULL, '2026-11-08 04:00:45.272757+00', NULL, NULL, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode, userid, status, commission_percent, payout_details, applied_at, decided_at, decision_note, stripe_account_id, stripe_ready, banner_url, tagline, shipping_policy, return_policy, terms_accepted_at, shipping_rate, free_shipping_over) VALUES (2, 'Jane Smith', 'janesmith@example.com', 'password456', '0987654321', 'Smith Fashion', 'TX87654321', 'REG654321', 'http://smithfashion.example.com', 'High-quality fashion apparel and accessories.', 'http://smithfashion.example.com/profile.jpg', '2022-03-10', 4.80, '456 Market St', '', 'San Francisco', 'CA', 'USA', '94105', NULL, 'approved', NULL, NULL, '2026-11-08 04:00:45.272757+00', NULL, NULL, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO public.sellers (seller_id, name, email, password, phone_number, company_name, tax_id, registration_number, store_url, business_description, profile_image_url, join_date, rating, addressline1, addressline2, city, state, country, postalcode, userid, status, commission_percent, payout_details, applied_at, decided_at, decision_note, stripe_account_id, stripe_ready, banner_url, tagline, shipping_policy, return_policy, terms_accepted_at, shipping_rate, free_shipping_over) VALUES (3, 'Alice Johnson', 'alicejohnson@example.com', 'password789', '5555555555', 'Johnson Home Goods', 'TX11223344', 'REG112233', 'http://johnsonhomegoods.example.com', 'Home goods and furniture.', 'http://johnsonhomegoods.example.com/profile.jpg', '2021-07-22', 4.30, '789 Broadway', 'Apt 5', 'Los Angeles', 'CA', 'USA', '90001', NULL, 'approved', NULL, NULL, '2026-11-08 04:00:45.272757+00', NULL, NULL, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
 
 
 --
@@ -2203,7 +2288,13 @@ INSERT INTO public.usercoupons (usercouponid, userid, couponid, usedat, createda
 -- Data for Name: users; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.users (userid, username, email, password, mobile_number, dob, creation_ip, role, createdat, updatedat, update_ip, otp, promotional, token_version, otp_attempts, email_verified_at, email_verify_hash, email_verify_expires, deleted_at, is_guest, guest_contact_email, signup_unconfirmed, disabled_at) VALUES (666574596, 'Demo Account', 'demo@demo.com', '$2b$10$fWjFMIahgNNVoTX3hzAplOKtQw3.rt3H1v1awmuSDGf1QPr30qrbu', '5345244353', '2024-07-16', '::1', 'customer', '2024-06-19 14:12:00.773511', '2026-11-07 23:39:48.364119', '::1', NULL, true, 0, 0, '2024-06-19 14:12:00.773511', NULL, NULL, NULL, false, NULL, false, NULL);
+INSERT INTO public.users (userid, username, email, password, mobile_number, dob, creation_ip, role, createdat, updatedat, update_ip, otp, promotional, token_version, otp_attempts, email_verified_at, email_verify_hash, email_verify_expires, deleted_at, is_guest, guest_contact_email, signup_unconfirmed, disabled_at, totp_secret, totp_pending, totp_enabled_at, totp_last_step, totp_recovery, stripe_customer_id) VALUES (666574596, 'Demo Account', 'demo@demo.com', '$2b$10$fWjFMIahgNNVoTX3hzAplOKtQw3.rt3H1v1awmuSDGf1QPr30qrbu', '5345244353', '2024-07-16', '::1', 'customer', '2024-06-19 14:12:00.773511', '2026-11-07 23:39:48.364119', '::1', NULL, true, 0, 0, '2024-06-19 14:12:00.773511', NULL, NULL, NULL, false, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+
+
+--
+-- Data for Name: wishlist_shares; Type: TABLE DATA; Schema: public; Owner: -
+--
+
 
 
 --
@@ -2557,6 +2648,14 @@ ALTER TABLE ONLY public.coupons
 
 
 --
+-- Name: currencies currencies_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.currencies
+    ADD CONSTRAINT currencies_pkey PRIMARY KEY (code);
+
+
+--
 -- Name: deals deals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2797,6 +2896,22 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: wishlist_shares wishlist_shares_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wishlist_shares
+    ADD CONSTRAINT wishlist_shares_pkey PRIMARY KEY (userid);
+
+
+--
+-- Name: wishlist_shares wishlist_shares_token_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wishlist_shares
+    ADD CONSTRAINT wishlist_shares_token_key UNIQUE (token);
+
+
+--
 -- Name: wishlistitems wishlistitems_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2837,6 +2952,13 @@ CREATE INDEX conversations_seller_idx ON public.conversations USING btree (selle
 --
 
 CREATE INDEX conversations_user_idx ON public.conversations USING btree (userid, last_message_at DESC);
+
+
+--
+-- Name: coupons_seller_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX coupons_seller_idx ON public.coupons USING btree (seller_id) WHERE (seller_id IS NOT NULL);
 
 
 --
@@ -3096,6 +3218,14 @@ ALTER TABLE ONLY public.conversations
 
 
 --
+-- Name: coupons coupons_seller_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.coupons
+    ADD CONSTRAINT coupons_seller_id_fkey FOREIGN KEY (seller_id) REFERENCES public.sellers(seller_id) ON DELETE CASCADE;
+
+
+--
 -- Name: order_status_history order_status_history_changed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3317,6 +3447,14 @@ ALTER TABLE ONLY public.usercoupons
 
 ALTER TABLE ONLY public.usercoupons
     ADD CONSTRAINT usercoupons_userid_fkey FOREIGN KEY (userid) REFERENCES public.users(userid);
+
+
+--
+-- Name: wishlist_shares wishlist_shares_userid_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wishlist_shares
+    ADD CONSTRAINT wishlist_shares_userid_fkey FOREIGN KEY (userid) REFERENCES public.users(userid) ON DELETE CASCADE;
 
 
 --

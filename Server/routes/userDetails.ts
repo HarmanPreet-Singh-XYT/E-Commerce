@@ -49,7 +49,7 @@ const fetchSize = async (productID: number) => {
 
 const fetchCartItems = async (userID: number) => {
     const cartQuery = `
-        SELECT cartitems.productid, cartitems.quantity, products.title, products.discount, cartitems.cartitemid, 
+        SELECT cartitems.productid, cartitems.quantity, products.title, COALESCE((SELECT v.price FROM product_variants v WHERE v.colorid = cartitems.colorid AND v.sizeid = cartitems.sizeid), products.discount) AS discount, cartitems.cartitemid, 
                productimages.imglink, productimages.imgalt
         FROM cartitems 
         INNER JOIN products ON cartitems.productid = products.productid 
@@ -135,7 +135,7 @@ router.post('/user/cart-items',userIDSchema, async (req: Request, res: Response)
         try {
             // Query to fetch cart items by userID, including size and color
             const query = `
-                SELECT cartitems.productid,cartitems.quantity,products.title,products.discount,cartitems.cartitemid,productimages.imglink,productimages.imgalt,productcolors.colorclass,productcolors.colorname,productcolors.colorid,productsizes.sizeid,productsizes.sizename,productsizes.instock
+                SELECT cartitems.productid,cartitems.quantity,products.title,COALESCE((SELECT v.price FROM product_variants v WHERE v.colorid = cartitems.colorid AND v.sizeid = cartitems.sizeid), products.discount) AS discount,cartitems.cartitemid,productimages.imglink,productimages.imgalt,productcolors.colorclass,productcolors.colorname,productcolors.colorid,productsizes.sizeid,productsizes.sizename,productsizes.instock
                  FROM cartitems INNER JOIN products ON cartitems.productid = products.productid 
                  INNER JOIN productimages ON cartitems.productid = productimages.productid 
                  LEFT JOIN productcolors ON productcolors.colorid = cartitems.colorid AND productcolors.productid = cartitems.productid
@@ -257,7 +257,9 @@ router.post('/user/orders',async (req: Request, res: Response) => {
     {
         const query = `SELECT * FROM (
           SELECT DISTINCT ON (orders.orderid) orders.orderid,orders.totalamount,orders.orderstatus,orders.createdat,shipping.deliveredat,orders.delivered_at AS delivered_on,products.title,productimages.imglink,productimages.imgalt,products.description,products.discount,orders.order_code,products.productid,
-          (SELECT COUNT(*)::int FROM orderitems oi WHERE oi.orderid = orders.orderid AND (oi.fulfilment_status <> 'Cancelled' OR orders.orderstatus IN ('Cancelled','Failed'))) AS itemcount
+          (SELECT COUNT(*)::int FROM orderitems oi WHERE oi.orderid = orders.orderid AND (oi.fulfilment_status <> 'Cancelled' OR orders.orderstatus IN ('Cancelled','Failed'))) AS itemcount,
+          (SELECT pay.currency FROM payments pay WHERE pay.orderid = orders.orderid LIMIT 1) AS currency,
+          (SELECT pay.fx_rate FROM payments pay WHERE pay.orderid = orders.orderid LIMIT 1) AS fx_rate
           FROM orders
           INNER JOIN orderitems on orders.orderid = orderitems.orderid INNER JOIN products ON products.productid = orderitems.productid
           INNER JOIN productimages ON products.productid = productimages.productid
@@ -463,7 +465,10 @@ router.get('/user/order-detail/:orderID',orderSchema,async (req:Request,res:Resp
         orders.discount_amount,
         orders.tax_amount,
         orders.coupon_code,
-        orders.gift_card_amount
+        orders.gift_card_amount,
+        payments.currency,
+        payments.fx_rate,
+        payments.charge_minor
         FROM orders
         INNER JOIN users ON orders.userid = users.userid
         INNER JOIN orderitems ON orders.orderid = orderitems.orderid

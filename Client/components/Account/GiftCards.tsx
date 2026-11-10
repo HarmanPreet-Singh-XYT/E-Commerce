@@ -1,4 +1,4 @@
-import { money } from '@/components/Admin/format';
+import { approxMoney, baseMoney } from '@/components/Admin/format';
 
 import React from 'react'
 import formatDate from '@/app/api/dateConvert'
@@ -33,7 +33,8 @@ const GiftCards = ({Component}:{Component:GiftCard[]}) => {
                 Component.map((each,index)=> each.status==='Active' &&
                 <div key={index} className='flex'>
                     <div className='border max-w-[380px] rounded-xl px-4 py-4 flex flex-col gap-2 shadow-sm bg-white bg-content'>
-                        <p className=' bg-primary-600 text-white w-[100px] text-center text-sm font-semibold rounded-xl px-2 py-1'>{money(each.balance)}</p>
+                        <p className=' bg-primary-600 text-white w-[100px] text-center text-sm font-semibold rounded-xl px-2 py-1'>{baseMoney(each.balance)}</p>
+                        {approxMoney(each.balance) && <p className='mt-1 text-center text-xs text-gray-500'>{approxMoney(each.balance)}</p>}
                         <div className='flex justify-between text-sm font-semibold'>
                             <p>{each.cardname}</p>
                             <p>{each.cardcode}</p>

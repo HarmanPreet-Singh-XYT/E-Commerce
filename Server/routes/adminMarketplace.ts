@@ -23,10 +23,10 @@ router.get('/conversations/:id', checkSchema({ id }), async (req: Request, res: 
   if (!check(req, res)) return;
   try { res.json(await readConversation(matchedData(req).id, { kind: 'admin' })); } catch (err) { fail(res, err); }
 });
-router.post('/conversations/:id/reply', checkSchema({ id, body: { in: ['body'], isString: true, trim: true, isLength: { options: { min: 1, max: 2000 } }, errorMessage: 'Write a message (up to 2000 characters)' } }), async (req: Request, res: Response) => {
+router.post('/conversations/:id/reply', checkSchema({ id, body: { in: ['body'], optional: { options: { values: 'null' } }, isString: true, trim: true, isLength: { options: { max: 2000 } }, errorMessage: 'Messages can be up to 2000 characters' }, image: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true } }), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
   const d = matchedData(req);
-  try { await reply(d.id, 'admin', d.body); res.status(201).json({ ok: true }); } catch (err) { fail(res, err); }
+  try { await reply(d.id, 'admin', d.body ?? '', d.image); res.status(201).json({ ok: true }); } catch (err) { fail(res, err); }
 });
 router.post('/conversations/:id/close', checkSchema({ id, closed: { in: ['body'], optional: true, isBoolean: true, toBoolean: true } }), async (req: Request, res: Response) => {
   if (!check(req, res)) return;

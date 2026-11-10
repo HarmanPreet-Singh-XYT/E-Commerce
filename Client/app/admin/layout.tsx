@@ -7,9 +7,12 @@ export const dynamic = 'force-dynamic';
 
 const NAV = [
   ['/admin', 'Dashboard'], ['/admin/orders', 'Orders'], ['/admin/customers', 'Customers'], ['/admin/messages', 'Messages'], ['/admin/products', 'Products & stock'],
-  ['/admin/products/new', 'Add product'], ['/admin/categories', 'Categories'], ['/admin/returns', 'Returns'], ['/admin/coupons', 'Coupons'], ['/admin/gift-cards', 'Gift cards'], ['/admin/shipping', 'Shipping'],
+  ['/admin/products/new', 'Add product'], ['/admin/categories', 'Categories'], ['/admin/returns', 'Returns'], ['/admin/coupons', 'Coupons'], ['/admin/gift-cards', 'Gift cards'], ['/admin/shipping', 'Shipping'], ['/admin/currencies', 'Currencies'],
   ['/admin/banners', 'Banners'], ['/admin/deals', 'Deals'], ['/admin/articles', 'Blog'], ['/admin/reviews', 'Reviews'], ['/admin/sellers', 'Sellers'], ['/admin/conversations', 'Seller chats'], ['/admin/settings', 'Settings'], ['/admin/activity', 'Activity'],
 ] as const;
+
+/** What support staff can use; the server enforces the same list. */
+const SUPPORT_NAV = new Set(['/admin', '/admin/orders', '/admin/customers', '/admin/messages', '/admin/returns', '/admin/conversations', '/admin/reviews']);
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const me = await adminMe();
@@ -30,9 +33,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   return (
     <div className="min-h-screen bg-gray-50 md:flex">
       <nav aria-label="Admin" className="border-b border-gray-200 bg-white md:min-h-screen md:w-56 md:border-b-0 md:border-r">
-        <div className="px-4 py-4 text-lg font-semibold text-gray-900">Admin</div>
+        <div className="px-4 py-4 text-lg font-semibold text-gray-900">{me.data?.role === 'support' ? 'Support' : 'Admin'}</div>
         <ul className="flex gap-1 overflow-x-auto px-2 pb-2 md:block md:space-y-1 md:pb-0">
-          {NAV.map(([href, label]) => (
+          {NAV.filter(([href]) => me.data?.role !== 'support' || SUPPORT_NAV.has(href)).map(([href, label]) => (
             <li key={href}><Link href={href} className="block whitespace-nowrap rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-100">{label}</Link></li>
           ))}
           <li><Link href="/" className="block whitespace-nowrap rounded-md px-3 py-2 text-sm text-gray-500 hover:bg-gray-100">&larr; Store</Link></li>

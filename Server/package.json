@@ -29,6 +29,7 @@
     "express-validator": "^7.3.2",
     "googleapis": "^189.0.0",
     "helmet": "^8.3.0",
+    "ioredis": "^5.11.1",
     "jsonwebtoken": "^9.0.3",
     "nodemailer": "^10.3.1",
     "pdfkit": "^0.20.2",

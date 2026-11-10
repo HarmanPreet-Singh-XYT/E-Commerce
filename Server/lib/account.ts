@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'crypto';
+import { deleteStripeCustomer } from './savedCards';
 import bcrypt from 'bcrypt';
 import { Pool, PoolClient } from 'pg';
 import { client, withTransaction } from '../data/DB';
@@ -72,9 +73,9 @@ export const deleteAccount = async (userid: number, password: string): Promise<v
 
 /** The erasure itself, shared by the customer's own request (after a password check) and an admin acting on their behalf. */
 export const eraseAccount = async (userid: number): Promise<void> => {
-  const u = (await client.query(`SELECT email, username, role FROM users WHERE userid = $1 AND NOT is_guest AND deleted_at IS NULL`, [userid])).rows[0];
+  const u = (await client.query(`SELECT email, username, role, stripe_customer_id FROM users WHERE userid = $1 AND NOT is_guest AND deleted_at IS NULL`, [userid])).rows[0];
   if (!u) throw new CheckoutError('NOT_FOUND', 'Account not found');
-  if (u.role === 'admin') throw new CheckoutError('INVALID_STATE', 'Admin accounts must be demoted before they can be deleted');
+  if (u.role === 'admin' || u.role === 'support') throw new CheckoutError('INVALID_STATE', 'Staff accounts must be demoted before they can be deleted');
   if ((await client.query(`SELECT 1 FROM sellers WHERE userid = $1`, [userid])).rowCount) {
     throw new CheckoutError('INVALID_STATE', 'This account has a seller profile. Please contact support to close your seller account first.');
   }
@@ -91,9 +92,11 @@ export const eraseAccount = async (userid: number): Promise<void> => {
       `UPDATE users SET username = 'Deleted user', email = $2, password = $3, mobile_number = $4, dob = '0000-00-00',
               otp = NULL, otp_attempts = 0, promotional = false, creation_ip = NULL, update_ip = NULL,
               email_verify_hash = NULL, email_verify_expires = NULL, deleted_at = now(),
-              token_version = token_version + 1
+              token_version = token_version + 1, stripe_customer_id = NULL,
+              totp_secret = NULL, totp_pending = NULL, totp_enabled_at = NULL, totp_last_step = NULL, totp_recovery = NULL
        WHERE userid = $1`,
       [userid, `deleted-${userid}@deleted.invalid`, bcrypt.hashSync(randomBytes(24).toString('hex'), 4), String(userid).padStart(10, '0').slice(-10)]);
   });
+  await deleteStripeCustomer(u.stripe_customer_id); // takes their saved cards with it
   await sendAccountDeleted(u.email, u.username);
 };

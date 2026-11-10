@@ -1,4 +1,5 @@
 'use client'
+import CurrencyProvider from '@/components/CurrencyProvider'
 import Checkout from '@/components/Checkout/Checkout'
 import { MenuProvider } from '@/Helpers/MenuContext'
 import React from 'react'
@@ -10,7 +11,7 @@ const page = () => {
         <Provider store={store}>
                 <MenuProvider>
                     <AppProvider>
-                        <Checkout/>
+                        <CurrencyProvider><Checkout/></CurrencyProvider>
                     </AppProvider>
                 </MenuProvider>
         </Provider>

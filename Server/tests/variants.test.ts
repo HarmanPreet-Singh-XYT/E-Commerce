@@ -133,8 +133,8 @@ describe('stock for one colour + size combination', () => {
 
   it('keeps sellers to their own products', async () => {
     const admin = await makeUser('admin'); const a = await makeUser(); const b = await makeUser();
-    const sa = await api.post('/api/seller/apply', { company_name: 'TEST A' }, a.token);
-    const sb = await api.post('/api/seller/apply', { company_name: 'TEST B' }, b.token);
+    const sa = await api.post('/api/seller/apply', { accept_terms: true, company_name: 'TEST A' }, a.token);
+    const sb = await api.post('/api/seller/apply', { accept_terms: true, company_name: 'TEST B' }, b.token);
     for (const s of [sa, sb]) await api.post(`/api/admin/sellers/${s.body.seller_id}/status`, { status: 'approved' }, admin.token);
     const p = await makeProduct({ sellerId: sa.body.seller_id });
     const body = { colorid: p.colorid, sizeid: p.sizeid, stock: 3 };
@@ -159,7 +159,7 @@ describe('stock for one colour + size combination', () => {
 
     it('lets a seller do the same, and refuses a pairing that points at nothing', async () => {
       const admin = await makeUser('admin'); const u = await makeUser();
-      const a = await api.post('/api/seller/apply', { company_name: 'TEST Combo Shop' }, u.token);
+      const a = await api.post('/api/seller/apply', { accept_terms: true, company_name: 'TEST Combo Shop' }, u.token);
       await api.post(`/api/admin/sellers/${a.body.seller_id}/status`, { status: 'approved' }, admin.token);
       const ok = await api.post('/api/seller/products', { ...(await base()), variants: [{ color: 1, size: 0, stock: 2 }] }, u.token);
       expect(ok.status).toBe(201);
@@ -171,3 +171,68 @@ describe('stock for one colour + size combination', () => {
     });
   });
 });
+
+describe('a price for one colour + size pairing', () => {
+  const setup = async () => {
+    const admin = await makeUser('admin'); const buyer = await makeUser();
+    const p = await makeProduct({ stock: 20, price: 30 }); // selling price 30
+    const xl = (await db.query(`INSERT INTO productsizes (productid, sizename, instock) VALUES ($1,'XL',true) RETURNING sizeid`, [p.productid])).rows[0].sizeid as number;
+    return { admin, buyer, p, xl };
+  };
+  const put = (admin: { token: string }, pid: number, body: object) => api.put(`/api/admin/products/${pid}/variants`, body, admin.token);
+
+  it('is charged at checkout and recorded on the order, while other pairings keep the normal price', async () => {
+    const { admin, buyer, p, xl } = await setup();
+    expect((await put(admin, p.productid, { colorid: p.colorid, sizeid: xl, price: 36.5 })).status).toBe(200);
+    const { orderid } = await placeCodOrder({ userid: buyer.userid, items: [{ productid: p.productid, colorid: p.colorid, sizeid: xl, quantity: 2 }, { productid: p.productid, colorid: p.colorid, sizeid: p.sizeid, quantity: 1 }] });
+    const items = (await db.query(`SELECT sizeid, unit_price FROM orderitems WHERE orderid = $1 ORDER BY orderitemid`, [orderid])).rows;
+    expect(items.map(i => [i.sizeid, Number(i.unit_price)])).toEqual([[xl, 36.5], [p.sizeid, 30]]);
+    expect(Number((await db.query(`SELECT subtotal FROM orders WHERE orderid = $1`, [orderid])).rows[0].subtotal)).toBe(36.5 * 2 + 30);
+  });
+
+  it('shows in the product page data and in the cart', async () => {
+    const { admin, buyer, p, xl } = await setup();
+    await put(admin, p.productid, { colorid: p.colorid, sizeid: xl, price: 41 });
+    expect((await api.get(`/api/product/${p.productid}`)).body.data.variantPrices).toEqual([[p.colorid, xl, 41]]);
+    await db.query(`INSERT INTO cartitems (userid, productid, quantity, sizeid, colorid) VALUES ($1,$2,1,$3,$4), ($1,$2,1,$5,$4)`, [buyer.userid, p.productid, xl, p.colorid, p.sizeid]);
+    const cart = await api.post('/api/user/cart-items', { userID: buyer.userid }, buyer.token);
+    const prices = (cart.body.cart ?? cart.body.data ?? cart.body).map?.((c: any) => Number(c.discount)).sort((a: number, b: number) => a - b);
+    expect(prices).toEqual([30, 41]);
+  });
+
+  it('is independent of the stock count, and the pairing disappears when both are cleared', async () => {
+    const { admin, p, xl } = await setup();
+    const row = async () => (await db.query(`SELECT stock, price FROM product_variants WHERE colorid = $1 AND sizeid = $2`, [p.colorid, xl])).rows[0];
+    await put(admin, p.productid, { colorid: p.colorid, sizeid: xl, price: 33 });
+    expect(await row()).toMatchObject({ stock: null, price: '33.00' });
+    await put(admin, p.productid, { colorid: p.colorid, sizeid: xl, stock: 4 });
+    expect(await row()).toMatchObject({ stock: 4, price: '33.00' });
+    await put(admin, p.productid, { colorid: p.colorid, sizeid: xl, price: null });
+    expect(await row()).toMatchObject({ stock: 4, price: null });
+    await put(admin, p.productid, { colorid: p.colorid, sizeid: xl, stock: null });
+    expect(await row()).toBeUndefined();
+    expect((await put(admin, p.productid, { colorid: p.colorid, sizeid: xl, price: -1 })).status).toBe(400);
+    expect((await put(admin, p.productid, { colorid: p.colorid, sizeid: xl, price: 'free' })).status).toBe(400);
+  });
+
+  it('a price-only pairing is not treated as sold out, and a priced and counted one still counts down', async () => {
+    const { admin, buyer, p, xl } = await setup();
+    await put(admin, p.productid, { colorid: p.colorid, sizeid: xl, price: 40 });
+    await placeCodOrder({ userid: buyer.userid, items: [{ productid: p.productid, colorid: p.colorid, sizeid: xl, quantity: 3 }] }); // no count: product stock only
+    await put(admin, p.productid, { colorid: p.colorid, sizeid: xl, stock: 2 });
+    await expect(placeCodOrder({ userid: buyer.userid, items: [{ productid: p.productid, colorid: p.colorid, sizeid: xl, quantity: 3 }] })).rejects.toMatchObject({ code: 'OUT_OF_STOCK' });
+    await placeCodOrder({ userid: buyer.userid, items: [{ productid: p.productid, colorid: p.colorid, sizeid: xl, quantity: 2 }] });
+    expect((await db.query(`SELECT stock FROM product_variants WHERE sizeid = $1`, [xl])).rows[0].stock).toBe(0);
+  });
+
+  it('can be set while creating the product', async () => {
+    const admin = await makeUser('admin');
+    const cat = (await db.query(`SELECT categoryid FROM categories LIMIT 1`)).rows[0].categoryid;
+    const r = await api.post('/api/admin/products', { title: 'TEST Priced', description: 'd', categoryID: cat, price: 20, discount: 20, stock: 9, images: [{ link: 'https://example.com/a.png', alt: 'a' }], colors: [{ name: 'Red', class: 'bg-red-500' }], sizes: [{ name: 'S' }, { name: 'L' }], variants: [{ color: 0, size: 1, price: 24.5 }, { color: 0, size: 0 }] }, admin.token);
+    expect(r.status).toBe(201);
+    const rows = (await db.query(`SELECT stock, price FROM product_variants WHERE productid = $1`, [r.body.productid])).rows;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ stock: null, price: '24.50' });
+  });
+});
+

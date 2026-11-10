@@ -517,7 +517,7 @@ const footerSections = [
 const featuresSec = [
     {
         title: "Worldwide Delivery",
-        description: "For Order Over $100",
+        description: "On eligible orders",
         siteLink:"",
         icon:'fa-solid fa-ship fa-2xl',
     },
@@ -541,7 +541,7 @@ const featuresSec = [
     },
     {
         title: "30% Money Back",
-        description: "For Order Over $100",
+        description: "On eligible orders",
         siteLink:"",
         icon:'fa-solid fa-gift fa-2xl',
     }
@@ -883,8 +883,8 @@ const serviceFeatures = [
         imgAlt: 'Globe with delivery arrows',
     },
     {
-        title: 'Free Shipping on Orders Over $100',
-        description: "Shop to your heart's content and take advantage of our special offer: free shipping on all orders over $100. Whether you're buying gifts for loved ones or treating yourself, you'll save on shipping costs, making your shopping experience even more enjoyable. Spend more, save more with us!",
+        title: 'Free Shipping on Qualifying Orders',
+        description: "Shop to your heart's content and take advantage of our special offer: free shipping on orders over the amount shown at the top of every page. Whether you're buying gifts for loved ones or treating yourself, you'll save on shipping costs, making your shopping experience even more enjoyable. Spend more, save more with us!",
         imgLink: '/assets/delivery-order-illustration-modern-flat-style_529804-22.jpg',
         imgAlt: 'Shipping box with dollar sign',
     },

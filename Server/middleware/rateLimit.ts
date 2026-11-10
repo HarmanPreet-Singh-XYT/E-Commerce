@@ -1,16 +1,19 @@
 import { Request, Response, NextFunction } from 'express';
-import { RateLimiterMemory } from 'rate-limiter-flexible';
+import { RateLimiterMemory, RateLimiterRedis, RateLimiterAbstract } from 'rate-limiter-flexible';
+import { redis } from '../lib/redis';
 
-const rateLimiter = new RateLimiterMemory({
-  points: Number(process.env.RATE_LIMIT_PER_SECOND) || 100, // requests
-  duration: 1, // per second
-});
+let seq = 0;
+/** A counter that lives in Redis when REDIS_URL is set (falling back to this process's memory if Redis is down), else in memory. */
+const makeLimiter = (points: number, duration: number): RateLimiterAbstract => {
+  const r = redis();
+  const mem = new RateLimiterMemory({ points, duration });
+  return r ? new RateLimiterRedis({ storeClient: r, points, duration, keyPrefix: `rl${++seq}`, insuranceLimiter: mem }) : mem;
+};
+
+const rateLimiter = makeLimiter(Number(process.env.RATE_LIMIT_PER_SECOND) || 100, 1); // requests per second
 
 // Stricter limiter for authentication endpoints: 10 attempts per minute
-const authRateLimiter = new RateLimiterMemory({
-  points: Number(process.env.AUTH_RATE_LIMIT_PER_MINUTE) || 500,
-  duration: 60,
-});
+const authRateLimiter = makeLimiter(Number(process.env.AUTH_RATE_LIMIT_PER_MINUTE) || 500, 60);
 
 import { isIP } from 'net';
 import { hasValidSecret } from './header_auth';
@@ -49,7 +52,7 @@ export { rateLimiterMiddleware as default, authRateLimiterMiddleware };
  * keyed by the account or code being attacked.
  */
 const keyedLimiter = (points: number, durationSec: number, keyOf: (req: Request) => string | undefined, message: string) => {
-  const limiter = new RateLimiterMemory({ points, duration: durationSec });
+  const limiter = makeLimiter(points, durationSec);
   return (req: Request, res: Response, next: NextFunction) => {
     const key = keyOf(req);
     if (!key) return next();

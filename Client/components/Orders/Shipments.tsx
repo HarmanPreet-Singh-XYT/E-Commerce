@@ -1,6 +1,7 @@
 import React from 'react';
+import ContactSeller from '../Messages/ContactSeller';
 
-export interface Shipment { sender: string; status: string; items: string[]; trackingnumber: string | null; carrier: string | null; trackingurl: string | null }
+export interface Shipment { seller_id?: number | null; sender: string; status: string; items: string[]; trackingnumber: string | null; carrier: string | null; trackingurl: string | null }
 
 /** One line per parcel when an order is shipped by more than one seller. Renders nothing for a single parcel with no extra detail. */
 const Shipments = ({ shipments }: { shipments?: Shipment[] | null }) => {
@@ -18,6 +19,17 @@ const Shipments = ({ shipments }: { shipments?: Shipment[] | null }) => {
           </li>
         ))}
       </ul>
+    </section>
+  );
+};
+
+/** "Message the seller" for each marketplace seller in the order, tied to the order so they can see which one. */
+export const ContactSellers = ({ orderId, shipments }: { orderId: number; shipments?: Shipment[] | null }) => {
+  const sellers = [...new Map((shipments ?? []).filter(s => s.seller_id).map(s => [s.seller_id as number, s.sender])).entries()];
+  if (sellers.length === 0) return null;
+  return (
+    <section aria-label="Contact the seller" className="mt-4 space-y-2 text-sm">
+      {sellers.map(([id, name]) => <div key={id}><span className="text-gray-700">Sold by {name}. </span><ContactSeller sellerId={id} orderId={orderId} subject={`Question about order #${orderId}`} /></div>)}
     </section>
   );
 };

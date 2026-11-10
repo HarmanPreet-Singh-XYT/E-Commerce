@@ -7,6 +7,8 @@ import { trackingUrl } from './carriers';
 import { signUnsubscribeToken } from './auth';
 import { siteUrl, storeName, supportEmail } from './store';
 import { LIVE_ITEM } from './sql';
+import { baseCode, formatIn } from './currency';
+import { getConfig } from './config';
 
 type Db = Pool | PoolClient;
 
@@ -19,6 +21,8 @@ export interface OrderEmailData {
   username: string;
   email: string;
   total: number;
+  /** Set when the customer paid in a currency other than the store's: what they were charged and the rate. */
+  charged?: { text: string; rate: number; code: string };
   status: string;
   trackingnumber?: string | null;
   carrier?: string | null;
@@ -58,7 +62,7 @@ const shell = (title: string, intro: string, d: OrderEmailData, extraHtml = '') 
   <table style="width:100%;border-collapse:collapse">
     ${d.items.map(i => `<tr><td style="padding:6px 0;border-bottom:1px solid #eee">${esc(i.title)} &times; ${i.quantity}</td>
       <td style="padding:6px 0;border-bottom:1px solid #eee;text-align:right">${money(i.unit_price * i.quantity)}</td></tr>`).join('')}
-    <tr><td style="padding-top:10px"><strong>Total</strong></td><td style="padding-top:10px;text-align:right"><strong>${money(d.total)}</strong></td></tr>
+    <tr><td style="padding-top:10px"><strong>Total</strong></td><td style="padding-top:10px;text-align:right"><strong>${money(d.total)}</strong></td></tr>${d.charged ? `<tr><td style="color:#555">Charged in ${esc(d.charged.code)}</td><td style="text-align:right;color:#555">${esc(d.charged.text)}</td></tr>` : ''}
   </table>
   ${extraHtml}
   ${d.trackUrl ? `<p style="margin-top:20px"><a href="${esc(d.trackUrl)}" style="background:#111;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Track your order</a></p>` : ''}
@@ -135,11 +139,20 @@ export const sendTemplate = async (template: EmailTemplate, data: OrderEmailData
   }
 };
 
+/** "€42.75" and the rate, for an order paid in another currency; nothing for one paid in the store's own. */
+const chargedLine = (pay: { currency: string | null; fx_rate: string | number | null; charge_minor: string | number | null } | null) => {
+  if (!pay?.currency || pay.charge_minor === null || pay.fx_rate === null || pay.currency.trim() === baseCode()) return undefined;
+  const code = pay.currency.trim();
+  const units = code === 'JPY' ? Number(pay.charge_minor) : Number(pay.charge_minor) / 100;
+  return { text: formatIn(units, code), rate: Number(pay.fx_rate), code };
+};
+
 export const loadOrderEmailData = async (db: Db, orderid: number): Promise<OrderEmailData | null> => {
   const o = await db.query(
     `SELECT o.orderid, o.totalamount, o.orderstatus, u.username, COALESCE(o.contact_email, u.email) AS email, (o.contact_email IS NOT NULL) AS is_guest,
             (SELECT s.trackingnumber FROM shipping s WHERE s.orderid = o.orderid LIMIT 1) AS trackingnumber,
-            (SELECT s.carrier FROM shipping s WHERE s.orderid = o.orderid LIMIT 1) AS carrier
+            (SELECT s.carrier FROM shipping s WHERE s.orderid = o.orderid LIMIT 1) AS carrier,
+            (SELECT row_to_json(x) FROM (SELECT p.currency, p.fx_rate, p.charge_minor FROM payments p WHERE p.orderid = o.orderid LIMIT 1) x) AS pay
      FROM orders o JOIN users u ON u.userid = o.userid WHERE o.orderid = $1`, [orderid]);
   if (!o.rows[0]) return null;
   const items = await db.query(
@@ -149,6 +162,7 @@ export const loadOrderEmailData = async (db: Db, orderid: number): Promise<Order
   return {
     orderid: r.orderid, username: r.username, email: r.email, total: Number(r.totalamount),
     status: r.orderstatus, trackingnumber: r.trackingnumber, carrier: r.carrier,
+    ...(chargedLine(r.pay) ? { charged: chargedLine(r.pay) } : {}),
     trackUrl: r.is_guest ? `${siteUrl()}/track/${signTrackToken(orderid)}` : undefined,
     items: items.rows.map(i => ({ title: i.title, quantity: i.quantity, unit_price: Number(i.unit_price) })),
   };
@@ -162,7 +176,7 @@ export const notifyOrder = (template: EmailTemplate, orderid: number, extra?: Or
   const p = (async () => {
     const data = await loadOrderEmailData(client, orderid);
     if (data) await sendTemplate(template, { ...data, extra });
-    if (template === 'order_confirmation') await notifySellersOfOrder(orderid);
+    if (template === 'order_confirmation') { await notifySellersOfOrder(orderid); await notifyLowStock(orderid); }
   })()
     .catch(err => console.error(`notifyOrder(${template}, ${orderid}) failed`, err))
     .finally(() => pending.delete(p));
@@ -318,5 +332,27 @@ export const notifySellersOfOrder = async (orderid: number): Promise<void> => {
        <ul>${items.map(i => `<li>${esc(i.title)} &times; ${i.quantity}</li>`).join('')}</ul>
        <p>Your earnings from this order: <strong>${money(earn)}</strong>.</p>
        <p><a href="${esc(sellerLink(`/seller/orders/${orderid}`))}" style="background:#111;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Open the order</a></p>`);
+  }
+};
+
+/**
+ * Warns a seller when an order has just taken a product of theirs down to the low-stock level (and only then: a product
+ * that was already low does not send another mail with every sale).
+ */
+export const notifyLowStock = async (orderid: number): Promise<void> => {
+  const threshold = getConfig().lowStockThreshold;
+  const { rows } = await client.query(
+    `SELECT s.seller_id, s.company_name, COALESCE(s.email, u.email) AS email, p.productid, p.title, p.stock
+     FROM (SELECT productid, SUM(quantity)::int AS qty FROM orderitems WHERE orderid = $1 AND seller_id IS NOT NULL GROUP BY productid) oi
+     JOIN products p ON p.productid = oi.productid JOIN sellers s ON s.seller_id = p.seller_id JOIN users u ON u.userid = s.userid
+     WHERE p.stock <= $2 AND p.stock + oi.qty > $2 ORDER BY p.productid`, [orderid, threshold]);
+  const bySeller = new Map<number, typeof rows>();
+  for (const r of rows) bySeller.set(r.seller_id, [...(bySeller.get(r.seller_id) ?? []), r]);
+  for (const [, items] of bySeller) {
+    if (!items[0].email) continue;
+    await sendSellerMail('seller_low_stock', items[0].email, items.length === 1 ? `Low stock: ${items[0].title}` : `Low stock on ${items.length} products`,
+      `<h2 style="color:#111">Running low</h2><p>Hi ${esc(items[0].company_name)}, these products are nearly sold out:</p>
+       <ul>${items.map(i => `<li>${esc(i.title)}: ${i.stock === 0 ? '<strong>sold out</strong>' : `${i.stock} left`}</li>`).join('')}</ul>
+       <p><a href="${esc(sellerLink('/seller/products?lowStock=true'))}">Restock your products</a></p>`);
   }
 };

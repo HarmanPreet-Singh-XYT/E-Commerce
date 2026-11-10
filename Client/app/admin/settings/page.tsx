@@ -10,6 +10,7 @@ const FIELDS: { key: string; label: string; help: string; step?: string; blankMe
   { key: 'taxRatePercent', label: 'Sales tax (%)', help: 'Added to every order, e.g. 8.5.', step: '0.01' },
   { key: 'returnWindowDays', label: 'Return window (days)', help: 'How long after delivery a customer can request a return.', step: '1' },
   { key: 'deliveryDays', label: 'Delivery estimate (days)', help: 'Used for the estimated delivery date on new orders.', step: '1' },
+  { key: 'fxMarkupPercent', label: 'Currency conversion markup (%)', help: 'Added to the exchange rate when a customer pays in another currency, to cover the card network’s conversion cost. 0 charges the plain rate.', step: '0.1' },
   { key: 'commissionPercent', label: 'Seller commission (%)', help: 'The share of each seller item’s price the store keeps. A seller can have their own rate, and a change only affects new orders.', step: '0.01' },
   { key: 'lowStockThreshold', label: 'Low-stock warning at', help: 'Products at or below this many units show up under “Low stock”.', step: '1' },
 ];

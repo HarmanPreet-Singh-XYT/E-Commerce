@@ -1,11 +1,13 @@
 "use client"
 import Link from 'next/link';
+import { useStaffRole } from '@/components/Admin/useStaffRole';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { adminAssignCoupon, adminCoupons, adminCustomer, adminDeleteCustomer, adminEditCustomer, adminResendVerification, adminUnassignCoupon, adminSetCustomerDisabled, adminSetCustomerRole } from '@/app/api/admin';
+import { adminAssignCoupon, adminCoupons, adminCustomer, adminDeleteCustomer, adminEditCustomer, adminResendVerification, adminUnassignCoupon, adminSetCustomerDisabled, adminSetCustomerRole, adminResetTwoFactor } from '@/app/api/admin';
 import { Badge, Button, Card, Empty, Notice, inputCls, money, run, when } from '@/components/Admin/ui';
 
 export default function AdminCustomer() {
+  const support = useStaffRole() === 'support';
   const { id } = useParams<{ id: string }>();
   const uid = Number(id);
   const [d, setD] = useState<any>(null);
@@ -24,19 +26,20 @@ export default function AdminCustomer() {
   if (loadError) return <div className="space-y-3"><Notice kind="error">{loadError}</Notice><Link className="text-sm text-primary-700" href="/admin/customers">&larr; Customers</Link></div>;
   if (!d) return <p className="text-sm text-gray-500">Loading&hellip;</p>;
   const c = d.customer;
-  const isAdmin = c.role === 'admin';
+  const isAdmin = c.role === 'admin' || c.role === 'support';
   return (
     <div className="max-w-4xl space-y-4">
       <Link className="text-sm text-primary-700 hover:underline" href="/admin/customers">&larr; Customers</Link>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-semibold text-gray-900">{c.username}</h1>
-        {isAdmin && <Badge value="Processing" />}{isAdmin && <span className="text-sm text-gray-500">Admin</span>}
+        {isAdmin && <Badge value="Processing" />}{isAdmin && <span className="text-sm text-gray-500">{c.role === 'support' ? 'Support staff' : 'Admin'}</span>}
         {c.disabled && <><Badge value="Cancelled" /><span className="text-sm text-gray-500">Disabled</span></>}
       </div>
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
       <Card title="Account">
         <dl className="grid gap-2 text-sm sm:grid-cols-2">
           <div><dt className="text-gray-500">Email</dt><dd>{c.email} {c.verified ? <Badge value="Confirmed" /> : <Badge value="Pending" />} <span className="text-xs text-gray-500">{c.verified ? 'Verified' : 'Not verified'}</span></dd></div>
+          <div><dt className="text-gray-500">Two-step sign-in</dt><dd>{c.two_factor ? 'On' : 'Off'}</dd></div>
           <div><dt className="text-gray-500">Phone</dt><dd>{c.mobile_number}</dd></div>
           <div><dt className="text-gray-500">Joined</dt><dd>{when(c.createdat)}</dd></div>
           <div><dt className="text-gray-500">Marketing emails</dt><dd>{c.promotional ? 'Yes' : 'No'}</dd></div>
@@ -51,12 +54,18 @@ export default function AdminCustomer() {
           </form>
         )}
         <div className="mt-4 flex flex-wrap gap-2">
-          {!edit && <Button variant="ghost" onClick={() => setEdit({ username: c.username, email: c.email, mobile_number: String(c.mobile_number ?? ''), dob: /^\d{4}-\d{2}-\d{2}/.test(String(c.dob ?? '')) ? String(c.dob).slice(0, 10) : '' })}>Edit details</Button>}
+          {!support && !edit && <Button variant="ghost" onClick={() => setEdit({ username: c.username, email: c.email, mobile_number: String(c.mobile_number ?? ''), dob: /^\d{4}-\d{2}-\d{2}/.test(String(c.dob ?? '')) ? String(c.dob).slice(0, 10) : '' })}>Edit details</Button>}
+          {!support && c.two_factor && <Button variant="ghost" onClick={() => { if (confirm(`Switch off two-step sign-in for ${c.username}? Use this only when they have lost their phone and recovery codes. They are signed out everywhere.`)) act(() => adminResetTwoFactor(uid), 'Two-step sign-in switched off'); }}>Reset two-step sign-in</Button>}
           {!c.verified && <Button variant="ghost" onClick={() => act(() => adminResendVerification(uid), 'Verification email sent')}>Resend verification email</Button>}
-          <Button variant="ghost" onClick={() => { if (confirm(isAdmin ? `Remove admin rights from ${c.username}?` : `Give ${c.username} full admin access to the store?`)) act(() => adminSetCustomerRole(uid, isAdmin ? 'customer' : 'admin'), isAdmin ? 'Admin rights removed' : 'Now an admin'); }}>{isAdmin ? 'Remove admin rights' : 'Make admin'}</Button>
-          {c.disabled
+          {!support && (isAdmin
+            ? <Button variant="ghost" onClick={() => { if (confirm(`Remove staff rights from ${c.username}?`)) act(() => adminSetCustomerRole(uid, 'customer'), 'Staff rights removed'); }}>Remove staff rights</Button>
+            : <>
+                <Button variant="ghost" onClick={() => { if (confirm(`Give ${c.username} full admin access to the store?`)) act(() => adminSetCustomerRole(uid, 'admin'), 'Now an admin'); }}>Make admin</Button>
+                <Button variant="ghost" onClick={() => { if (confirm(`Make ${c.username} support staff? They can handle orders, returns and messages, but not money, products or settings.`)) act(() => adminSetCustomerRole(uid, 'support'), 'Now support staff'); }}>Make support staff</Button>
+              </>)}
+          {!support && (c.disabled
             ? <Button onClick={() => act(() => adminSetCustomerDisabled(uid, false), 'Account enabled')}>Enable account</Button>
-            : <Button variant="danger" disabled={isAdmin} title={isAdmin ? 'Remove admin rights first' : undefined} onClick={() => { if (confirm(`Disable ${c.username}? They are signed out immediately and cannot sign in.`)) act(() => adminSetCustomerDisabled(uid, true), 'Account disabled'); }}>Disable account</Button>}
+            : <Button variant="danger" disabled={isAdmin} title={isAdmin ? 'Remove staff rights first' : undefined} onClick={() => { if (confirm(`Disable ${c.username}? They are signed out immediately and cannot sign in.`)) act(() => adminSetCustomerDisabled(uid, true), 'Account disabled'); }}>Disable account</Button>)}
         </div>
       </Card>
       <Card title={`Orders (${d.orders.length})`}>
@@ -75,11 +84,11 @@ export default function AdminCustomer() {
           ))}</ul>
         )}
       </Card>
-      <Card title="Delete account">
+      {!support && <Card title="Delete account">
         <p className="text-sm text-gray-600">Erases this person’s details, addresses and cart. Orders stay on record without their name. Not possible while they have orders in progress, are an admin, or have a seller profile.</p>
         <div className="mt-3"><Button variant="danger" disabled={isAdmin} onClick={() => { if (confirm(`Delete ${c.username}'s account for good? This cannot be undone.`)) run(setMsg, () => adminDeleteCustomer(uid), 'Account deleted').then(ok => { if (ok) window.location.href = '/admin/customers'; }); }}>Delete account</Button></div>
-      </Card>
-      <Card title="Private coupons">
+      </Card>}
+      {!support && <Card title="Private coupons">
         {d.coupons.length === 0 ? <p className="text-sm text-gray-700">None assigned.</p> : (
           <ul className="flex flex-wrap gap-2 text-sm">{d.coupons.map((x: any) => <li key={x.couponid} className="flex items-center gap-2 rounded-full bg-gray-100 px-3 py-1 font-mono">{x.code}
             <button type="button" aria-label={`Take back ${x.code}`} className="text-xs font-sans font-medium text-red-600 hover:underline" onClick={() => { if (confirm(`Take ${x.code} back from ${c.username}?`)) act(() => adminUnassignCoupon(x.couponid, uid), 'Coupon taken back'); }}>Take back</button></li>)}</ul>
@@ -88,7 +97,7 @@ export default function AdminCustomer() {
           <select aria-label="Coupon to assign" className={inputCls} value={pick} onChange={e => setPick(e.target.value)}><option value="">Choose a coupon…</option>{coupons.map(x => <option key={x.couponid} value={x.couponid}>{x.code}</option>)}</select>
           <Button disabled={!pick} onClick={() => act(() => adminAssignCoupon(Number(pick), uid), 'Coupon assigned')}>Give coupon</Button>
         </div>}
-      </Card>
+      </Card>}
     </div>
   );
 }

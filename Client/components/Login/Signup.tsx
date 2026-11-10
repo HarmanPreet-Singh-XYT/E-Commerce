@@ -7,6 +7,7 @@ import { useApp } from '@/Helpers/AccountDialog';
 import useAuth from '@/controllers/Authentication';
 import Loading from '../Loading';
 import { useGoogleLogin } from '@react-oauth/google';
+import BotTrap from '../BotTrap';
 const Signup = () => {
     const [updates, setUpdates] = useState(false);
     const {registerUser, checkAuthLogin} = useAuth();
@@ -26,7 +27,9 @@ const Signup = () => {
             email:e.target.email.value,
             password:e.target.password.value,
             mobile_number:e.target.mobilenum.value,
-            dob:e.target.dob.value
+            dob:e.target.dob.value,
+            form_token:e.target.form_token.value,
+            hp_extra:e.target.hp_extra.value
         };
         if(e.target.password.value === e.target.repassword.value){
             if(agreement) {setloading(true);await registerUser(data,promotion,setloading)}
@@ -105,6 +108,7 @@ const Signup = () => {
                                     <p className='px-4 text-gray-500'>or</p>
                                     <div className='w-full h-[2px] bg-gray-200'></div>
                                 </div> */}
+                                <BotTrap />
                                 <div>
                                     <label className="block mb-2 text-sm font-medium text-gray-900">Full Name</label>
                                     <input aria-label="Full name" autoComplete="name" minLength={2} maxLength={64} required type="text" name="name" id="name" className="bg-gray-50 border border-gray-300 text-gray-900 sm:text-sm rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5" placeholder="Enter your name"/>

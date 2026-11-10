@@ -19,11 +19,16 @@ const useAuth = () => {
   const router = useRouter();
   const dispatch = useAppDispatch();
 
-  const checkLogin = async (form: { email: string; password: string }, remember: boolean,setloading:React.Dispatch<React.SetStateAction<boolean>>) => {
+  const checkLogin = async (form: { email: string; password: string; code?: string }, remember: boolean,setloading:React.Dispatch<React.SetStateAction<boolean>>, onTwoFactor?: (wrongCode: boolean) => void) => {
     try {
       // const res = await axios.post('/api/signin', { email: form.email, password: form.password, remember });
-      const res = await signInHandler({email:form.email,password:form.password,remember})
+      const res = await signInHandler({email:form.email,password:form.password,remember,code:form.code})
       switch (res.status) {
+        case 202:
+          // The password was right; ask for the authenticator (or recovery) code.
+          setloading(false);
+          onTwoFactor?.(false);
+          break;
         case 200:
           try {
             const data = {
@@ -46,6 +51,7 @@ const useAuth = () => {
         case 404:
         case 205:
           setloading(false);
+          if ((res.data as any)?.code === 'TWO_FACTOR_INVALID') { onTwoFactor?.(true); break; }
           toggleIsIncorrect();
           break;
         case 429:
@@ -74,6 +80,8 @@ const useAuth = () => {
       password: string;
       mobile_number: number;
       dob: string;
+      form_token?: string;
+      hp_extra?: string;
     },
     promotional: boolean,
     setloading:React.Dispatch<React.SetStateAction<boolean>>

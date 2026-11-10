@@ -8,8 +8,11 @@ import Loading from '../Loading';
 import { useRouter } from 'next/navigation';
 import NotLoggedin from './NotLoggedin';
 import NoOrders from './NoOrders';
-import { money } from '@/components/Admin/format';
+import { moneyAt } from '@/components/Admin/format';
 interface orderDataflow{
+    /** What the customer paid in (null for orders placed before currencies existed) and the rate that was used. */
+    currency?:string|null;
+    fx_rate?:string|number|null;
     orderid:number;
     totalamount:number;
     orderstatus:string;
@@ -96,7 +99,7 @@ const Order = () => {
                             </div>
                             <div className='flex flex-col gap-1'>
                                 <p className='font-medium text-sm'>Total amount</p>
-                                <p className='font-medium text-sm'>{money(order.totalamount)}</p>
+                                <p className='font-medium text-sm'>{moneyAt(order.totalamount, order.currency, order.fx_rate)}</p>
                             </div>
                         </div>
                         <div onClick={()=>toggleMenu(index)} className='flex flex-col gap-1 md:hidden'>
@@ -118,7 +121,7 @@ const Order = () => {
                             <div className='flex justify-between flex-col gap-2 sm:gap-0 sm:flex-row'>
                                 <Link href={`/product/${order.productid}`}><div className='font-medium text-sm cursor-pointer'>{order.title}</div></Link>
                                 {order.itemcount > 1 && <p className='text-xs text-silver'>+ {order.itemcount - 1} more {order.itemcount - 1 === 1 ? 'item' : 'items'} in this order</p>}
-                                <div className='font-medium'>{money(order.discount)}</div>
+                                <div className='font-medium'>{moneyAt(order.discount, order.currency, order.fx_rate)}</div>
                             </div>
                             <div>
                                 <p className='text-silver text-sm hidden sm:block'>{order.description}</p>

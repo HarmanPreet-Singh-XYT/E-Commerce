@@ -19,10 +19,12 @@ export async function GET() {
 /**
  * Browser -> here -> API. The browser never talks to the API directly (it has no API secret); this adds the secret and the
  * signed-in user's session, and the API checks who they are and what the file really is.
- * POST /api/upload?as=seller|admin with the image bytes as the body.
+ * POST /api/upload?as=seller|admin|customer with the image bytes as the body.
  */
 export async function POST(req: NextRequest) {
-  const scope = req.nextUrl.searchParams.get('as') === 'seller' ? 'seller' : 'admin';
+  const as = req.nextUrl.searchParams.get('as');
+  // customer = a picture attached to a message to a seller.
+  const path = as === 'seller' ? 'seller/uploads/image' : as === 'customer' ? 'messages/upload' : 'admin/uploads/image';
   const token = req.cookies.get('sessionhold')?.value;
   if (!token) return NextResponse.json({ error: 'Please sign in again.' }, { status: 401 });
   const type = (req.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
@@ -32,7 +34,7 @@ export async function POST(req: NextRequest) {
   if (body.length === 0) return NextResponse.json({ error: 'That file is empty.' }, { status: 400 });
   if (body.length > MAX) return NextResponse.json({ error: 'Images can be at most 5 MB.' }, { status: 413 });
   try {
-    const r = await axios.post(`${process.env.BACKEND_URL}/api/${scope}/uploads/image`, body, {
+    const r = await axios.post(`${process.env.BACKEND_URL}/api/${path}`, body, {
       headers: { 'x-api-secret': process.env.API_SECRET ?? '', 'x-user-token': token, 'Content-Type': type },
       maxBodyLength: MAX + 1024,
     });

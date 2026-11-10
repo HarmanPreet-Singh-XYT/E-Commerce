@@ -1,7 +1,8 @@
 "use client"
 import React from 'react'
 
-export { money, when } from './format'
+// The admin and seller screens are the store's own accounting: always in the store's currency, whatever a shopper chose.
+export { baseMoney as money, when } from './format'
 
 const STATUS_STYLES: Record<string, string> = {
   Pending: 'bg-gray-100 text-gray-700', Confirmed: 'bg-blue-100 text-blue-700', Processing: 'bg-primary-100 text-primary-700',

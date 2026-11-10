@@ -6,11 +6,11 @@ import ImageUpload from '@/components/Admin/ImageUpload';
 
 export default function SellerProfile() {
   const [s, setS] = useState<any>(null);
-  const [f, setF] = useState({ company_name: '', business_description: '', phone_number: '', store_url: '', payout_details: '', tagline: '', shipping_policy: '', return_policy: '', profile_image_url: '', banner_url: '' });
+  const [f, setF] = useState({ company_name: '', business_description: '', phone_number: '', store_url: '', payout_details: '', tagline: '', shipping_policy: '', return_policy: '', profile_image_url: '', banner_url: '', shipping_rate: '', free_shipping_over: '' });
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [stripe, setStripe] = useState<{ connected: boolean; ready: boolean } | null>(null);
-  useEffect(() => { sellerMe().then(r => { if (r.status === 200) { const x = r.data.seller; setS(x); setF({ company_name: x.company_name ?? '', business_description: x.business_description ?? '', phone_number: x.phone_number ?? '', store_url: x.store_url ?? '', payout_details: x.payout_details ?? '', tagline: x.tagline ?? '', shipping_policy: x.shipping_policy ?? '', return_policy: x.return_policy ?? '', profile_image_url: x.profile_image_url ?? '', banner_url: x.banner_url ?? '' }); } else setMsg({ kind: 'error', text: r.error ?? 'Could not load your profile' }); }); }, []);
+  useEffect(() => { sellerMe().then(r => { if (r.status === 200) { const x = r.data.seller; setS(x); setF({ company_name: x.company_name ?? '', business_description: x.business_description ?? '', phone_number: x.phone_number ?? '', store_url: x.store_url ?? '', payout_details: x.payout_details ?? '', tagline: x.tagline ?? '', shipping_policy: x.shipping_policy ?? '', return_policy: x.return_policy ?? '', profile_image_url: x.profile_image_url ?? '', banner_url: x.banner_url ?? '', shipping_rate: x.shipping_rate ?? '', free_shipping_over: x.free_shipping_over ?? '' }); } else setMsg({ kind: 'error', text: r.error ?? 'Could not load your profile' }); }); }, []);
   useEffect(() => { sellerStripeStatus().then(r => r.status === 200 && setStripe(r.data)); }, []);
   const connect = async () => {
     setBusy(true);
@@ -55,6 +55,12 @@ export default function SellerProfile() {
               </div>
             </div>
           ))}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block text-sm text-gray-700">Your shipping fee ($)<input type="number" min="0" max="1000" step="0.01" className={`${inputCls} mt-1 w-full`} value={f.shipping_rate} onChange={set('shipping_rate')} placeholder="Store's standard rate" />
+              <span className="mt-1 block text-xs text-gray-500">Charged once per order for your items. Leave empty to use the store&rsquo;s standard shipping.</span></label>
+            <label className="block text-sm text-gray-700">Free shipping over ($)<input type="number" min="0" max="100000" step="0.01" className={`${inputCls} mt-1 w-full`} value={f.free_shipping_over} onChange={set('free_shipping_over')} placeholder="Never" disabled={f.shipping_rate === ''} />
+              <span className="mt-1 block text-xs text-gray-500">When your items in an order reach this amount, shipping for them is free.</span></label>
+          </div>
           <label className="block text-sm text-gray-700">Shipping information<textarea rows={3} maxLength={2000} className={`${inputCls} mt-1 w-full`} value={f.shipping_policy} onChange={set('shipping_policy')} placeholder="Where you ship from, how long it takes" /></label>
           <label className="block text-sm text-gray-700">Returns information<textarea rows={3} maxLength={2000} className={`${inputCls} mt-1 w-full`} value={f.return_policy} onChange={set('return_policy')} placeholder="What you accept back and how" /></label>
         </fieldset>

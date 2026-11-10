@@ -25,7 +25,9 @@ export default function ImageUpload({ onUploaded, label = 'Upload image', disabl
     if (file.size > MAX) return setError('That image is over 5 MB. Choose a smaller one.');
     setBusy(true);
     try {
-      const as = window.location.pathname.startsWith('/seller') ? 'seller' : 'admin';
+      const where = window.location.pathname;
+      // '/sellers/12' is a public store page (a shopper), not the seller dashboard.
+      const as = /^\/seller(\/|$)/.test(where) ? 'seller' : /^\/admin(\/|$)/.test(where) ? 'admin' : 'customer';
       const res = await fetch(`/api/upload?as=${as}`, { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.url) onUploaded(data.url); else setError(data.error ?? 'Upload failed. Please try again.');

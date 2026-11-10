@@ -2,13 +2,20 @@ import { client, withTransaction } from '../data/DB';
 import { CheckoutError } from './errors';
 import { requireVerified } from './account';
 import { sendConversationMail } from './mailer';
+import { UPLOAD_REF } from './uploads';
 
 export type Sender = 'customer' | 'seller' | 'admin';
 export const MAX_BODY = 2000;
 
-const clean = (body: unknown): string => {
+/** Only pictures uploaded to this store can be attached, so a message can never point at someone else's server. */
+const cleanImage = (image: unknown): string | null => {
+  if (image === undefined || image === null || image === '') return null;
+  if (typeof image !== 'string' || !UPLOAD_REF.test(image)) throw new CheckoutError('INVALID', 'Attach a picture uploaded here.');
+  return image;
+};
+const clean = (body: unknown, hasImage = false): string => {
   const t = typeof body === 'string' ? body.trim() : '';
-  if (!t) throw new CheckoutError('INVALID', 'Write a message first.');
+  if (!t && !hasImage) throw new CheckoutError('INVALID', 'Write a message first.');
   if (t.length > MAX_BODY) throw new CheckoutError('INVALID', `Messages can be up to ${MAX_BODY} characters.`);
   return t;
 };
@@ -18,17 +25,18 @@ const notifySeller = async (conversationid: number, text: string) => {
     `SELECT c.subject, u.username AS who, COALESCE(s.email, su.email) AS email
      FROM conversations c JOIN users u ON u.userid = c.userid JOIN sellers s ON s.seller_id = c.seller_id LEFT JOIN users su ON su.userid = s.userid
      WHERE c.conversationid = $1`, [conversationid])).rows[0];
-  if (r?.email) void sendConversationMail(r.email, r.who ?? 'A customer', r.subject, text, `/seller/messages/${conversationid}`);
+  if (r?.email) void sendConversationMail(r.email, r.who ?? 'A customer', r.subject, text || '(a picture)', `/seller/messages/${conversationid}`);
 };
 const notifyCustomer = async (conversationid: number, from: string, text: string) => {
   const r = (await client.query(
     `SELECT c.subject, u.email FROM conversations c JOIN users u ON u.userid = c.userid WHERE c.conversationid = $1`, [conversationid])).rows[0];
-  if (r?.email) void sendConversationMail(r.email, from, r.subject, text, `/messages/${conversationid}`);
+  if (r?.email) void sendConversationMail(r.email, from, r.subject, text || '(a picture)', `/messages/${conversationid}`);
 };
 
 /** A customer opens a conversation with a seller, optionally about one of that seller's products or one of their own orders. */
-export const startConversation = async (p: { userid: number; sellerId: number; productid?: number | null; orderid?: number | null; subject: string; body: string }): Promise<number> => {
-  const body = clean(p.body);
+export const startConversation = async (p: { userid: number; sellerId: number; productid?: number | null; orderid?: number | null; subject: string; body: string; image?: string | null }): Promise<number> => {
+  const image = cleanImage(p.image);
+  const body = clean(p.body, !!image);
   const subject = (p.subject ?? '').trim();
   if (subject.length < 2 || subject.length > 200) throw new CheckoutError('INVALID', 'Give your message a short subject.');
   await requireVerified(client, p.userid);
@@ -46,7 +54,7 @@ export const startConversation = async (p: { userid: number; sellerId: number; p
     const c = await conn.query(
       `INSERT INTO conversations (userid, seller_id, productid, orderid, subject, seller_unread) VALUES ($1,$2,$3,$4,$5,1) RETURNING conversationid`,
       [p.userid, p.sellerId, p.productid ?? null, p.orderid ?? null, subject]);
-    await conn.query(`INSERT INTO conversation_messages (conversationid, sender, body) VALUES ($1,'customer',$2)`, [c.rows[0].conversationid, body]);
+    await conn.query(`INSERT INTO conversation_messages (conversationid, sender, body, image) VALUES ($1,'customer',$2,$3)`, [c.rows[0].conversationid, body, image]);
     return c.rows[0].conversationid as number;
   });
   await notifySeller(id, body);
@@ -54,13 +62,14 @@ export const startConversation = async (p: { userid: number; sellerId: number; p
 };
 
 /** Adds a message. The caller has already proved they belong to the conversation (see the *Access helpers below). */
-export const reply = async (conversationid: number, sender: Sender, bodyIn: unknown): Promise<void> => {
-  const body = clean(bodyIn);
+export const reply = async (conversationid: number, sender: Sender, bodyIn: unknown, imageIn?: unknown): Promise<void> => {
+  const image = cleanImage(imageIn);
+  const body = clean(bodyIn, !!image);
   await withTransaction(async conn => {
     const c = (await conn.query(`SELECT closed_at FROM conversations WHERE conversationid = $1 FOR UPDATE`, [conversationid])).rows[0];
     if (!c) throw new CheckoutError('NOT_FOUND', 'Conversation not found');
     if (c.closed_at && sender !== 'admin') throw new CheckoutError('INVALID_STATE', 'This conversation is closed.');
-    await conn.query(`INSERT INTO conversation_messages (conversationid, sender, body) VALUES ($1,$2,$3)`, [conversationid, sender, body]);
+    await conn.query(`INSERT INTO conversation_messages (conversationid, sender, body, image) VALUES ($1,$2,$3,$4)`, [conversationid, sender, body, image]);
     await conn.query(
       `UPDATE conversations SET last_message_at = now(),
               customer_unread = customer_unread + CASE WHEN $2 = 'customer' THEN 0 ELSE 1 END,
@@ -78,7 +87,7 @@ export const setClosed = async (conversationid: number, closed: boolean): Promis
 
 const LIST = `SELECT c.conversationid, c.subject, c.createdat, c.last_message_at, c.closed_at, c.productid, c.orderid, c.customer_unread, c.seller_unread,
        s.seller_id, s.company_name, u.userid, u.username AS customer_name,
-       (SELECT body FROM conversation_messages m WHERE m.conversationid = c.conversationid ORDER BY m.messageid DESC LIMIT 1) AS last_body,
+       (SELECT COALESCE(NULLIF(m.body, ''), 'Sent a picture') FROM conversation_messages m WHERE m.conversationid = c.conversationid ORDER BY m.messageid DESC LIMIT 1) AS last_body,
        (SELECT title FROM products p WHERE p.productid = c.productid) AS product_title
      FROM conversations c JOIN sellers s ON s.seller_id = c.seller_id JOIN users u ON u.userid = c.userid`;
 
@@ -101,7 +110,7 @@ export const readConversation = async (id: number, who: Who) => {
   const [where, args] = scope(who);
   const c = (await client.query(`${LIST} WHERE c.conversationid = $${args.length + 1} AND ${where}`, [...args, id])).rows[0];
   if (!c) throw new CheckoutError('NOT_FOUND', 'Conversation not found');
-  const messages = (await client.query(`SELECT messageid, sender, body, createdat FROM conversation_messages WHERE conversationid = $1 ORDER BY messageid`, [id])).rows;
+  const messages = (await client.query(`SELECT messageid, sender, body, image, createdat FROM conversation_messages WHERE conversationid = $1 ORDER BY messageid`, [id])).rows;
   if (who.kind !== 'admin') {
     await client.query(`UPDATE conversations SET ${who.kind === 'customer' ? 'customer_unread' : 'seller_unread'} = 0 WHERE conversationid = $1`, [id]);
   }

@@ -42,18 +42,20 @@ export const resetData = async () => {
   await db.query(`TRUNCATE orders, checkout_sessions, stripe_events, email_log, cartitems, usercoupons, wishlistitems
                   RESTART IDENTITY CASCADE`);
   await db.query(`DELETE FROM seller_payouts`);
-  await db.query(`DELETE FROM products WHERE title LIKE 'TEST %'`);
+  await db.query(`DELETE FROM products WHERE title LIKE 'TEST %' OR title LIKE 'Copy of TEST %'`);
   await db.query(`DELETE FROM sellers WHERE userid IS NOT NULL OR company_name LIKE 'TEST %'`);
   await db.query(`DELETE FROM coupons WHERE code LIKE 'T\\_%'`);
   await db.query(`DELETE FROM giftcards WHERE cardcode LIKE 'TGC-%'`);
   await db.query(`DELETE FROM shipping_rates`);
+  await db.query(`DELETE FROM currencies WHERE name LIKE 'TEST %'`);
+  await db.query(`UPDATE currencies SET enabled = (code = 'USD'), rate = CASE code WHEN 'USD' THEN 1 WHEN 'EUR' THEN 0.92 WHEN 'JPY' THEN 150 WHEN 'GBP' THEN 0.79 ELSE rate END, source = 'manual'`);
   await db.query(`DELETE FROM settings`);
   clearOverrides();
   await db.query(`DELETE FROM admin_audit_log`);
   await db.query(`DELETE FROM cart_reminders`);
   // Every address the tests sign people up with. Anything else in the table is real data and must stay.
   await db.query(`DELETE FROM users WHERE email LIKE '%@test.local' OR email LIKE '%@example.com' OR email LIKE '%@gmail.test'`);
-  await db.query(`DELETE FROM products WHERE title LIKE 'TEST %'`);
+  await db.query(`DELETE FROM products WHERE title LIKE 'TEST %' OR title LIKE 'Copy of TEST %'`);
   resetStripe();
   setTransport(undefined);
   delete process.env.SMTP_HOST;

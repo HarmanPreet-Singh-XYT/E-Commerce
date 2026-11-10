@@ -1,6 +1,6 @@
 import { client, withTransaction } from '../data/DB';
 import { CheckoutError } from './errors';
-import { advanceOrder, cancelOrder } from './orders';
+import { advanceOrder, cancelOrder, refundCardPayment } from './orders';
 import { getStripe } from './stripeClient';
 import { toCents } from './pricing';
 import { round2 } from './sellers';
@@ -94,7 +94,7 @@ export const cancelSellerItems = async (sellerId: number, orderid: number, reaso
   await withTransaction(async conn => {
     const o = (await conn.query(
       `SELECT o.orderstatus, o.subtotal, o.discount_amount, o.tax_amount, o.totalamount, COALESCE(o.gift_card_amount, 0) AS gift,
-              p.paymentmethod, p.paymentstatus, p.paymentgateway_id, p.amount, COALESCE(p.refunded_amount, 0) AS refunded_amount
+              p.paymentmethod, p.paymentstatus, p.paymentgateway_id, p.amount, COALESCE(p.refunded_amount, 0) AS refunded_amount, p.charge_minor, p.refunded_charge_minor
        FROM orders o JOIN payments p ON p.orderid = o.orderid WHERE o.orderid = $1 FOR UPDATE OF o, p`, [orderid])).rows[0];
     if (!o) throw new CheckoutError('NOT_FOUND', 'Order not found');
     if (!['Confirmed', 'Processing'].includes(o.orderstatus)) throw new CheckoutError('INVALID_STATE', `This order is ${o.orderstatus}.`);
@@ -114,7 +114,7 @@ export const cancelSellerItems = async (sellerId: number, orderid: number, reaso
     if (o.paymentmethod === 'Card') {
       refund = Math.min(refund, round2(Number(o.amount) - Number(o.refunded_amount)));
       // Refund first: if Stripe rejects it, everything here rolls back.
-      if (refund > 0 && o.paymentgateway_id) await getStripe().refunds.create({ payment_intent: o.paymentgateway_id, amount: toCents(refund) });
+      if (refund > 0) await refundCardPayment(conn, { orderid, paymentgateway_id: o.paymentgateway_id, paid_amount: o.amount, refunded_amount: o.refunded_amount, charge_minor: o.charge_minor, refunded_charge_minor: o.refunded_charge_minor }, toCents(refund));
       await conn.query(`UPDATE payments SET refunded_amount = refunded_amount + $2, item_refunded = item_refunded + $2, paymentstatus = 'Partially Refunded' WHERE orderid = $1`, [orderid, refund]);
     } else {
       // Cash on delivery: nothing was collected, so the amount due just goes down.
@@ -137,15 +137,15 @@ export const cancelSellerItems = async (sellerId: number, orderid: number, reaso
 /** One entry per parcel: who is sending it, what is in it and where it is. Platform items fall back to the order's own tracking number. */
 export const orderShipments = async (orderid: number) => {
   const { rows } = await client.query(
-    `SELECT COALESCE(s.company_name, 'The store') AS sender, oi.fulfilment_status AS status, oi.tracking_number, oi.carrier,
+    `SELECT s.seller_id, COALESCE(s.company_name, 'The store') AS sender, oi.fulfilment_status AS status, oi.tracking_number, oi.carrier,
             array_agg(p.title || ' × ' || oi.quantity ORDER BY oi.orderitemid) AS items
      FROM orderitems oi JOIN products p ON p.productid = oi.productid LEFT JOIN sellers s ON s.seller_id = oi.seller_id
      WHERE oi.orderid = $1 AND oi.fulfilment_status <> 'Cancelled'
-     GROUP BY s.company_name, oi.fulfilment_status, oi.tracking_number, oi.carrier ORDER BY MIN(oi.orderitemid)`, [orderid]);
+     GROUP BY s.seller_id, s.company_name, oi.fulfilment_status, oi.tracking_number, oi.carrier ORDER BY MIN(oi.orderitemid)`, [orderid]);
   const ship = (await client.query(`SELECT trackingnumber, carrier FROM shipping WHERE orderid = $1 LIMIT 1`, [orderid])).rows[0];
   return rows.map(r => {
     const tracking = r.tracking_number ?? (r.status !== 'Pending' ? ship?.trackingnumber ?? null : null);
     const carrier = r.carrier ?? (r.tracking_number ? null : ship?.carrier ?? null);
-    return { sender: r.sender as string, status: r.status as string, items: r.items as string[], trackingnumber: tracking as string | null, carrier: carrier as string | null, trackingurl: tracking ? trackingUrl(carrier, tracking) : null };
+    return { seller_id: r.seller_id as number | null, sender: r.sender as string, status: r.status as string, items: r.items as string[], trackingnumber: tracking as string | null, carrier: carrier as string | null, trackingurl: tracking ? trackingUrl(carrier, tracking) : null };
   });
 };

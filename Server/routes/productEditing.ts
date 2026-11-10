@@ -3,6 +3,7 @@ import { checkSchema, matchedData, validationResult } from 'express-validator';
 import { client, withTransaction } from '../data/DB';
 import { CheckoutError, toHttp } from '../lib/errors';
 import { badRequest } from '../lib/http';
+import { parseCsv } from '../lib/csv';
 import { IMAGE_REF_MESSAGE, isImageRef, removeUploadIfOrphan } from '../lib/uploads';
 import {
   adminArchive, adminProductCreate, adminProductUpdate, adminStockAdjust,
@@ -77,10 +78,11 @@ router.post('/products', adminProductCreate, async (req: Request, res: Response)
       for (const sz of (d.sizes ?? []) as { name: string; inStock?: boolean; stock?: number | null }[]) {
         sizeIds.push((await conn.query(`INSERT INTO productsizes (productid, sizename, instock, stock) VALUES ($1,$2,$3,$4) RETURNING sizeid`, [id, sz.name, sz.inStock ?? true, sz.stock ?? null])).rows[0].sizeid);
       }
-      for (const v of (d.variants ?? []) as { color: number; size: number; stock: number }[]) {
+      for (const v of (d.variants ?? []) as { color: number; size: number; stock?: number | null; price?: number | null }[]) {
+        if ((v.stock ?? null) === null && (v.price ?? null) === null) continue;
         if (colorIds[v.color] === undefined || sizeIds[v.size] === undefined) throw new CheckoutError('INVALID', 'A colour and size count refers to an option that does not exist.');
         await conn.query(
-          `INSERT INTO product_variants (productid, colorid, sizeid, stock) VALUES ($1,$2,$3,$4) ON CONFLICT (colorid, sizeid) DO UPDATE SET stock = EXCLUDED.stock`, [id, colorIds[v.color], sizeIds[v.size], v.stock]);
+          `INSERT INTO product_variants (productid, colorid, sizeid, stock, price) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (colorid, sizeid) DO UPDATE SET stock = EXCLUDED.stock, price = EXCLUDED.price`, [id, colorIds[v.color], sizeIds[v.size], v.stock ?? null, v.price ?? null]);
       }
       return id;
     });
@@ -88,6 +90,81 @@ router.post('/products', adminProductCreate, async (req: Request, res: Response)
   } catch (err) { fail(res, err); }
 });
 
+
+// A hidden copy of a product (photos, colours, sizes, price and text) to adjust and then restore. Stock counts start empty.
+router.post('/products/:id/duplicate', checkSchema({ id: id() }), async (req: Request, res: Response) => {
+  if (!ok(req)) return bad(res);
+  const pid = matchedData(req).id as number;
+  try {
+    const copy = await withTransaction(async conn => {
+      const src = (await conn.query(`SELECT title, description, categoryid, price, discount, tags, seller_id FROM products WHERE productid = $1`, [pid])).rows[0];
+      if (!src) throw new CheckoutError('NOT_FOUND', 'Product not found');
+      const n = (await conn.query(
+        `INSERT INTO products (title, description, categoryid, price, discount, stock, tags, seller_id, archived_at, archive_reason)
+         VALUES ($1,$2,$3,$4,$5,0,$6,$7,now(),$8) RETURNING productid`,
+        [`Copy of ${src.title}`.slice(0, 255), src.description, src.categoryid, src.price, src.discount, src.tags, src.seller_id, sellerScoped ? 'seller' : 'admin'])).rows[0].productid as number;
+      let primary: number | null = null;
+      for (const i of (await conn.query(`SELECT imglink, imgalt, isprimary FROM productimages WHERE productid = $1 ORDER BY imageid`, [pid])).rows) {
+        const r = await conn.query(`INSERT INTO productimages (productid, imglink, imgalt, isprimary) VALUES ($1,$2,$3,$4) RETURNING imageid`, [n, i.imglink, i.imgalt, i.isprimary]);
+        if (i.isprimary) primary = r.rows[0].imageid;
+      }
+      if (primary) await conn.query(`UPDATE products SET imgid = $2 WHERE productid = $1`, [n, String(primary)]);
+      await conn.query(`INSERT INTO productparams (productid, issale, isnew, isdiscount) VALUES ($1,false,true,$2)`, [n, Number(src.discount) < Number(src.price)]);
+      await conn.query(`INSERT INTO productcolors (productid, colorname, colorclass) SELECT $1, colorname, colorclass FROM productcolors WHERE productid = $2 ORDER BY colorid`, [n, pid]);
+      await conn.query(`INSERT INTO productsizes (productid, sizename, instock) SELECT $1, sizename, instock FROM productsizes WHERE productid = $2 ORDER BY sizeid`, [n, pid]);
+      return n;
+    });
+    res.status(201).json({ productid: copy });
+  } catch (err) { fail(res, err); }
+});
+
+// Many products at once from CSV text. All rows are checked first and nothing is created unless every row is fine.
+const IMPORT_COLUMNS = ['title', 'description', 'category', 'price', 'selling_price', 'stock', 'image_link', 'image_alt', 'tags'];
+router.post('/products/import', checkSchema({ csv: { in: ['body'], isString: true, isLength: { options: { min: 1, max: 1_000_000 } }, errorMessage: 'Paste or upload a CSV file (up to 1 MB)' } }), async (req: Request, res: Response) => {
+  if (!ok(req)) return bad(res);
+  try {
+    const table = parseCsv(matchedData(req).csv as string);
+    if (table.length < 2) return res.status(400).json({ error: 'The file needs a header row and at least one product.' });
+    const head = table[0].map(h => h.trim().toLowerCase());
+    const missing = ['title', 'category', 'price', 'stock', 'image_link'].filter(c => !head.includes(c));
+    if (missing.length) return res.status(400).json({ error: `Missing column${missing.length > 1 ? 's' : ''}: ${missing.join(', ')}. Columns are: ${IMPORT_COLUMNS.join(', ')}.` });
+    if (table.length - 1 > 200) return res.status(400).json({ error: 'Import up to 200 products at a time.' });
+    const cats = (await client.query(`SELECT categoryid, name FROM categories`)).rows;
+    const errors: { row: number; error: string }[] = [];
+    const items = table.slice(1).map((cells, idx) => {
+      const get = (c: string) => (cells[head.indexOf(c)] ?? '').trim();
+      const row = idx + 2, fail = (error: string) => { errors.push({ row, error }); };
+      const title = get('title'), price = Number(get('price')), selling = get('selling_price') === '' ? price : Number(get('selling_price')), stock = Number(get('stock'));
+      const catRaw = get('category');
+      const cat = cats.find(c => String(c.categoryid) === catRaw || c.name.toLowerCase() === catRaw.toLowerCase());
+      if (title.length < 2 || title.length > 255) fail('Title must be 2 to 255 characters.');
+      if (get('description').length > 10_000) fail('Description is too long.');
+      if (!cat) fail(`Unknown category "${catRaw}".`);
+      if (!(price >= 0) || get('price') === '') fail('Price must be a number.');
+      if (!(selling >= 0)) fail('Selling price must be a number.');
+      if (selling > price) fail('Selling price is higher than the price.');
+      if (!Number.isInteger(stock) || stock < 0 || stock > 1_000_000 || get('stock') === '') fail('Stock must be a whole number.');
+      if (!isImageRef(get('image_link'))) fail(IMAGE_REF_MESSAGE + '.');
+      if (get('tags').length > 255) fail('Tags are too long.');
+      return { title, description: get('description') || title, categoryid: cat?.categoryid, price, selling, stock, link: get('image_link'), alt: (get('image_alt') || title).slice(0, 200), tags: get('tags') || null };
+    });
+    if (errors.length) return res.status(400).json({ error: `${errors.length} problem${errors.length > 1 ? 's' : ''} found. Nothing was imported.`, rows: errors.slice(0, 50) });
+    const ids = await withTransaction(async conn => {
+      const out: number[] = [];
+      for (const it of items) {
+        const pid = (await conn.query(
+          `INSERT INTO products (title, description, categoryid, price, discount, stock, tags, seller_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING productid`,
+          [it.title, it.description, it.categoryid, it.price, it.selling, it.stock, it.tags, sellerScoped ? req.sellerId : null])).rows[0].productid as number;
+        const img = (await conn.query(`INSERT INTO productimages (productid, imglink, imgalt, isprimary) VALUES ($1,$2,$3,true) RETURNING imageid`, [pid, it.link, it.alt])).rows[0].imageid;
+        await conn.query(`UPDATE products SET imgid = $2 WHERE productid = $1`, [pid, String(img)]);
+        await conn.query(`INSERT INTO productparams (productid, issale, isnew, isdiscount) VALUES ($1,false,true,$2)`, [pid, it.selling < it.price]);
+        out.push(pid);
+      }
+      return out;
+    });
+    res.status(201).json({ imported: ids.length, productids: ids });
+  } catch (err) { fail(res, err); }
+});
 
 // Archiving hides a product from the store without losing its order history; restoring brings it back.
 router.post('/products/:id/archive', adminArchive, async (req: Request, res: Response) => {
@@ -157,7 +234,7 @@ router.get('/products/:id', checkSchema({ id: id() }), async (req: Request, res:
       client.query(`SELECT colorid, colorname, colorclass, stock FROM productcolors WHERE productid = $1 ORDER BY colorid`, [pid]),
       client.query(`SELECT sizeid, sizename, instock, stock FROM productsizes WHERE productid = $1 ORDER BY sizeid`, [pid]),
     ]);
-    const variants = (await client.query(`SELECT colorid, sizeid, stock FROM product_variants WHERE productid = $1`, [pid])).rows;
+    const variants = (await client.query(`SELECT colorid, sizeid, stock, price FROM product_variants WHERE productid = $1`, [pid])).rows;
     res.json({ product: p, images: images.rows, colors: colors.rows, sizes: sizes.rows, variants });
   } catch (err) { fail(res, err); }
 });
@@ -307,22 +384,29 @@ router.delete('/sizes/:id', checkSchema({ id: id() }), async (req: Request, res:
   } catch (err) { fail(res, err); }
 });
 
-// Stock for one colour + size pair. A number counts that pair on its own; null stops counting it separately.
+// Stock and/or selling price for one colour + size pair. Send `stock` and/or `price`: a number sets it for this pairing,
+// null clears it, leaving it out keeps what is there. A pairing with neither is removed.
+const pairNumber = (max: number, whole: boolean) => ({ in: ['body' as const], optional: { options: { values: 'undefined' as const } }, custom: { options: (v: unknown) => v === null || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max && (!whole || Number.isInteger(v))) } });
 router.put('/products/:id/variants', checkSchema({
   id: id(), colorid: { in: ['body'], isInt: { options: { min: 1, max: 2_147_483_647 } }, toInt: true },
   sizeid: { in: ['body'], isInt: { options: { min: 1, max: 2_147_483_647 } }, toInt: true },
-  stock: { in: ['body'], custom: { options: (v: unknown) => v === null || (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 1_000_000) }, errorMessage: 'Stock must be a whole number, or empty' },
+  stock: { ...pairNumber(1_000_000, true), errorMessage: 'Stock must be a whole number, or empty' },
+  price: { ...pairNumber(999_999.99, false), errorMessage: 'Price must be a number, or empty' },
 }), async (req: Request, res: Response) => {
   const v = validationResult(req);
   if (!v.isEmpty()) return badRequest(res, v);
   const d = matchedData(req);
+  if (!('stock' in req.body) && !('price' in req.body)) return res.status(400).json({ error: 'Send a stock count, a price, or both.' });
   try {
     const ok = (await client.query(
       `SELECT (EXISTS (SELECT 1 FROM productcolors WHERE colorid = $2 AND productid = $1) AND EXISTS (SELECT 1 FROM productsizes WHERE sizeid = $3 AND productid = $1)) AS ok`, [d.id, d.colorid, d.sizeid])).rows[0].ok;
     if (!ok) return res.status(404).json({ error: 'That colour and size do not belong to this product' });
-    if (d.stock === null) await client.query(`DELETE FROM product_variants WHERE colorid = $1 AND sizeid = $2`, [d.colorid, d.sizeid]);
+    const cur = (await client.query(`SELECT stock, price FROM product_variants WHERE colorid = $1 AND sizeid = $2`, [d.colorid, d.sizeid])).rows[0];
+    const stock = 'stock' in req.body ? d.stock : cur?.stock ?? null;
+    const price = 'price' in req.body ? d.price : cur?.price ?? null;
+    if (stock === null && price === null) await client.query(`DELETE FROM product_variants WHERE colorid = $1 AND sizeid = $2`, [d.colorid, d.sizeid]);
     else await client.query(
-      `INSERT INTO product_variants (productid, colorid, sizeid, stock) VALUES ($1,$2,$3,$4) ON CONFLICT (colorid, sizeid) DO UPDATE SET stock = EXCLUDED.stock`, [d.id, d.colorid, d.sizeid, d.stock]);
+      `INSERT INTO product_variants (productid, colorid, sizeid, stock, price) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (colorid, sizeid) DO UPDATE SET stock = EXCLUDED.stock, price = EXCLUDED.price`, [d.id, d.colorid, d.sizeid, stock, price]);
     res.json({ message: 'Saved' });
   } catch (err) { fail(res, err); }
 });

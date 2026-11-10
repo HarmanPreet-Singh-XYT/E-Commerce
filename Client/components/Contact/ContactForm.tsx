@@ -1,6 +1,7 @@
 import { COMPANY_ADDRESS, SUPPORT_EMAIL, SUPPORT_PHONE } from '@/Helpers/store';
 import contactHandler from '@/app/api/contact';
 import React, { useState } from 'react'
+import BotTrap from '../BotTrap';
 
 const ContactForm = () => {
     const [loading, setloading] = useState(false);
@@ -15,7 +16,9 @@ const ContactForm = () => {
             email:e.target.email.value,
             phone:e.target.phone.value,
             method:e.target.radiogroup.value,
-            message:e.target.message.value
+            message:e.target.message.value,
+            form_token:e.target.form_token.value,
+            hp_extra:e.target.hp_extra.value
         }
         const form = e.target as HTMLFormElement;
         const response = await contactHandler(data);
@@ -79,7 +82,8 @@ const ContactForm = () => {
               </div>
           </div>
 
-          <form action={'/'} onSubmit={formSubmit} className="bg-gray-50 p-5 lg:p-11 lg:rounded-r-2xl rounded-2xl">
+          <form action={'/'} onSubmit={formSubmit} className="bg-gray-50 p-5 lg:p-11 lg:rounded-r-2xl rounded-2xl relative">
+            <BotTrap />
               <h2 className="text-primary-700 font-manrope text-4xl font-semibold leading-10 mb-11">Send Us A Message</h2>
               <input required type="text" name='name' id='name' aria-label='Your name' autoComplete='name' minLength={2} maxLength={64} className="w-full h-12 text-gray-600 placeholder-gray-400  shadow-xs bg-transparent text-lg font-normal leading-7 rounded-full border border-gray-200 focus:outline-hidden pl-4 mb-10" placeholder="Name"/>
               <input required type="email" name='email' id='email' aria-label='Your email' autoComplete='email' maxLength={128} className="w-full h-12 text-gray-600 placeholder-gray-400 shadow-xs bg-transparent text-lg font-normal leading-7 rounded-full border border-gray-200 focus:outline-hidden pl-4 mb-10" placeholder="Email"/>

@@ -6,6 +6,7 @@ import signOutHandler from '@/app/api/signout';
 import { useRouter } from 'next/navigation';
 import { adminMe } from '@/app/api/admin';
 import { sellerMe } from '@/app/api/seller';
+import { msgList } from '@/app/api/messages';
 const Account = () => {
   const [isDropdownVisible, setDropdownVisible] = useState(false);
   const { appState } = useApp();
@@ -13,10 +14,12 @@ const Account = () => {
   const userName = useAppSelector((state)=>state.userState.defaultAccount.userName);
   const [isAdmin, setIsAdmin] = useState(false);
   const [sellerStatus, setSellerStatus] = useState<string | null>(null);
+  const [unread, setUnread] = useState(0);
   useEffect(() => {
-    if (!appState.loggedIn) { setIsAdmin(false); setSellerStatus(null); return; }
+    if (!appState.loggedIn) { setIsAdmin(false); setSellerStatus(null); setUnread(0); return; }
     let live = true;
     adminMe().then(r => { if (live) setIsAdmin(r.status === 200); });
+    msgList('customer').then(r => { if (live) setUnread(r.status === 200 ? r.data?.unread ?? 0 : 0); });
     sellerMe().then(r => { if (live) setSellerStatus(r.status === 200 ? r.data?.seller?.status ?? null : null); });
     return () => { live = false; };
   }, [appState.loggedIn]);
@@ -30,7 +33,7 @@ const Account = () => {
       onKeyDown={(e)=>{ if(e.key==='Escape') setDropdownVisible(false); }}
       className="relative mx-auto my-auto">
       <button className='mb-2' aria-label='Account menu' aria-haspopup='menu' aria-expanded={isDropdownVisible} onClick={()=>setDropdownVisible(v=>!v)}>
-        <UserIcon width={40} aria-hidden/>
+        <span className="relative inline-block"><UserIcon width={40} aria-hidden/>{unread > 0 && <span className="absolute right-0 top-0 h-3 w-3 rounded-full bg-primary-600 ring-2 ring-white" aria-hidden />}</span>
       </button>
       {(isDropdownVisible && appState.loggedIn) && (
         <div id="dropdownAvatar" className="z-30 bg-white divide-y divide-gray-100 rounded-lg absolute shadow-sm w-44">
@@ -45,7 +48,7 @@ const Account = () => {
               <a href="/orders" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Orders</a>
             </li>
             <li>
-              <a href="/messages" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Messages</a>
+              <a href="/messages" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Messages{unread > 0 ? ` (${unread})` : ''}</a>
             </li>
             {isAdmin && (
               <li>

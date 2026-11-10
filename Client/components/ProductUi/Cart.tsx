@@ -1,4 +1,5 @@
 import { imgProps } from '@/Helpers/images';
+import { convertOnce, displayCtx, formatCtx, presentLines } from '@/Helpers/presentment';
 import { Dialog, DialogPanel, DialogTitle, Transition, TransitionChild } from '@headlessui/react'
 import { XMarkIcon } from '@heroicons/react/24/outline'
 import { useMenu } from '@/Helpers/MenuContext';
@@ -26,6 +27,10 @@ export default function Cart() {
   let total = cartlist.reduce((previousValue, currentValue) => {
     return previousValue + currentValue.quantity * currentValue.productPrice;
   }, 0);
+  // The subtotal is converted once; each line's total is shared out so the lines add up to it exactly.
+  const ctx = displayCtx();
+  const shownSubtotal = convertOnce(total, ctx);
+  const lineTotals = ctx ? presentLines(cartlist.map(c => c.quantity * c.productPrice), shownSubtotal, ctx) : null;
   async function removeItem(cartItemID:number,productID:number){
     setloading(true);
     setNote(null);
@@ -123,7 +128,7 @@ export default function Cart() {
                                       <h3>
                                         <a href={`/product/${product.productID}`}>{product.productName}</a>
                                       </h3>
-                                      <p className="ml-4">{money(product.productPrice)}</p>
+                                      <p className="ml-4">{lineTotals ? formatCtx(lineTotals[cartlist.indexOf(product)], ctx) : money(product.productPrice * product.quantity)}</p>
                                     </div>
                                     <p className="mt-1 text-sm text-gray-500">{[product.productColor, product.productSize].filter(x => x && x !== 'Default').join(' / ')}</p>
                                   </div>
@@ -159,7 +164,7 @@ export default function Cart() {
                     <div className="border-t border-gray-200 px-4 py-6 sm:px-6">
                       <div className="flex justify-between text-base font-medium text-gray-900">
                         <p>Subtotal</p>
-                        <p>{money(total)}</p>
+                        <p>{ctx ? formatCtx(shownSubtotal, ctx) : money(total)}</p>
                       </div>
                       <p className="mt-0.5 text-sm text-gray-500">Shipping and taxes calculated at checkout.</p>
                       {note && <p role="alert" className="mt-2 text-sm text-red-600">{note}</p>}

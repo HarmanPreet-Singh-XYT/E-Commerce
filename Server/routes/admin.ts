@@ -35,7 +35,7 @@ const paging = (d: { page?: number; limit?: number }) => {
   return { limit, offset: (page - 1) * limit, page };
 };
 
-router.get('/me', (req, res) => { res.json({ userID: req.adminId, role: 'admin' }); });
+router.get('/me', (req, res) => { res.json({ userID: req.adminId, role: req.adminRole ?? 'admin' }); });
 
 // ---------------------------------------------------------------- dashboard
 router.get('/stats', async (_req, res) => {

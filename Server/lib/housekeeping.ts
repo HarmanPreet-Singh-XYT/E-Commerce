@@ -1,5 +1,6 @@
 import { client } from '../data/DB';
 import { sendCartReminder } from './mailer';
+import { refreshRates } from './currency';
 
 /**
  * Emails opted-in customers whose cart has sat untouched for `idleHours`
@@ -48,9 +49,19 @@ export const prune = async (): Promise<void> => {
   await client.query(`DELETE FROM admin_audit_log WHERE createdat < now() - interval '2 years'`);
 };
 
+/** With FX_AUTO_REFRESH=on, keeps exchange rates current: at most one fetch every 12 hours, and a failed fetch leaves the old rates. */
+export const refreshRatesIfDue = async (): Promise<number> => {
+  if ((process.env.FX_AUTO_REFRESH ?? '').toLowerCase() !== 'on') return 0;
+  const recent = await client.query(`SELECT 1 FROM currencies WHERE source = 'auto' AND updated_at > now() - interval '12 hours' LIMIT 1`);
+  if (recent.rowCount) return 0;
+  try { return (await refreshRates()).updated; } catch (err) { console.error('[housekeeping]: could not refresh exchange rates:', (err as Error).message); return 0; }
+};
+
 export const runHousekeeping = async (): Promise<void> => {
   try {
     await prune();
+    const rates = await refreshRatesIfDue();
+    if (rates) console.log(`[housekeeping]: updated ${rates} exchange rate(s)`);
     if (process.env.CART_REMINDERS !== 'false') {
       const n = await sendCartReminders();
       if (n) console.log(`[housekeeping]: sent ${n} cart reminder(s)`);

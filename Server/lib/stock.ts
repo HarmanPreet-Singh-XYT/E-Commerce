@@ -54,9 +54,9 @@ export const reserveStock = async (conn: PoolClient, lines: StockLine[]): Promis
       if (r.rowCount === 0) throw new CheckoutError('OUT_OF_STOCK', 'Selected option is out of stock', { [key]: id });
     }
   }
-  // A colour + size combination with its own row is a third pool; one without a row is not counted separately.
+  // A colour + size pairing with a stock count is a third pool; one without a row (or with only a price) is not counted separately.
   for (const [colorid, sizeid, qty] of byCombination(lines)) {
-    const r = await conn.query(`UPDATE product_variants SET stock = stock - $3 WHERE colorid = $1 AND sizeid = $2 AND stock >= $3`, [colorid, sizeid, qty]);
+    const r = await conn.query(`UPDATE product_variants SET stock = stock - $3 WHERE colorid = $1 AND sizeid = $2 AND (stock IS NULL OR stock >= $3)`, [colorid, sizeid, qty]);
     if (r.rowCount === 0 && (await conn.query(`SELECT 1 FROM product_variants WHERE colorid = $1 AND sizeid = $2`, [colorid, sizeid])).rowCount) {
       throw new CheckoutError('OUT_OF_STOCK', 'Selected colour and size is out of stock', { colorid, sizeid });
     }

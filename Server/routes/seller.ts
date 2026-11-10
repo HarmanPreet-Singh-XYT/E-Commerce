@@ -1,4 +1,5 @@
 import express, { Request, Response } from 'express';
+import { botGuard } from '../lib/botguard';
 import { checkSchema, matchedData, validationResult } from 'express-validator';
 import { client } from '../data/DB';
 import { getConfig } from '../lib/config';
@@ -10,6 +11,7 @@ import { updateReturn } from '../lib/orders';
 import { refreshConnectStatus, startOnboarding } from '../lib/connect';
 import { requireActiveSeller, requireSellerProfile } from '../middleware/sellerAuth';
 import { REFUND_SHARE } from '../lib/sql';
+import { sendCsv } from '../lib/csv';
 import { IMAGE_REF_MESSAGE, isImageRef, uploadHandlers } from '../lib/uploads';
 import { productEditing } from './productEditing';
 import { assertAccess, listConversations, readConversation, reply, setClosed } from '../lib/conversations';
@@ -42,9 +44,12 @@ const storefrontFields = {
   return_policy: { in: ['body' as const], optional: { options: { values: 'undefined' as const } }, isString: true as const, trim: true as const, isLength: { options: { max: 2000 } }, errorMessage: 'Return information can be up to 2000 characters' },
   profile_image_url: imageField,
   banner_url: imageField,
+  // Own shipping fee. Empty (or null) goes back to the store's standard rate.
+  shipping_rate: { in: ['body' as const], optional: { options: { values: 'undefined' as const } }, custom: { options: (v: unknown) => v === '' || v === null || (Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 1000) }, errorMessage: 'Shipping fee must be between 0 and 1000, or empty' },
+  free_shipping_over: { in: ['body' as const], optional: { options: { values: 'undefined' as const } }, custom: { options: (v: unknown) => v === '' || v === null || (Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 100000) }, errorMessage: 'Free shipping amount must be between 0 and 100000, or empty' },
 };
 
-router.post('/apply', checkSchema(profileFields), async (req: Request, res: Response) => {
+router.post('/apply', botGuard, checkSchema({ ...profileFields, accept_terms: { in: ['body' as const], custom: { options: (v: unknown) => v === true }, errorMessage: 'Please accept the seller terms to apply' } }), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
   const d = matchedData(req);
   try {
@@ -57,7 +62,7 @@ router.use(requireSellerProfile);
 router.get('/me', async (req: Request, res: Response) => {
   try {
     const s = (await client.query(
-      `SELECT seller_id, company_name, name, email, phone_number, store_url, business_description, payout_details, tagline, shipping_policy, return_policy, profile_image_url, banner_url, status, applied_at, decided_at, decision_note,
+      `SELECT seller_id, company_name, name, email, phone_number, store_url, business_description, payout_details, tagline, shipping_policy, return_policy, profile_image_url, banner_url, shipping_rate, free_shipping_over, status, applied_at, decided_at, decision_note,
               COALESCE(commission_percent, $2) AS commission_percent, (commission_percent IS NOT NULL) AS custom_commission
        FROM sellers WHERE seller_id = $1`, [req.sellerId, getConfig().commissionPercent])).rows[0];
     res.json({ seller: s, balance: req.sellerStatus === 'approved' || req.sellerStatus === 'suspended' ? await sellerBalance(req.sellerId as number) : null });
@@ -92,10 +97,10 @@ router.get('/conversations/:id', checkSchema({ id: idParam }), async (req: Reque
   if (!check(req, res)) return;
   try { res.json(await readConversation(matchedData(req).id, mine(req))); } catch (err) { fail(res, err); }
 });
-router.post('/conversations/:id/reply', approvedOnly, checkSchema({ id: idParam, body: { in: ['body'], isString: true, trim: true, isLength: { options: { min: 1, max: 2000 } }, errorMessage: 'Write a message (up to 2000 characters)' } }), async (req: Request, res: Response) => {
+router.post('/conversations/:id/reply', approvedOnly, checkSchema({ id: idParam, body: { in: ['body'], optional: { options: { values: 'null' } }, isString: true, trim: true, isLength: { options: { max: 2000 } }, errorMessage: 'Messages can be up to 2000 characters' }, image: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true } }), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
   const d = matchedData(req);
-  try { await assertAccess(d.id, mine(req)); await reply(d.id, 'seller', d.body); res.status(201).json({ ok: true }); } catch (err) { fail(res, err); }
+  try { await assertAccess(d.id, mine(req)); await reply(d.id, 'seller', d.body ?? '', d.image); res.status(201).json({ ok: true }); } catch (err) { fail(res, err); }
 });
 router.post('/conversations/:id/close', approvedOnly, checkSchema({ id: idParam, closed: { in: ['body'], optional: true, isBoolean: true, toBoolean: true } }), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
@@ -352,6 +357,94 @@ router.get('/earnings', checkSchema({ page: pageQ }), async (req: Request, res: 
        WHERE oi.seller_id = $1 AND oi.seller_earning > 0 ORDER BY oi.orderitemid DESC LIMIT 25 OFFSET ${(page - 1) * 25}`, [req.sellerId, getConfig().returnWindowDays])).rows;
     const total = (await client.query(`SELECT COUNT(*)::int AS n FROM orderitems WHERE seller_id = $1 AND seller_earning > 0`, [req.sellerId])).rows[0].n;
     res.json({ page, limit: 25, total, balance: await sellerBalance(req.sellerId as number), returnWindowDays: getConfig().returnWindowDays, lines });
+  } catch (err) { fail(res, err); }
+});
+
+// Coupons a seller offers on their own products. Public (anyone with the code), percentage only, and paid for by the seller.
+const dateField = { in: ['body' as const], optional: { options: { values: 'falsy' as const } }, isISO8601: true as const, toDate: true as const };
+router.get('/coupons', async (req: Request, res: Response) => {
+  try { res.json({ coupons: (await client.query(`SELECT couponid, code, description, discountpercentage, maxdiscountamount, minpurchaseamount, validfrom, validuntil, active, usage_limit, used_count, createdat FROM coupons WHERE seller_id = $1 ORDER BY couponid DESC`, [req.sellerId])).rows }); } catch (err) { fail(res, err); }
+});
+router.post('/coupons', approvedOnly, checkSchema({
+  code: { in: ['body'], isString: true, trim: true, customSanitizer: { options: (v: string) => String(v ?? '').toUpperCase() }, matches: { options: /^[A-Z0-9_-]{3,30}$/ }, errorMessage: 'The code is 3 to 30 letters, numbers, - or _' },
+  description: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, isLength: { options: { max: 200 } } },
+  discountpercentage: { in: ['body'], isFloat: { options: { min: 1, max: 90 } }, toFloat: true, errorMessage: 'The discount is between 1% and 90%' },
+  maxdiscountamount: { in: ['body'], optional: { options: { values: 'null' } }, isFloat: { options: { min: 0.01, max: 100000 } }, toFloat: true },
+  minpurchaseamount: { in: ['body'], optional: { options: { values: 'null' } }, isFloat: { options: { min: 0, max: 100000 } }, toFloat: true },
+  validfrom: dateField, validuntil: dateField,
+  usage_limit: { in: ['body'], optional: { options: { values: 'null' } }, isInt: { options: { min: 1, max: 1_000_000 } }, toInt: true },
+}), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const d = matchedData(req);
+  if (d.validfrom && d.validuntil && d.validfrom > d.validuntil) return res.status(400).json({ error: 'The end date is before the start date.' });
+  try {
+    const r = await client.query(
+      `INSERT INTO coupons (code, description, discountpercentage, maxdiscountamount, minpurchaseamount, validfrom, validuntil, usage_limit, is_public, free_shipping, seller_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,false,$9) RETURNING couponid, code`,
+      [d.code, d.description ?? null, d.discountpercentage, d.maxdiscountamount ?? null, d.minpurchaseamount ?? null, d.validfrom ?? null, d.validuntil ?? null, d.usage_limit ?? null, req.sellerId]);
+    res.status(201).json({ coupon: r.rows[0] });
+  } catch (err: any) {
+    if (err.code === '23505') return res.status(409).json({ error: 'That code is already taken. Choose another.' });
+    fail(res, err);
+  }
+});
+router.patch('/coupons/:id', approvedOnly, checkSchema({ id: idParam, active: { in: ['body'], isBoolean: true, toBoolean: true } }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const d = matchedData(req);
+  try {
+    const r = await client.query(`UPDATE coupons SET active = $3 WHERE couponid = $1 AND seller_id = $2 RETURNING couponid`, [d.id, req.sellerId, d.active]);
+    if (!r.rowCount) return res.status(404).json({ error: 'Coupon not found' });
+    res.json({ ok: true });
+  } catch (err) { fail(res, err); }
+});
+router.delete('/coupons/:id', approvedOnly, checkSchema({ id: idParam }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const d = matchedData(req);
+  try {
+    const c = (await client.query(`SELECT used_count FROM coupons WHERE couponid = $1 AND seller_id = $2`, [d.id, req.sellerId])).rows[0];
+    if (!c) return res.status(404).json({ error: 'Coupon not found' });
+    if (c.used_count > 0) return res.status(409).json({ error: 'This coupon has been used on orders, so it can’t be deleted. Switch it off instead.' });
+    await client.query(`DELETE FROM coupons WHERE couponid = $1`, [d.id]);
+    res.json({ ok: true });
+  } catch (err) { fail(res, err); }
+});
+
+/** Sales over a date range (default: the last 30 days). Cancelled items and orders are left out. */
+const rangeQuery = { from: { in: ['query' as const], optional: true as const, isISO8601: { options: { strict: true } }, errorMessage: 'from must be a date like 2026-01-31' }, to: { in: ['query' as const], optional: true as const, isISO8601: { options: { strict: true } }, errorMessage: 'to must be a date like 2026-01-31' } };
+const dayOf = (d: Date) => d.toISOString().slice(0, 10);
+const range = (q: { from?: string; to?: string }) => {
+  const to = q.to ? new Date(`${q.to.slice(0, 10)}T00:00:00Z`) : new Date(`${dayOf(new Date())}T00:00:00Z`);
+  const from = q.from ? new Date(`${q.from.slice(0, 10)}T00:00:00Z`) : new Date(to.getTime() - 29 * 86_400_000);
+  if (from > to) return { error: 'The start date is after the end date.' } as const;
+  if ((to.getTime() - from.getTime()) / 86_400_000 > 365) return { error: 'Choose a range of up to a year.' } as const;
+  return { from: dayOf(from), to: dayOf(to) } as const;
+};
+const SALES = `FROM orderitems oi JOIN products p ON p.productid = oi.productid JOIN orders o ON o.orderid = oi.orderid
+  WHERE oi.seller_id = $1 AND oi.fulfilment_status <> 'Cancelled' AND o.orderstatus NOT IN ('Cancelled', 'Failed', 'Pending')
+    AND o.createdat >= $2::date AND o.createdat < $3::date + 1`;
+router.get('/report', checkSchema(rangeQuery), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const r = range(matchedData(req));
+  if ('error' in r) return res.status(400).json({ error: r.error });
+  try {
+    const args = [req.sellerId, r.from, r.to];
+    const [totals, byDay, byProduct] = await Promise.all([
+      client.query(`SELECT COUNT(DISTINCT oi.orderid)::int AS orders, COALESCE(SUM(oi.quantity), 0)::int AS units, COALESCE(SUM(oi.quantity * oi.unit_price), 0) AS gross, COALESCE(SUM(oi.seller_earning), 0) AS earned ${SALES}`, args),
+      client.query(`SELECT o.createdat::date AS day, COUNT(DISTINCT oi.orderid)::int AS orders, SUM(oi.quantity)::int AS units, SUM(oi.quantity * oi.unit_price) AS gross, SUM(oi.seller_earning) AS earned ${SALES} GROUP BY 1 ORDER BY 1`, args),
+      client.query(`SELECT p.productid, p.title, SUM(oi.quantity)::int AS units, SUM(oi.quantity * oi.unit_price) AS gross, SUM(oi.seller_earning) AS earned ${SALES} GROUP BY p.productid, p.title ORDER BY gross DESC LIMIT 20`, args),
+    ]);
+    res.json({ from: r.from, to: r.to, totals: totals.rows[0], byDay: byDay.rows, byProduct: byProduct.rows });
+  } catch (err) { fail(res, err); }
+});
+router.get('/report.csv', checkSchema(rangeQuery), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const r = range(matchedData(req));
+  if ('error' in r) return res.status(400).json({ error: r.error });
+  try {
+    const rows = (await client.query(
+      `SELECT o.createdat, oi.orderid, p.title, oi.quantity, oi.unit_price, oi.quantity * oi.unit_price AS gross, oi.commission_percent, oi.seller_earning, oi.fulfilment_status ${SALES} ORDER BY oi.orderitemid`, [req.sellerId, r.from, r.to])).rows;
+    sendCsv(res, `sales-${r.from}-to-${r.to}`, ['placed_at', 'order', 'product', 'quantity', 'unit_price', 'gross', 'commission_percent', 'your_earning', 'fulfilment'],
+      rows.map(x => [x.createdat, x.orderid, x.title, x.quantity, x.unit_price, x.gross, x.commission_percent, x.seller_earning, x.fulfilment_status]));
   } catch (err) { fail(res, err); }
 });
 

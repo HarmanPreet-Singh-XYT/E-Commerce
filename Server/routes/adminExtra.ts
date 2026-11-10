@@ -1,3 +1,4 @@
+import { sendCsv } from '../lib/csv';
 import express, { Request, Response } from 'express';
 import { checkSchema, matchedData, validationResult } from 'express-validator';
 import { client, withTransaction } from '../data/DB';
@@ -37,16 +38,6 @@ router.get('/customers', checkSchema({
 });
 
 // ------------------------------------------------------------------------- exports
-/** Spreadsheet apps run cells starting with = + - @ as formulas, so a hostile name could execute; prefix them with '. */
-export const csvCell = (v: unknown): string => {
-  let s = v === null || v === undefined ? '' : v instanceof Date ? v.toISOString() : String(v);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
-const sendCsv = (res: Response, name: string, header: string[], rows: unknown[][]) => {
-  const body = [header, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
-  res.status(200).set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}-${new Date().toISOString().slice(0, 10)}.csv"`, 'Cache-Control': 'private, no-store' }).send('﻿' + body);
-};
 
 router.get('/export/orders.csv', async (_req, res) => {
   try {

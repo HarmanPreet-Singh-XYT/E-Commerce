@@ -5,7 +5,7 @@ import { sellerBalance } from '../lib/sellers';
 
 beforeEach(resetData);
 
-const apply = (token: string, name = 'TEST Shop') => api.post('/api/seller/apply', { company_name: name, business_description: 'We sell things', payout_details: 'IBAN 123' }, token);
+const apply = (token: string, name = 'TEST Shop') => api.post('/api/seller/apply', { accept_terms: true, company_name: name, business_description: 'We sell things', payout_details: 'IBAN 123' }, token);
 
 /** An approved seller with an account, plus the admin who approved them. */
 const makeSeller = async (name = 'TEST Shop') => {
@@ -46,8 +46,8 @@ describe('applying and approval', () => {
 
   it('validates the application', async () => {
     const user = await makeUser();
-    expect((await api.post('/api/seller/apply', { company_name: 'x' }, user.token)).status).toBe(400);
-    expect((await api.post('/api/seller/apply', { company_name: 'Okay Co', store_url: 'javascript:alert(1)' }, user.token)).status).toBe(400);
+    expect((await api.post('/api/seller/apply', { accept_terms: true, company_name: 'x' }, user.token)).status).toBe(400);
+    expect((await api.post('/api/seller/apply', { accept_terms: true, company_name: 'Okay Co', store_url: 'javascript:alert(1)' }, user.token)).status).toBe(400);
   });
 
   it('rejects an application and sends nothing live', async () => {

@@ -1,7 +1,9 @@
 import express, { Request, Response } from 'express';
+import { botGuard } from '../lib/botguard';
 import { client } from '../data/DB';
 import { randomBytes } from 'crypto';
 import bcrypt from 'bcrypt';
+import { checkSecondFactor } from '../lib/secondFactor';
 import { issueToken, passwordMatches, signGoogleSignupToken, verifyGoogleSignupToken, verifyToken } from '../lib/auth';
 import { issueEmailVerification } from '../lib/account';
 import { sendSignupAttempt } from '../lib/mailer';
@@ -25,7 +27,7 @@ interface JwtPayload {
     iat: number;
     exp: number;
 }
-router.post('/user/signup/:promotional',signUpSchema, async (req: Request, res: Response) => {
+router.post('/user/signup/:promotional',botGuard,signUpSchema, async (req: Request, res: Response) => {
     const result = validationResult(req);
     if(!result.isEmpty()){
         return res.status(400).json({ message: 'Validation error', fields: [...new Set(result.array().map(e => (e as any).path))] });
@@ -93,6 +95,12 @@ router.post('/user/signin/:remember',signInSchema, async (req: Request, res: Res
             }
             // Only said once the password is right, so this can't be used to probe for accounts.
             if (user.disabled_at) return res.status(403).json({ error: 'This account has been disabled. Please contact support.' });
+            // Two-step sign-in: the password alone is not enough. 202 asks the browser for the code; the same endpoint then takes it.
+            if (user.totp_enabled_at) {
+                const given = typeof req.body?.code === 'string' ? req.body.code : '';
+                if (!given.trim()) return res.status(202).json({ twoFactor: true, message: 'Enter the code from your authenticator app.' });
+                if (!(await checkSecondFactor(user.userid, given))) return res.status(401).json({ error: 'That code is not right.', code: 'TWO_FACTOR_INVALID' });
+            }
             const userData = {
                 userName:user.username,userID: user.userid, email: user.email, mobile_number: user.mobile_number, dob: user.dob
             }
@@ -170,6 +178,8 @@ router.post('/auth/google',googleAuthSchema,async (req:Request,res:Response)=>{
             });
         }
         if (user.disabled_at) return res.status(403).json({ error: 'This account has been disabled. Please contact support.' });
+        // Google's one-time code cannot be asked for twice, so an account with two-step sign-in has to use its password and code.
+        if (user.totp_enabled_at) return res.status(403).json({ error: 'This account uses two-step sign-in. Sign in with your email, password and authenticator code instead.', code: 'TWO_FACTOR_USE_PASSWORD' });
         // Google has just proven they own this address.
         await client.query(`UPDATE "${userTable}" SET email_verified_at = COALESCE(email_verified_at, now()), signup_unconfirmed = false WHERE userid = $1`, [user.userid]);
         const token = await issueToken(user.userid, JWT_EXPIRATION);

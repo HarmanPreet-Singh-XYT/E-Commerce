@@ -1,4 +1,6 @@
 import { BookOpenIcon, CreditCardIcon, EnvelopeIcon, GiftIcon, ListBulletIcon, QueueListIcon, ReceiptPercentIcon, UserCircleIcon, UserIcon } from '@heroicons/react/24/outline'
+import TwoFactor from './TwoFactor';
+import SavedCards from './SavedCards';
 import React, { useState, useLayoutEffect } from 'react'
 import ProfileInfo from './ProfileInfo'
 import ReturnToCheckout from './ReturnToCheckout'
@@ -102,7 +104,7 @@ const Settings = () => {
                 </div>
             </div>
             <div className='bg-white min-w-0 flex-1 lg:flex-none max-w-[600px] lg:w-[600px] shadow-sm rounded-xl flex-col flex items-center'>
-                {menuType==='profile' && <><ProfileInfo Component={defaultAccount} setdialogType={setdialogType}/><AccountPrivacy/></>}
+                {menuType==='profile' && <><ProfileInfo Component={defaultAccount} setdialogType={setdialogType}/><TwoFactor/><SavedCards/><AccountPrivacy/></>}
                 {menuType==='address' && <Addresses Component={addresses}  setdialogType={setdialogType} setselectedAddress={setselectedAddress} setLoading={setLoading} userID={defaultAccount.userID}/>}
                 {menuType==='giftcard' && <GiftCards Component={giftCards}/>}
                 {menuType==='wishlist' && <Wishlist Component={wishlist} loading={loading} setLoading={setLoading}/>}

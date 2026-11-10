@@ -25,6 +25,6 @@ export async function msgList(who: Who, page = 1, closed?: boolean) {
   return call(who, 'get', `?page=${Math.max(1, Math.trunc(Number(page)) || 1)}${closed === undefined ? '' : `&closed=${closed}`}`);
 }
 export async function msgOpen(who: Who, id: number) { return call(who, 'get', `/${Math.trunc(Number(id))}`); }
-export async function msgReply(who: Who, id: number, body: string) { return call(who, 'post', `/${Math.trunc(Number(id))}/reply`, { body }); }
+export async function msgReply(who: Who, id: number, body: string, image?: string | null) { return call(who, 'post', `/${Math.trunc(Number(id))}/reply`, { body, image: image || undefined }); }
 export async function msgClose(who: 'seller' | 'admin', id: number, closed: boolean) { return call(who, 'post', `/${Math.trunc(Number(id))}/close`, { closed }); }
-export async function msgStart(d: { seller_id: number; productid?: number | null; orderid?: number | null; subject: string; body: string }) { return call('customer', 'post', '', d); }
+export async function msgStart(d: { seller_id: number; productid?: number | null; orderid?: number | null; subject: string; body: string; image?: string | null }) { return call('customer', 'post', '', d); }

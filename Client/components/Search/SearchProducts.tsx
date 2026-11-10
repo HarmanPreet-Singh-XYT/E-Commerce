@@ -121,10 +121,11 @@ const SearchProducts = ({ dataChecked,products,loading }:{ dataChecked:boolean,p
   const list = useProductList(products);
   return (
     <div className='sm:ml-4 ml-auto mr-auto pb-8 max-w-[980px] flex flex-col flex-1'>
-      <ListToolbar total={list.total} sort={list.sort} setSort={list.setSort}/>
+      <ListToolbar total={list.total} sort={list.sort} setSort={list.setSort} filters={list.filters} setFilters={list.setFilters} all={list.all}/>
       <div className='flex flex-wrap mt-8 gap-5 justify-center xl:w-[980px] lg:w-[720px] max-w-[980px] flex-1 relative'>
       {loading && <div className='w-full h-[300px]'>{loading && <div className='absolute left-0 right-0 top-0 z-50'><Loading/></div>}</div> }
         {(dataChecked && products.length === 0) && <NoProduct/>}
+        {(dataChecked && products.length > 0 && list.total === 0) && <p role="status" className="py-10 text-gray-600">No products match these filters. Try widening them.</p>}
         {dataChecked && list.visible.map((each, index) => (
           <ProductCard key={index} product={each} />
         ))}

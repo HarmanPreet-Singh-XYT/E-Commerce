@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { sellerApply, sellerMe } from '@/app/api/seller';
 import { Button, inputCls } from '@/components/Admin/ui';
+import BotTrap from '@/components/BotTrap';
 
 const STORE = process.env.NEXT_PUBLIC_STORE_NAME || 'our store';
 type View = 'loading' | 'signedOut' | 'form' | 'status';
@@ -13,6 +14,7 @@ export default function Sell() {
   const [f, setF] = useState({ company_name: '', business_description: '', phone_number: '', store_url: '', payout_details: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [terms, setTerms] = useState(false);
   useEffect(() => {
     sellerMe().then(r => {
       if (r.status === 401) setView('signedOut');
@@ -25,7 +27,8 @@ export default function Sell() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true); setError(null);
-    const r = await sellerApply(Object.fromEntries(Object.entries(f).filter(([, v]) => v.trim() !== '')));
+    const trap = e.currentTarget as HTMLFormElement;
+    const r = await sellerApply({ ...Object.fromEntries(Object.entries(f).filter(([, v]) => v.trim() !== '')), accept_terms: terms, form_token: (trap.elements.namedItem('form_token') as HTMLInputElement)?.value, hp_extra: (trap.elements.namedItem('hp_extra') as HTMLInputElement)?.value });
     if (r.status === 201) { const me = await sellerMe(); if (me.status === 200) { setSeller(me.data.seller); setView('status'); } }
     else setError(r.error ?? 'We could not send your application. Please check the details.');
     setBusy(false);
@@ -48,6 +51,7 @@ export default function Sell() {
         )}
         {view === 'form' && (
           <form onSubmit={submit} className="space-y-4 rounded-xl bg-white p-6 shadow">
+            <BotTrap />
             <h2 className="text-lg font-semibold text-gray-900">Apply to sell</h2>
             {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
             <label className="block text-sm font-medium text-gray-900">Business name *<input required minLength={2} maxLength={255} className={`${inputCls} mt-1 w-full`} value={f.company_name} onChange={set('company_name')} /></label>
@@ -57,7 +61,8 @@ export default function Sell() {
               <label className="block text-sm font-medium text-gray-900">Website<input type="url" className={`${inputCls} mt-1 w-full`} value={f.store_url} onChange={set('store_url')} placeholder="https://…" /></label>
             </div>
             <label className="block text-sm font-medium text-gray-900">How should we pay you?<textarea rows={3} maxLength={1000} className={`${inputCls} mt-1 w-full`} value={f.payout_details} onChange={set('payout_details')} placeholder="Bank account or PayPal email. Only our admins see this." /></label>
-            <Button disabled={busy}>{busy ? 'Sending…' : 'Send application'}</Button>
+            <label className="flex items-start gap-2 text-sm text-gray-700"><input required type="checkbox" className="mt-1" checked={terms} onChange={e => setTerms(e.target.checked)} /><span>I have read and accept the <Link href="/policy/seller-terms" target="_blank" className="text-primary-700 underline">seller terms</Link>.</span></label>
+            <Button disabled={busy || !terms}>{busy ? 'Sending…' : 'Send application'}</Button>
             <p className="text-xs text-gray-500">You need a confirmed email address on your account to apply.</p>
           </form>
         )}

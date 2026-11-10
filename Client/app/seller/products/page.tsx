@@ -1,14 +1,17 @@
 "use client"
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { sellerProducts } from '@/app/api/seller';
-import { adminAdjustStock, adminArchiveProduct, adminDeleteProduct, adminUpdateProduct } from '@/app/api/sellerCatalog';
+import { adminAdjustStock, adminArchiveProduct, adminDeleteProduct, adminDuplicateProduct, adminUpdateProduct } from '@/app/api/sellerCatalog';
 import { Button, Card, Empty, Notice, Pager, inputCls, money, run } from '@/components/Admin/ui';
 
 function Row({ p, onChanged, setMsg }: { p: any; onChanged: () => void; setMsg: (m: any) => void }) {
   const [price, setPrice] = useState(String(p.discount));
   const [delta, setDelta] = useState('');
   const [busy, setBusy] = useState(false);
+  const router = useRouter();
+  const copy = async () => { setBusy(true); const r = await adminDuplicateProduct(p.productid); if (r.status === 201) router.push(`/seller/products/${r.data.productid}`); else { setMsg({ kind: 'error', text: r.error ?? 'Could not copy the product' }); setBusy(false); } };
   const go = async (fn: () => Promise<any>, ok: string) => { setBusy(true); if (await run(setMsg, fn, ok)) { setDelta(''); onChanged(); } setBusy(false); };
   const hidden = p.archived_at;
   return (
@@ -23,6 +26,7 @@ function Row({ p, onChanged, setMsg }: { p: any; onChanged: () => void; setMsg: 
         <input aria-label={`Stock change for ${p.title}`} type="number" step="1" className={`${inputCls} w-20`} placeholder="+/-" value={delta} onChange={e => setDelta(e.target.value)} />
         <Button disabled={busy || !Number.isInteger(Number(delta)) || !Number(delta)} onClick={() => go(() => adminAdjustStock(p.productid, Number(delta)), 'Stock updated')}>Apply</Button>
         <Button variant="ghost" disabled={busy} onClick={() => go(() => adminArchiveProduct(p.productid, !hidden), hidden ? 'Back on sale' : 'Hidden from the store')}>{hidden ? 'Restore' : 'Hide'}</Button>
+        <Button variant="ghost" disabled={busy} onClick={copy}>Duplicate</Button>
         {Number(p.sold) === 0 && <Button variant="danger" disabled={busy} onClick={() => { if (confirm(`Delete "${p.title}" for good? This cannot be undone.`)) go(() => adminDeleteProduct(p.productid), 'Product deleted'); }}>Delete</Button>}
       </div>{hidden && p.archive_reason && p.archive_reason !== 'seller' && <div className="mt-1 text-xs text-amber-700">Taken down by the store</div>}</td>
     </tr>
@@ -42,7 +46,7 @@ export default function SellerProducts() {
   useEffect(() => { load(); }, [load]);
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-semibold text-gray-900">Your products</h1><Link href="/seller/products/new" className="text-sm font-medium text-primary-700 hover:underline">Add product</Link></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-semibold text-gray-900">Your products</h1><span className="flex gap-4"><Link href="/seller/products/import" className="text-sm font-medium text-primary-700 hover:underline">Import CSV</Link><Link href="/seller/products/new" className="text-sm font-medium text-primary-700 hover:underline">Add product</Link></span></div>
       <form className="flex flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); setPage(1); setQuery(q); }}>
         <input aria-label="Search products" className={`${inputCls} w-64`} placeholder="Search by title" value={q} onChange={e => setQ(e.target.value)} />
         <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={lowStock} onChange={e => { setPage(1); setLowStock(e.target.checked); }} /> Low stock only</label>

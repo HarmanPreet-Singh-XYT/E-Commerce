@@ -160,7 +160,7 @@ export default function EditProduct() {
         </Card>
       </div>
       {d.colors.length > 0 && d.sizes.length > 0 && (
-        <Card title="Stock by colour and size">
+        <Card title="Stock and price by colour and size">
           <p className="mb-3 text-sm text-gray-600">Count each pairing on its own (for example red in size M). Leave a box empty to count that pairing only through the product, colour and size stock above.</p>
           <div className="overflow-x-auto">
             <table className="text-sm">
@@ -170,12 +170,17 @@ export default function EditProduct() {
                   <tr key={c.colorid}>
                     <th scope="row" className="pr-4 text-left font-medium text-gray-700">{c.colorname}</th>
                     {d.sizes.map((sz: any) => {
-                      const cur = (d.variants ?? []).find((v: any) => v.colorid === c.colorid && v.sizeid === sz.sizeid)?.stock ?? null;
+                      const found = (d.variants ?? []).find((v: any) => v.colorid === c.colorid && v.sizeid === sz.sizeid);
+                      const cur = found?.stock ?? null;
+                      const curPrice = found?.price ?? null;
+                      const parse = (raw: string, whole: boolean): number | null | undefined => { const t = raw.trim(); if (t === '') return null; const n = Number(t); return Number.isFinite(n) && n >= 0 && (!whole || Number.isInteger(n)) ? n : undefined; };
                       return (
-                        <td key={sz.sizeid} className="px-2 py-1">
-                          <input type="number" min={0} max={1000000} placeholder="not counted" aria-label={`Stock for ${c.colorname}, size ${sz.sizename}`} key={`${c.colorid}-${sz.sizeid}-${cur}`} defaultValue={cur ?? ''} disabled={busy} className={`${inputCls} w-24`}
-                            onBlur={e => { const raw = e.target.value.trim(); const v = raw === '' ? null : Number(raw); if (v === cur || (v !== null && (!Number.isInteger(v) || v < 0))) { e.target.value = cur ?? ''; return; } act(() => adminSetVariant(pid, c.colorid, sz.sizeid, v), 'Stock saved'); }} />
-                        </td>
+                        <td key={sz.sizeid} className="px-2 py-1"><div className="flex gap-1">
+                          <input type="number" min={0} max={1000000} placeholder="stock" aria-label={`Stock for ${c.colorname}, size ${sz.sizename}`} key={`s-${c.colorid}-${sz.sizeid}-${cur}`} defaultValue={cur ?? ''} disabled={busy} className={`${inputCls} w-20`}
+                            onBlur={e => { const v = parse(e.target.value, true); if (v === undefined || v === cur) { e.target.value = cur ?? ''; return; } act(() => adminSetVariant(pid, c.colorid, sz.sizeid, { stock: v }), 'Stock saved'); }} />
+                          <input type="number" min={0} step="0.01" placeholder="price" aria-label={`Price for ${c.colorname}, size ${sz.sizename}`} key={`p-${c.colorid}-${sz.sizeid}-${curPrice}`} defaultValue={curPrice ?? ''} disabled={busy} className={`${inputCls} w-24`}
+                            onBlur={e => { const v = parse(e.target.value, false); const was = curPrice === null ? null : Number(curPrice); if (v === undefined || v === was) { e.target.value = curPrice ?? ''; return; } act(() => adminSetVariant(pid, c.colorid, sz.sizeid, { price: v }), 'Price saved'); }} />
+                        </div></td>
                       );
                     })}
                   </tr>

@@ -3,6 +3,8 @@ import Link from 'next/link'
 import React,{useState} from 'react'
 import { navBtns } from '@/app/data'
 import Account from './DropdownMenu/Account';
+import CurrencyPicker from './CurrencyPicker';
+import FreeShippingBanner from './FreeShippingBanner';
 import { useMenu } from '@/Helpers/MenuContext';
 import Product from './DropdownMenu/Product';
 import Category from './DropdownMenu/Category';
@@ -29,10 +31,10 @@ const Navbar = () => {
                     
                 </div>
                 <div>
-                    <p className='text-sm text-silver'>FREE SHIPPING THIS WEEK ORDER OVER - $55</p>
+                    <FreeShippingBanner />
                 </div>
                 <div>
-                    <p className='text-[18px] hidden sm:block text-sm font-medium'>Shop Now</p>
+                    <div className='flex items-center gap-3'><CurrencyPicker /><p className='text-[18px] hidden sm:block text-sm font-medium'>Shop Now</p></div>
                 </div>
             </div>
         </div>

@@ -20,6 +20,7 @@ export const SETTINGS = {
   lowStockThreshold: 'LOW_STOCK_THRESHOLD',
   deliveryDays: 'DELIVERY_DAYS',
   commissionPercent: 'COMMISSION_PERCENT',
+  fxMarkupPercent: 'FX_MARKUP_PERCENT',
 } as const;
 export type SettingKey = keyof typeof SETTINGS;
 
@@ -49,4 +50,6 @@ export const getConfig = () => ({
   deliveryDays: num(raw('deliveryDays'), 5),
   /** Share of each seller item's price the store keeps (a seller can have their own rate). */
   commissionPercent: num(raw('commissionPercent'), 10),
+  /** Added on top of the exchange rate when pricing in another currency, to cover the card network's conversion cost. */
+  fxMarkupPercent: num(raw('fxMarkupPercent'), 0),
 });

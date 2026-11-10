@@ -1,4 +1,5 @@
 import express, { Request, Response } from 'express';
+import { botGuard } from '../lib/botguard';
 import { matchedData, validationResult } from 'express-validator';
 import { client } from '../data/DB';
 import { badRequest } from '../lib/http';
@@ -8,7 +9,7 @@ import { contactSchema } from '../validators/supportValidation';
 const router = express.Router();
 
 // The message is always kept (the admin inbox is the source of truth); forwarding it by email is best-effort.
-router.post('/contact', contactSchema, async (req: Request, res: Response) => {
+router.post('/contact', botGuard, contactSchema, async (req: Request, res: Response) => {
   const result = validationResult(req);
   if (!result.isEmpty()) return badRequest(res, result);
   const { name, email, phone, method, message } = matchedData(req);

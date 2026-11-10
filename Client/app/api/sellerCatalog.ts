@@ -21,4 +21,8 @@ export async function adminUpdateSize(sizeId: number, d: { name?: string; inStoc
 export async function adminDeleteSize(sizeId: number) { return sellerRequest('delete', `/sizes/${sizeId}`); }
 export async function adminDeleteProduct(id: number) { return sellerRequest('delete', `/products/${id}`); }
 export async function adminUpdateImage(imageId: number, alt: string) { return sellerRequest('patch', `/images/${imageId}`, { alt }); }
-export async function adminSetVariant(id: number, colorid: number, sizeid: number, stock: number | null) { return sellerRequest('put', `/products/${id}/variants`, { colorid, sizeid, stock }); }
+export async function adminSetVariant(id: number, colorid: number, sizeid: number, d: { stock?: number | null; price?: number | null }) {
+  return sellerRequest('put', `/products/${id}/variants`, { colorid, sizeid, ...d });
+}
+export async function adminDuplicateProduct(id: number) { return sellerRequest('post', `/products/${id}/duplicate`, {}); }
+export async function sellerImportProducts(csv: string) { return sellerRequest('post', '/products/import', { csv }); }

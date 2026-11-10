@@ -17,7 +17,7 @@ const shift = (c: Combos, axis: 0 | 1, removed: number): Combos => Object.fromEn
   if (parts[axis] > removed) parts[axis] -= 1;
   return [[parts.join(':'), v]];
 }));
-const parseCount = (v: string): number | null | undefined => { const t = v.trim(); if (t === '') return null; const n = Number(t); return Number.isInteger(n) && n >= 0 ? n : undefined; };
+const parseCount = (v: string, decimal = false): number | null | undefined => { const t = v.trim(); if (t === '') return null; const n = Number(t); return Number.isFinite(n) && n >= 0 && (decimal || Number.isInteger(n)) ? n : undefined; };
 
 const blank = { title: '', description: '', categoryID: '', price: '', discount: '', stock: '', tags: '', isNew: true };
 const COLOR_PRESETS: Record<string, string> = { Black: 'bg-black', White: 'bg-white', Red: 'bg-red-500', Blue: 'bg-blue-500', Green: 'bg-green-500', Yellow: 'bg-yellow-400', Gray: 'bg-gray-500' };
@@ -28,6 +28,7 @@ export default function NewProduct() {
   const [colors, setColors] = useState<Color[]>([]);
   const [sizes, setSizes] = useState<Size[]>([]);
   const [combos, setCombos] = useState<Combos>({});
+  const [comboPrices, setComboPrices] = useState<Combos>({});
   const [categories, setCategories] = useState<{ categoryid: number; name: string; maincategory: string }[]>([]);
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -41,16 +42,19 @@ export default function NewProduct() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true); setMsg(null);
-    const variants = Object.entries(combos).flatMap(([k, v]) => {
+    const keys = [...new Set([...Object.keys(combos), ...Object.keys(comboPrices)])];
+    const variants = keys.flatMap(k => {
       const [color, size] = k.split(':').map(Number);
-      const stock = parseCount(v);
-      return color < colors.length && size < sizes.length && typeof stock === 'number' ? [{ color, size, stock }] : [];
+      const stock = parseCount(combos[k] ?? '');
+      const price = parseCount(comboPrices[k] ?? '', true);
+      if (color >= colors.length || size >= sizes.length) return [];
+      return typeof stock === 'number' || typeof price === 'number' ? [{ color, size, ...(typeof stock === 'number' ? { stock } : {}), ...(typeof price === 'number' ? { price } : {}) }] : [];
     });
     const r = await adminCreateProduct({
       title: f.title, description: f.description, categoryID: Number(f.categoryID), price: Number(f.price), discount: Number(f.discount),
       stock: Number(f.stock), tags: f.tags || undefined, isNew: f.isNew, images, colors, sizes, variants,
     });
-    if (r.status === 201) { setCreated(r.data.productid); setMsg({ kind: 'ok', text: `Product #${r.data.productid} created.` }); setF(blank); setImages([{ link: '', alt: '' }]); setColors([]); setSizes([]); setCombos({}); }
+    if (r.status === 201) { setCreated(r.data.productid); setMsg({ kind: 'ok', text: `Product #${r.data.productid} created.` }); setF(blank); setImages([{ link: '', alt: '' }]); setColors([]); setSizes([]); setCombos({}); setComboPrices({}); }
     else setMsg({ kind: 'error', text: r.error ?? r.data?.errors?.[0]?.msg ?? 'Could not create the product. Check the fields and try again.' });
     setBusy(false);
   };
@@ -107,7 +111,7 @@ export default function NewProduct() {
               <input required aria-label={`Colour ${i + 1} name`} className={`${inputCls} w-40`} value={c.name} onChange={e => setColors(colors.map((x, j) => j === i ? { ...x, name: e.target.value, class: COLOR_PRESETS[e.target.value] ?? x.class } : x))} list="color-names" />
               <input required aria-label={`Colour ${i + 1} CSS class`} className={`${inputCls} w-48`} value={c.class} onChange={e => setColors(colors.map((x, j) => j === i ? { ...x, class: e.target.value } : x))} />
               <input type="number" min={0} max={1000000} aria-label={`Colour ${i + 1} stock`} placeholder="stock (optional)" className={`${inputCls} w-36`} value={c.stock ?? ''} onChange={e => setColors(colors.map((x, j) => j === i ? { ...x, stock: e.target.value === '' ? null : Number(e.target.value) } : x))} />
-              <Button type="button" variant="ghost" onClick={() => { setColors(colors.filter((_, j) => j !== i)); setCombos(shift(combos, 0, i)); }}>Remove</Button>
+              <Button type="button" variant="ghost" onClick={() => { setColors(colors.filter((_, j) => j !== i)); setCombos(shift(combos, 0, i)); setComboPrices(shift(comboPrices, 0, i)); }}>Remove</Button>
             </div>
           ))}
           <datalist id="color-names">{Object.keys(COLOR_PRESETS).map(n => <option key={n} value={n} />)}</datalist>
@@ -122,15 +126,15 @@ export default function NewProduct() {
               <input required maxLength={10} aria-label={`Size ${i + 1} name`} placeholder="S, M, 42&hellip;" className={`${inputCls} w-28`} value={sz.name} onChange={e => setSizes(sizes.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />
               <label className="flex items-center gap-1 text-sm text-gray-700"><input type="checkbox" checked={sz.inStock} onChange={e => setSizes(sizes.map((x, j) => j === i ? { ...x, inStock: e.target.checked } : x))} /> Available</label>
               <input type="number" min={0} max={1000000} aria-label={`Size ${i + 1} stock`} placeholder="stock (optional)" className={`${inputCls} w-36`} value={sz.stock ?? ''} onChange={e => setSizes(sizes.map((x, j) => j === i ? { ...x, stock: e.target.value === '' ? null : Number(e.target.value) } : x))} />
-              <Button type="button" variant="ghost" onClick={() => { setSizes(sizes.filter((_, j) => j !== i)); setCombos(shift(combos, 1, i)); }}>Remove</Button>
+              <Button type="button" variant="ghost" onClick={() => { setSizes(sizes.filter((_, j) => j !== i)); setCombos(shift(combos, 1, i)); setComboPrices(shift(comboPrices, 1, i)); }}>Remove</Button>
             </div>
           ))}
         </div>
       </Card>
 
       {colors.length > 0 && sizes.length > 0 && (
-        <Card title="Stock by colour and size (optional)">
-          <p className="mb-3 text-sm text-gray-600">Count a pairing on its own (for example red in size M). Leave a box empty to count it only through the product, colour and size stock.</p>
+        <Card title="Stock and price by colour and size (optional)">
+          <p className="mb-3 text-sm text-gray-600">Give a pairing its own stock count and/or selling price (for example size XL costs more). Leave a box empty to use the product's own price and stock.</p>
           <div className="overflow-x-auto">
             <table className="text-sm">
               <thead><tr><th className="pr-4">&nbsp;</th>{sizes.map((sz, j) => <th key={j} className="px-2 pb-2 text-left font-medium text-gray-700">{sz.name || `Size ${j + 1}`}</th>)}</tr></thead>
@@ -139,7 +143,10 @@ export default function NewProduct() {
                   <tr key={i}>
                     <th scope="row" className="pr-4 text-left font-medium text-gray-700">{c.name || `Colour ${i + 1}`}</th>
                     {sizes.map((sz, j) => (
-                      <td key={j} className="px-2 py-1"><input type="number" min={0} max={1000000} placeholder="not counted" aria-label={`Stock for ${c.name || `colour ${i + 1}`}, size ${sz.name || j + 1}`} className={`${inputCls} w-24`} value={combos[`${i}:${j}`] ?? ''} onChange={e => setCombos({ ...combos, [`${i}:${j}`]: e.target.value })} /></td>
+                      <td key={j} className="px-2 py-1"><div className="flex gap-1">
+                        <input type="number" min={0} max={1000000} placeholder="stock" aria-label={`Stock for ${c.name || `colour ${i + 1}`}, size ${sz.name || j + 1}`} className={`${inputCls} w-20`} value={combos[`${i}:${j}`] ?? ''} onChange={e => setCombos({ ...combos, [`${i}:${j}`]: e.target.value })} />
+                        <input type="number" min={0} step="0.01" placeholder="price" aria-label={`Price for ${c.name || `colour ${i + 1}`}, size ${sz.name || j + 1}`} className={`${inputCls} w-24`} value={comboPrices[`${i}:${j}`] ?? ''} onChange={e => setComboPrices({ ...comboPrices, [`${i}:${j}`]: e.target.value })} />
+                      </div></td>
                     ))}
                   </tr>
                 ))}

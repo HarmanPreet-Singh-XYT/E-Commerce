@@ -1,13 +1,14 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { sellerMe } from '@/app/api/seller';
+import { msgList } from '@/app/api/messages';
 
 export const metadata = { title: 'Seller dashboard', robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
 
 const NAV = [
   ['/seller', 'Dashboard'], ['/seller/orders', 'Orders'], ['/seller/products', 'Products'], ['/seller/products/new', 'Add product'],
-  ['/seller/messages', 'Messages'], ['/seller/returns', 'Returns'], ['/seller/earnings', 'Earnings'], ['/seller/reviews', 'Reviews'], ['/seller/profile', 'Profile'],
+  ['/seller/messages', 'Messages'], ['/seller/returns', 'Returns'], ['/seller/earnings', 'Earnings'], ['/seller/reports', 'Reports'], ['/seller/coupons', 'Coupons'], ['/seller/reviews', 'Reviews'], ['/seller/profile', 'Profile'],
 ] as const;
 
 export default async function SellerLayout({ children }: { children: React.ReactNode }) {
@@ -18,6 +19,8 @@ export default async function SellerLayout({ children }: { children: React.React
     return <main className="flex min-h-screen items-center justify-center bg-gray-50 p-6"><div className="max-w-md rounded-lg bg-white p-8 text-center shadow-sm"><h1 className="text-xl font-semibold">Something went wrong</h1><p className="mt-2 text-sm text-gray-600">The seller service is unavailable. Please try again.</p></div></main>;
   }
   const s = me.data.seller;
+  const inbox = await msgList('seller');
+  const unread: number = inbox.status === 200 ? inbox.data?.unread ?? 0 : 0;
   if (s.status === 'pending' || s.status === 'rejected') {
     return (
       <main className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
@@ -35,7 +38,7 @@ export default async function SellerLayout({ children }: { children: React.React
       <nav aria-label="Seller" className="border-b border-gray-200 bg-white md:min-h-screen md:w-56 md:border-b-0 md:border-r">
         <div className="px-4 py-4"><div className="text-lg font-semibold text-gray-900">Seller</div><div className="truncate text-xs text-gray-500">{s.company_name}</div></div>
         <ul className="flex gap-1 overflow-x-auto px-2 pb-2 md:block md:space-y-1 md:pb-0">
-          {NAV.map(([href, label]) => <li key={href}><Link href={href} className="block whitespace-nowrap rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-100">{label}</Link></li>)}
+          {NAV.map(([href, label]) => <li key={href}><Link href={href} className="block whitespace-nowrap rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-100">{label}{href === '/seller/messages' && unread > 0 && <span className="ml-2 rounded-full bg-primary-600 px-2 text-xs text-white">{unread}</span>}</Link></li>)}
           <li><Link href={`/sellers/${s.seller_id}`} className="block whitespace-nowrap rounded-md px-3 py-2 text-sm text-gray-500 hover:bg-gray-100">View my store</Link></li>
           <li><Link href="/" className="block whitespace-nowrap rounded-md px-3 py-2 text-sm text-gray-500 hover:bg-gray-100">&larr; Shop</Link></li>
         </ul>

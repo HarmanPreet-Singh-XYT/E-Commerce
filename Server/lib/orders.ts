@@ -12,6 +12,8 @@ import { requireVerified } from './account';
 import { round2 } from './sellers';
 import { reserveStock, restoreStockForOrder } from './stock';
 import { getStripe, PaymentIntent } from './stripeClient';
+import { savedCardSession } from './savedCards';
+import { chargeMinor, resolveCurrency } from './currency';
 
 type Db = Pool | PoolClient;
 
@@ -29,7 +31,7 @@ export type OrderStatus = 'Pending' | 'Confirmed' | 'Processing' | 'Shipped' | '
 const MAX_LINE_QUANTITY = 99;
 
 export interface Quote {
-  lines: (CheckoutItem & { title: string; unit_price: number })[];
+  lines: (CheckoutItem & { title: string; unit_price: number; seller_id?: number | null; s_rate?: number | null; s_free?: number | null })[];
   pricing: Pricing;
   coupon?: AppliedCoupon;
   gift?: { cardid: number; code: string; amount: number };
@@ -63,7 +65,7 @@ export const quote = async (
   for (const it of p.items) {
     if (!Number.isInteger(it.quantity) || it.quantity < 1 || it.quantity > MAX_LINE_QUANTITY) throw new CheckoutError('PRODUCT_NOT_FOUND', 'Invalid quantity');
     const { rows } = await db.query(
-      `SELECT p.title, p.discount AS unit_price, p.stock,
+      `SELECT p.title, COALESCE((SELECT price FROM product_variants WHERE productid = p.productid AND colorid = $2 AND sizeid = $3), p.discount) AS unit_price, p.stock, p.seller_id, sl.shipping_rate AS s_rate, sl.free_shipping_over AS s_free,
               (SELECT COUNT(*) FROM productcolors WHERE productid = p.productid)::int AS ncolors,
               (SELECT COUNT(*) FROM productsizes  WHERE productid = p.productid)::int AS nsizes,
               EXISTS (SELECT 1 FROM productcolors WHERE productid = p.productid AND colorid = $2) AS color_ok,
@@ -71,7 +73,7 @@ export const quote = async (
               (SELECT stock FROM productsizes WHERE productid = p.productid AND sizeid = $3) AS size_stock,
               (SELECT stock FROM productcolors WHERE productid = p.productid AND colorid = $2) AS color_stock,
               (SELECT stock FROM product_variants WHERE productid = p.productid AND colorid = $2 AND sizeid = $3) AS combo_stock
-       FROM products p
+       FROM products p LEFT JOIN sellers sl ON sl.seller_id = p.seller_id
        WHERE p.productid = $1 AND p.archived_at IS NULL`, [it.productid, it.colorid ?? 0, it.sizeid ?? 0]);
     const r = rows[0];
     // A product with options needs a valid choice; one without must not be given a made-up one.
@@ -100,15 +102,28 @@ export const quote = async (
       wantedCombo.set(key, want);
       if (r.combo_stock < want) throw new CheckoutError('OUT_OF_STOCK', 'That colour and size is out of stock', { productid: it.productid, available: r.combo_stock });
     }
-    lines.push({ ...it, colorid: r.ncolors > 0 ? it.colorid : null, sizeid: r.nsizes > 0 ? it.sizeid : null, title: rows[0].title, unit_price: Number(rows[0].unit_price) });
+    lines.push({ ...it, seller_id: r.seller_id, s_rate: r.s_rate === null ? null : Number(r.s_rate), s_free: r.s_free === null ? null : Number(r.s_free), colorid: r.ncolors > 0 ? it.colorid : null, sizeid: r.nsizes > 0 ? it.sizeid : null, title: rows[0].title, unit_price: Number(rows[0].unit_price) });
   }
 
   const subtotal = lines.reduce((s, l) => s + toCents(l.unit_price) * l.quantity, 0) / 100;
-  const coupon = p.couponCode ? await validateCoupon(db, p.userid, p.couponCode, subtotal) : undefined;
+  const bySeller = new Map<number, number>();
+  for (const l of lines) if (l.seller_id) bySeller.set(l.seller_id, (bySeller.get(l.seller_id) ?? 0) + (toCents(l.unit_price) * l.quantity) / 100);
+  const coupon = p.couponCode ? await validateCoupon(db, p.userid, p.couponCode, subtotal, bySeller) : undefined;
   const card = p.giftCardCode ? await findGiftCard(db, p.giftCardCode) : undefined;
   if (p.method === 'gift' && !card) throw new CheckoutError('GIFT_CARD_INVALID', 'Enter a gift card to pay with');
+  // Sellers with their own shipping fee ship (and charge) separately; everything else travels as one parcel at the store's rate.
+  const own = new Map<number, { subtotal: number; override: { rate: number; freeOver: number } }>();
+  let rest = 0;
+  for (const l of lines) {
+    const cost = toCents(l.unit_price) * l.quantity / 100;
+    if (l.seller_id && l.s_rate !== null && l.s_rate !== undefined) {
+      const g = own.get(l.seller_id) ?? { subtotal: 0, override: { rate: l.s_rate, freeOver: l.s_free ?? Infinity } };
+      g.subtotal += cost; own.set(l.seller_id, g);
+    } else rest += cost;
+  }
+  const parcels = own.size ? [...(rest > 0 ? [{ subtotal: rest }] : []), ...own.values()] : undefined;
   const pricing = computePricing({
-    subtotal, discount: coupon?.discount, freeShipping: coupon?.freeShipping, cod: p.method === 'cod',
+    parcels, subtotal, discount: coupon?.discount, freeShipping: coupon?.freeShipping, cod: p.method === 'cod',
     shippingRule: await shippingRuleFor(db, p.userid), giftBalance: card?.balance, giftOnly: p.method === 'gift',
   });
   if (p.method === 'gift' && pricing.due > 0) {
@@ -138,6 +153,9 @@ export interface CreateOrderParams {
   /** What the customer was actually charged by card (cents). The order must leave exactly this still due. */
   expectDueCents?: number;
   clearCart?: boolean;
+  /** Currency the customer chose to see and pay in (blank = the store's own). Card orders carry the rate fixed when they paid. */
+  currency?: string | null;
+  fx?: { code: string; rate: number; decimals: 0 | 2; chargeMinor: number };
 }
 
 /** Creates the order, shipping, payment and items atomically, reserving stock and consuming the coupon. */
@@ -156,6 +174,10 @@ export const createOrder = async (conn: PoolClient, p: CreateOrderParams): Promi
     // Never record an order at a price the customer didn't pay.
     throw new CheckoutError('PRICE_CHANGED', 'Prices changed while you were paying');
   }
+  // The currency the customer pays in, and what that comes to. Saved with the payment: refunds are worked out from it.
+  const cur = p.fx ?? await resolveCurrency(p.currency);
+  const dueCents = toCents(q.pricing.due);
+  const chargedMinor = p.fx?.chargeMinor ?? chargeMinor(dueCents, cur);
   await reserveStock(conn, q.lines);
   if (q.coupon) await redeemCoupon(conn, p.userid, q.coupon.couponid);
   if (q.gift) await takeGiftCard(conn, q.gift.cardid, q.gift.amount);
@@ -172,17 +194,20 @@ export const createOrder = async (conn: PoolClient, p: CreateOrderParams): Promi
      VALUES ($1, $2, 'Express', $3, $4, $5) RETURNING shippingid`,
     [orderid, addressid, q.pricing.shipping, `IN-${orderid}`, estimatedDelivery()]);
   const payment = await conn.query(
-    `INSERT INTO payments (orderid, paymentmethod, paymentstatus, amount, transactionid, billingaddress, paymentgateway_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING paymentid`,
+    `INSERT INTO payments (orderid, paymentmethod, paymentstatus, amount, transactionid, billingaddress, paymentgateway_id, currency, fx_rate, charge_minor)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING paymentid`,
     [orderid, p.method === 'card' ? 'Card' : p.method === 'gift' ? 'Gift Card' : 'Payment on Delivery', p.paid || p.method === 'gift' ? 'Confirmed' : 'Pending',
-      q.pricing.due, `TS-${randomUUID()}`, addressid, p.gatewayId ?? null]);
+      q.pricing.due, `TS-${randomUUID()}`, addressid, p.gatewayId ?? null, cur.code, cur.rate, chargedMinor]);
 
+  const sellerBase = q.coupon?.sellerId ? q.lines.filter(x => x.seller_id === q.coupon?.sellerId).reduce((n, x) => n + x.unit_price * x.quantity, 0) : 1;
   for (const l of q.lines) {
     // Items from a seller with an account are fulfilled and paid out by that seller; the rate is frozen on the item.
     const sell = (await conn.query(
       `SELECT s.seller_id, s.commission_percent FROM products p JOIN sellers s ON s.seller_id = p.seller_id WHERE p.productid = $1 AND s.userid IS NOT NULL`, [l.productid])).rows[0];
     const pct = sell ? Number(sell.commission_percent ?? getConfig().commissionPercent) : null;
-    const earning = sell ? round2(l.unit_price * l.quantity * (1 - (pct as number) / 100)) : 0;
+    // A seller's own coupon comes off what they earn (the commission is taken on the reduced amount).
+    const kept = q.coupon?.sellerId && sell?.seller_id === q.coupon.sellerId ? 1 - q.coupon.discount / sellerBase : 1;
+    const earning = sell ? round2(l.unit_price * l.quantity * kept * (1 - (pct as number) / 100)) : 0;
     await conn.query(
       `INSERT INTO orderitems (orderid, productid, quantity, shippingid, paymentid, colorid, sizeid, unit_price, seller_id, commission_percent, seller_earning)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
@@ -214,20 +239,25 @@ export interface CheckoutSession {
  * Prices the basket server-side, creates the PaymentIntent for exactly that
  * amount and stores the snapshot the order will later be built from.
  */
-export const createCardIntent = async (s: CheckoutSession): Promise<{ clientSecret: string | null; pricing: Pricing }> => {
+export const createCardIntent = async (s: CheckoutSession & { currency?: string | null }): Promise<{ clientSecret: string | null; customerSessionClientSecret: string | null; pricing: Pricing; charge: { currency: string; amount: number; decimals: 0 | 2 } }> => {
   await requireVerified(client, s.userid);
   const q = await quote(client, { ...s, method: 'card' });
   if (q.pricing.due <= 0) throw new CheckoutError('GIFT_CARD_INVALID', 'Your gift card covers the whole order, so no card payment is needed.');
+  const saved = await savedCardSession(s.userid);
+  // Charged in the customer's currency when they chose one: the base amount times the (marked-up) rate, in that currency's smallest unit.
+  const cur = await resolveCurrency(s.currency);
+  const charge = chargeMinor(toCents(q.pricing.due), cur);
   const intent = await getStripe().paymentIntents.create({
-    amount: toCents(q.pricing.due),
-    currency: getConfig().currency,
+    amount: charge,
+    ...(saved ? { customer: saved.customer } : {}),
+    currency: cur.code.toLowerCase(),
     automatic_payment_methods: { enabled: true },
-    metadata: { userID: String(s.userid), source: s.source, couponCode: q.coupon?.code ?? '', giftCard: q.gift ? 'yes' : '' },
+    metadata: { userID: String(s.userid), source: s.source, couponCode: q.coupon?.code ?? '', giftCard: q.gift ? 'yes' : '', baseDue: String(q.pricing.due), fxRate: String(cur.rate) },
   });
   await client.query(
-    `INSERT INTO checkout_sessions (intent_id, userid, items, coupon_code, pricing, source, gift_code) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-    [intent.id, s.userid, JSON.stringify(s.items), q.coupon?.code ?? null, JSON.stringify(q.pricing), s.source, q.gift?.code ?? null]);
-  return { clientSecret: intent.client_secret, pricing: q.pricing };
+    `INSERT INTO checkout_sessions (intent_id, userid, items, coupon_code, pricing, source, gift_code, currency, fx_rate, charge_minor) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    [intent.id, s.userid, JSON.stringify(s.items), q.coupon?.code ?? null, JSON.stringify(q.pricing), s.source, q.gift?.code ?? null, cur.code, cur.rate, charge]);
+  return { clientSecret: intent.client_secret, customerSessionClientSecret: saved?.customerSessionClientSecret ?? null, pricing: q.pricing, charge: { currency: cur.code, amount: charge, decimals: cur.decimals } };
 };
 
 const refundIntentQuietly = async (intentId: string) => {
@@ -281,12 +311,16 @@ export const fulfillIntent = async (
       if (opts.expectUserid !== undefined && Number(opts.expectUserid) !== snap.userid) {
         throw new CheckoutError('FORBIDDEN', 'Payment belongs to another user');
       }
-      if (intent.amount !== toCents(snap.pricing.due ?? snap.pricing.total)) {
+      // What was charged must be exactly what we asked for, in the currency we asked for.
+      const baseDueCents = toCents(snap.pricing.due ?? snap.pricing.total);
+      const askedMinor = snap.charge_minor !== null && snap.charge_minor !== undefined ? Number(snap.charge_minor) : baseDueCents;
+      if (intent.amount !== askedMinor || (snap.currency && String(intent.currency).toUpperCase() !== String(snap.currency).trim().toUpperCase())) {
         throw new CheckoutError('PAYMENT_NOT_VERIFIED', 'Paid amount does not match the order total');
       }
       const { orderid } = await createOrder(conn, {
         userid: snap.userid, items: snap.items, couponCode: snap.coupon_code, giftCardCode: snap.gift_code,
-        method: 'card', gatewayId: intent.id, paid, clearCart: snap.source === 'cart', expectDueCents: intent.amount,
+        method: 'card', gatewayId: intent.id, paid, clearCart: snap.source === 'cart', expectDueCents: baseDueCents,
+        ...(snap.currency ? { fx: { code: String(snap.currency).trim(), rate: Number(snap.fx_rate), decimals: (String(snap.currency).trim() === 'JPY' ? 0 : 2) as 0 | 2, chargeMinor: askedMinor } } : {}),
       });
       return { orderid, created: true };
     });
@@ -348,7 +382,8 @@ export const TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
 const lockOrder = async (conn: PoolClient, orderid: number) => {
   const r = await conn.query(
     `SELECT o.orderid, o.userid, o.orderstatus, o.coupon_code, o.totalamount,
-            p.paymentid, p.paymentmethod, p.paymentstatus, p.paymentgateway_id, p.amount AS paid_amount, p.refunded_amount
+            p.paymentid, p.paymentmethod, p.paymentstatus, p.paymentgateway_id, p.amount AS paid_amount, p.refunded_amount,
+            p.charge_minor, p.refunded_charge_minor, p.currency, p.fx_rate
      FROM orders o JOIN payments p ON p.orderid = o.orderid
      WHERE o.orderid = $1 FOR UPDATE OF o, p`, [orderid]);
   if (!r.rows[0]) throw new CheckoutError('NOT_FOUND', 'Order not found');
@@ -389,9 +424,27 @@ export const advanceOrder = async (
   if (to === 'Delivered') notifyOrder('order_delivered', orderid);
 };
 
-const stripeRefund = async (o: { paymentgateway_id: string | null }, amountCents: number) => {
+export interface CardPaymentRow { orderid: number; paymentgateway_id: string | null; paid_amount: number | string; refunded_amount: number | string; charge_minor?: number | string | null; refunded_charge_minor?: number | string | null }
+
+/** How much to refund at Stripe, in the currency the customer paid in, for `wantBaseCents` of the store-currency amount. */
+export const refundMinorFor = (o: CardPaymentRow, wantBaseCents: number): number => {
+  if (o.charge_minor === null || o.charge_minor === undefined) return wantBaseCents; // paid before currencies existed: same units
+  const charged = Number(o.charge_minor);
+  const left = charged - Number(o.refunded_charge_minor ?? 0);
+  const paidBase = toCents(o.paid_amount);
+  const remainingBase = paidBase - toCents(o.refunded_amount);
+  // Refunding everything that is left refunds exactly what is left of the charge, so rounding never strands a cent.
+  if (wantBaseCents >= remainingBase) return left;
+  return Math.max(0, Math.min(left, Math.round((wantBaseCents * charged) / paidBase)));
+};
+
+/** Refunds a card payment at Stripe in the currency it was charged in, and remembers how much of the charge is gone. */
+export const refundCardPayment = async (conn: PoolClient, o: CardPaymentRow, wantBaseCents: number): Promise<void> => {
   if (!o.paymentgateway_id) return;
-  await getStripe().refunds.create({ payment_intent: o.paymentgateway_id, amount: amountCents });
+  const minor = refundMinorFor(o, wantBaseCents);
+  if (minor <= 0) return;
+  await getStripe().refunds.create({ payment_intent: o.paymentgateway_id, amount: minor });
+  await conn.query(`UPDATE payments SET refunded_charge_minor = refunded_charge_minor + $2 WHERE orderid = $1`, [o.orderid, minor]);
 };
 
 /** Cancels an order that has not shipped: restocks, releases the coupon and refunds a captured card payment. */
@@ -412,7 +465,7 @@ export const cancelOrder = async (
     const refundable = o.paymentmethod === 'Card' && ['Confirmed', 'Partially Refunded'].includes(o.paymentstatus) && owed > 0;
     if (refundable) {
       // Refund first: if Stripe rejects it, the transaction rolls back and nothing changes.
-      await stripeRefund(o, owed);
+      await refundCardPayment(conn, o, owed);
       refunded = owed / 100;
       await conn.query(`UPDATE payments SET paymentstatus = 'Refunded', refunded_amount = amount WHERE orderid = $1`, [orderid]);
     } else if (o.paymentstatus === 'Pending') {
@@ -464,7 +517,7 @@ export const refundOrder = async (
     if (want <= 0 || want > remaining) {
       throw new CheckoutError('INVALID_STATE', `Refund must be between 0.01 and ${(remaining / 100).toFixed(2)}`);
     }
-    if (o.paymentmethod === 'Card') await stripeRefund(o, want);
+    if (o.paymentmethod === 'Card') await refundCardPayment(conn, o, want);
 
     const full = want === remaining;
     await conn.query(
@@ -487,25 +540,30 @@ export const refundOrder = async (
  * reported by the charge.refunded webhook. Uses Stripe's absolute total, so
  * replays and our own refunds echoing back are harmless.
  */
-export const syncRefundFromStripe = async (intentId: string, amountRefundedCents: number): Promise<void> => {
+export const syncRefundFromStripe = async (intentId: string, amountRefundedMinor: number): Promise<void> => {
   let notified: number | null = null;
+  let refundedBase = 0;
   await withTransaction(async conn => {
     const row = (await conn.query(`SELECT orderid FROM payments WHERE paymentgateway_id = $1`, [intentId])).rows[0];
     if (!row) return;
     const o = await lockOrder(conn, row.orderid);
+    // Stripe reports in the currency charged; bring it back to the store's currency by the share of the charge refunded.
+    const chargedMinor = o.charge_minor === null || o.charge_minor === undefined ? null : Number(o.charge_minor);
+    const full = chargedMinor === null ? amountRefundedMinor >= toCents(o.paid_amount) : amountRefundedMinor >= chargedMinor;
+    const amountRefundedCents = chargedMinor === null ? amountRefundedMinor : full ? toCents(o.paid_amount) : Math.round((toCents(o.paid_amount) * amountRefundedMinor) / chargedMinor);
     if (toCents(o.refunded_amount) >= amountRefundedCents) return;
-    const full = amountRefundedCents >= toCents(o.paid_amount);
     await conn.query(
-      `UPDATE payments SET refunded_amount = $2, paymentstatus = $3 WHERE orderid = $1`,
-      [row.orderid, amountRefundedCents / 100, full ? 'Refunded' : 'Partially Refunded']);
+      `UPDATE payments SET refunded_amount = $2, refunded_charge_minor = GREATEST(refunded_charge_minor, $4), paymentstatus = $3 WHERE orderid = $1`,
+      [row.orderid, amountRefundedCents / 100, full ? 'Refunded' : 'Partially Refunded', amountRefundedMinor]);
     if (full && !['Cancelled', 'Refunded'].includes(o.orderstatus)) {
       await conn.query(`UPDATE orders SET orderstatus = 'Refunded' WHERE orderid = $1`, [row.orderid]);
       await restoreGiftCard(conn, row.orderid);
       await record(conn, row.orderid, 'Refunded', 'Refunded via Stripe');
     }
     notified = row.orderid;
+    refundedBase = amountRefundedCents / 100;
   });
-  if (notified) notifyOrder('refund_issued', notified, { refunded: amountRefundedCents / 100 });
+  if (notified) notifyOrder('refund_issued', notified, { refunded: refundedBase });
 };
 
 // ---------------------------------------------------------------- returns

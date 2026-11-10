@@ -1,6 +1,6 @@
 import { adminStats } from '@/app/api/admin';
 import { Badge, Card, Stat } from '@/components/Admin/ui';
-import { money } from '@/components/Admin/format';
+import { baseMoney as money } from '@/components/Admin/format';
 import Link from 'next/link';
 
 export default async function Dashboard() {

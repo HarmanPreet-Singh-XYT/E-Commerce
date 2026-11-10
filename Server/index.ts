@@ -9,6 +9,8 @@ import { getStorage } from './lib/storage';
 import { uploadsDisabled } from './lib/uploads';
 import { client } from './data/DB';
 import { runPreflight } from './lib/preflight';
+import { ensureBaseCurrency } from './lib/currency';
+import { redisDescribe, closeRedis } from './lib/redis';
 
 const port = process.env.PORT || 3500;
 
@@ -25,6 +27,8 @@ const startServer = async () => {
     () => console.log(`[uploads]: images are stored in ${storage.describe()}`),
     err => console.error(`[uploads]: WARNING cannot use ${storage.describe()}: ${(err as Error).message}. Image uploads will fail until this is fixed.`),
   );
+  console.log(`[limits]: counting in ${redisDescribe()}`);
+  await ensureBaseCurrency();
   await loadSettings();
   // Other instances may save settings too; pick those up without a restart.
   setInterval(() => { loadSettings().catch(err => console.error('settings refresh failed', err)); }, 60_000).unref();
@@ -34,7 +38,7 @@ const startServer = async () => {
   // Hourly: prune stale rows and send abandoned-cart reminders. Not in test runs.
   const timer = setInterval(runHousekeeping, 60 * 60 * 1000);
   timer.unref();
-  const shutdown = () => server.close(() => { clearInterval(timer); void drainEmails().finally(() => process.exit(0)); });
+  const shutdown = () => server.close(() => { clearInterval(timer); void drainEmails().then(closeRedis).finally(() => process.exit(0)); });
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
 };

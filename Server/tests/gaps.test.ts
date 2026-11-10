@@ -2,7 +2,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { signUnsubscribeToken, signTrackToken } from '../lib/auth';
 import { sendCartReminders } from '../lib/housekeeping';
-import { csvCell } from '../routes/adminExtra';
+import { csvCell } from '../lib/csv';
 import { drainEmails, setTransport } from '../lib/mailer';
 import { addToCart, api, app, db, makeProduct, makeUser, resetData } from './helpers';
 

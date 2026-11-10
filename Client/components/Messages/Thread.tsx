@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { msgClose, msgOpen, msgReply } from '@/app/api/messages';
 import { Button, Empty, Notice, when } from '@/components/Admin/ui';
+import ImageUpload from '@/components/Admin/ImageUpload';
 
 type Who = 'customer' | 'seller' | 'admin';
 const NAME: Record<string, string> = { customer: 'Customer', seller: 'Seller', admin: 'The store' };
@@ -11,6 +12,7 @@ const NAME: Record<string, string> = { customer: 'Customer', seller: 'Seller', a
 export default function Thread({ who, id, back, canReply = true }: { who: Who; id: number; back: string; canReply?: boolean }) {
   const [data, setData] = useState<{ conversation: any; messages: any[] } | null>(null);
   const [text, setText] = useState('');
+  const [image, setImage] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -23,10 +25,10 @@ export default function Thread({ who, id, back, canReply = true }: { who: Who; i
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text.trim()) return;
+    if (!text.trim() && !image) return;
     setBusy(true); setErr(null);
-    const r = await msgReply(who, id, text);
-    if (r.status === 201) { setText(''); await load(); } else setErr(r.error ?? 'Your message was not sent. Please try again.');
+    const r = await msgReply(who, id, text, image);
+    if (r.status === 201) { setText(''); setImage(''); await load(); } else setErr(r.error ?? 'Your message was not sent. Please try again.');
     setBusy(false);
   };
   const toggle = async () => {
@@ -56,7 +58,8 @@ export default function Thread({ who, id, back, canReply = true }: { who: Who; i
         {data.messages.map(m => (
           <li key={m.messageid} className={`flex ${mine(m.sender) ? 'justify-end' : 'justify-start'}`}>
             <div className={`max-w-[85%] rounded-xl px-4 py-2 text-sm ${mine(m.sender) ? 'bg-primary-600 text-white' : m.sender === 'admin' ? 'bg-amber-50 text-gray-900' : 'bg-gray-100 text-gray-900'}`}>
-              <p className="whitespace-pre-wrap break-words">{m.body}</p>
+              {m.image && <a href={m.image} target="_blank" rel="noopener noreferrer"><img src={m.image} alt="Attached picture" loading="lazy" className="mb-2 max-h-64 rounded-lg" /></a>}
+              {m.body && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
               <p className={`mt-1 text-xs ${mine(m.sender) ? 'text-primary-100' : 'text-gray-500'}`}>{mine(m.sender) ? 'You' : who === 'admin' ? (m.sender === 'seller' ? c.company_name : NAME[m.sender]) : NAME[m.sender] === 'Customer' ? c.customer_name : NAME[m.sender]} · {when(m.createdat)}</p>
             </div>
           </li>
@@ -67,8 +70,9 @@ export default function Thread({ who, id, back, canReply = true }: { who: Who; i
       {canReply && (!c.closed_at || who === 'admin') && (
         <form onSubmit={send} className="space-y-2">
           <label className="sr-only" htmlFor="reply">Your reply</label>
-          <textarea id="reply" required rows={3} maxLength={2000} value={text} onChange={e => setText(e.target.value)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-primary-600 focus:outline-hidden focus:ring-1 focus:ring-primary-600" placeholder="Write a reply…" />
-          <div className="flex items-center gap-3"><Button disabled={busy || !text.trim()}>{busy ? 'Sending…' : 'Send'}</Button><span className="text-xs text-gray-500">{text.length}/2000</span></div>
+          <textarea id="reply" rows={3} maxLength={2000} value={text} onChange={e => setText(e.target.value)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-primary-600 focus:outline-hidden focus:ring-1 focus:ring-primary-600" placeholder="Write a reply…" />
+          {image && <div className="flex items-center gap-2 text-xs text-gray-600"><img src={image} alt="" className="h-12 w-12 rounded border object-cover" />Picture attached<button type="button" onClick={() => setImage('')} className="underline">Remove</button></div>}
+          <div className="flex flex-wrap items-center gap-3"><Button disabled={busy || (!text.trim() && !image)}>{busy ? 'Sending…' : 'Send'}</Button><ImageUpload label="Attach a picture" onUploaded={setImage} disabled={busy} /><span className="text-xs text-gray-500">{text.length}/2000</span></div>
         </form>
       )}
       {who !== 'customer' && canReply && <Button variant="ghost" disabled={busy} onClick={toggle}>{c.closed_at ? 'Reopen conversation' : 'Close conversation'}</Button>}

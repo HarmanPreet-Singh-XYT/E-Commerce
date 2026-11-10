@@ -98,7 +98,7 @@ describe('customer accounts', () => {
     const c = await makeUser('customer', true, 'secret-pass-1');
     expect((await api.patch(`/api/admin/customers/${a.userid}/role`, { role: 'customer' }, a.token)).status).toBe(400);
     expect((await api.patch(`/api/admin/customers/${c.userid}/role`, { role: 'admin' }, a.token)).status).toBe(200);
-    expect((await api.post(`/api/admin/customers/${c.userid}/disabled`, { disabled: true }, a.token)).body.error).toMatch(/admin rights/);
+    expect((await api.post(`/api/admin/customers/${c.userid}/disabled`, { disabled: true }, a.token)).body.error).toMatch(/staff rights/);
     await api.patch(`/api/admin/customers/${c.userid}/role`, { role: 'customer' }, a.token);
 
     expect((await api.post(`/api/admin/customers/${c.userid}/disabled`, { disabled: true }, a.token)).status).toBe(200);

@@ -173,7 +173,8 @@ export async function adminDeleteReview(id: number) { return adminRequest('delet
 
 // ---- customer accounts
 export async function adminCustomer(id: number) { return adminRequest('get', `/customers/${id}`); }
-export async function adminSetCustomerRole(id: number, role: 'customer' | 'admin') { return adminRequest('patch', `/customers/${id}/role`, { role }); }
+export async function adminResetTwoFactor(id: number) { return adminRequest('post', `/customers/${id}/reset-2fa`, {}); }
+export async function adminSetCustomerRole(id: number, role: 'customer' | 'support' | 'admin') { return adminRequest('patch', `/customers/${id}/role`, { role }); }
 export async function adminSetCustomerDisabled(id: number, disabled: boolean) { return adminRequest('post', `/customers/${id}/disabled`, { disabled }); }
 export async function adminResendVerification(id: number) { return adminRequest('post', `/customers/${id}/resend-verification`, {}); }
 export async function adminAssignCoupon(couponId: number, userid: number) { return adminRequest('post', `/coupons/${couponId}/assign`, { userid }); }
@@ -209,6 +210,15 @@ export async function adminEditCustomer(id: number, body: { username?: string; m
 export async function adminDeleteCustomer(id: number) { return adminRequest('delete', `/customers/${id}`); }
 export async function adminEditSeller(id: number, body: Record<string, unknown>) { return adminRequest('patch', `/sellers/${id}`, body); }
 
-export async function adminSetVariant(id: number, colorid: number, sizeid: number, stock: number | null) {
-  return adminRequest('put', `/products/${id}/variants`, { colorid, sizeid, stock });
+export async function adminSetVariant(id: number, colorid: number, sizeid: number, d: { stock?: number | null; price?: number | null }) {
+  return adminRequest('put', `/products/${id}/variants`, { colorid, sizeid, ...d });
 }
+
+
+export async function adminImportProducts(csv: string) { return adminRequest('post', '/products/import', { csv }); }
+export async function adminDuplicateProduct(id: number) { return adminRequest('post', `/products/${id}/duplicate`, {}); }
+
+export async function adminCurrencies() { return adminRequest('get', '/currencies'); }
+export async function adminUpdateCurrency(code: string, d: { rate?: number; enabled?: boolean; name?: string }) { return adminRequest('put', `/currencies/${code}`, d); }
+export async function adminAddCurrency(d: { code: string; name: string; rate: number; decimals: 0 | 2 }) { return adminRequest('post', '/currencies', d); }
+export async function adminRefreshRates() { return adminRequest('post', '/currencies/refresh', {}); }

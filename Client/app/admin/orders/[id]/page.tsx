@@ -1,5 +1,6 @@
 "use client"
 import Link from 'next/link';
+import { useStaffRole } from '@/components/Admin/useStaffRole';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { adminAddOrderNote, adminDeleteOrderNote, adminFixTracking, adminOrder, adminRefund, adminSetOrderStatus } from '@/app/api/admin';
@@ -11,6 +12,7 @@ const NEXT: Record<string, string[]> = {
 };
 
 export default function AdminOrderDetail() {
+  const support = useStaffRole() === 'support';
   const { id } = useParams<{ id: string }>();
   const orderId = Number(id);
   const [d, setD] = useState<any>(null);
@@ -40,7 +42,7 @@ export default function AdminOrderDetail() {
 
   const o = d.order;
   const refundable = Number(o.totalamount) - Number(o.refunded_amount);
-  const canRefund = ['Confirmed', 'Partially Refunded'].includes(o.paymentstatus) && !['Cancelled', 'Failed', 'Refunded'].includes(o.orderstatus) && refundable > 0;
+  const canRefund = !support && ['Confirmed', 'Partially Refunded'].includes(o.paymentstatus) && !['Cancelled', 'Failed', 'Refunded'].includes(o.orderstatus) && refundable > 0;
 
   return (
     <div className="space-y-4">

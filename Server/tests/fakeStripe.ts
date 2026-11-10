@@ -18,6 +18,9 @@ export const store = {
   failTransfers: false,
   transfers: [] as { amount: number; destination: string; currency: string }[],
   accounts: new Map<string, { id: string; details_submitted: boolean; capabilities: { transfers: string } }>(),
+  customers: new Map<string, any>(),
+  paymentMethods: new Map<string, { id: string; customer: string; card: { brand: string; last4: string; exp_month: number; exp_year: number } }>(),
+  failCustomerSessions: false,
 };
 
 export const fakeStripe = {
@@ -32,6 +35,21 @@ export const fakeStripe = {
       if (!a) throw new Error(`No such account: ${id}`);
       return { ...a };
     }),
+  },
+  customers: {
+    create: vi.fn(async (params: any) => { const id = `cus_test_${++store.seq}`; store.customers.set(id, { id, ...params }); return { id, ...params }; }),
+    del: vi.fn(async (id: string) => { store.customers.delete(id); for (const [k, pm] of store.paymentMethods) if (pm.customer === id) store.paymentMethods.delete(k); return { id, deleted: true }; }),
+  },
+  customerSessions: {
+    create: vi.fn(async (params: any) => {
+      if (store.failCustomerSessions) throw new Error('Customer sessions are unavailable');
+      return { id: `cuss_test_${++store.seq}`, customer: params.customer, client_secret: `cuss_secret_${params.customer}` };
+    }),
+  },
+  paymentMethods: {
+    list: vi.fn(async (params: { customer: string }) => ({ data: [...store.paymentMethods.values()].filter(pm => pm.customer === params.customer) })),
+    retrieve: vi.fn(async (id: string) => { const pm = store.paymentMethods.get(id); if (!pm) throw Object.assign(new Error(`No such PaymentMethod: ${id}`), { statusCode: 404 }); return { ...pm }; }),
+    detach: vi.fn(async (id: string) => { const pm = store.paymentMethods.get(id); store.paymentMethods.delete(id); return { ...pm, customer: null }; }),
   },
   accountLinks: { create: vi.fn(async (p: any) => ({ url: `https://connect.stripe.test/onboard/${p.account}` })) },
   transfers: {
@@ -76,8 +94,14 @@ export const resetStripe = () => {
   store.failTransfers = false;
   store.transfers.length = 0;
   store.accounts.clear();
+  store.customers.clear();
+  store.paymentMethods.clear();
+  store.failCustomerSessions = false;
   fakeStripe.paymentIntents.create.mockClear();
   fakeStripe.paymentIntents.retrieve.mockClear();
+  fakeStripe.customers.create.mockClear();
+  fakeStripe.customers.del.mockClear();
+  fakeStripe.customerSessions.create.mockClear();
   fakeStripe.refunds.create.mockClear();
 };
 

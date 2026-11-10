@@ -3,7 +3,19 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 export type SortKey = 'featured' | 'price-asc' | 'price-desc' | 'rating' | 'newest';
 export const PAGE_SIZE = 12;
 
-type Sortable = { productid: number; discount: string; stars?: number };
+type Sortable = { productid: number; discount: string; stars?: number; stock?: number };
+
+export type Filters = { min: string; max: string; rating: number; inStock: boolean };
+export const NO_FILTERS: Filters = { min: '', max: '', rating: 0, inStock: false };
+export const filtersActive = (f: Filters) => f.min !== '' || f.max !== '' || f.rating > 0 || f.inStock;
+const passes = (p: Sortable, f: Filters) => {
+  const price = parseFloat(p.discount);
+  if (f.min !== '' && price < Number(f.min)) return false;
+  if (f.max !== '' && price > Number(f.max)) return false;
+  if (f.rating > 0 && (p.stars ?? 0) < f.rating) return false;
+  if (f.inStock && p.stock !== undefined && p.stock <= 0) return false;
+  return true;
+};
 
 const SORTS: Record<SortKey, (a: Sortable, b: Sortable) => number> = {
   featured: () => 0, // keep the server's order
@@ -16,11 +28,12 @@ const SORTS: Record<SortKey, (a: Sortable, b: Sortable) => number> = {
 /** Sorts a list and slices it into pages. Resets to page 1 whenever the list or the sort changes. */
 export function useProductList<T extends Sortable>(products: T[]) {
   const [sort, setSort] = useState<SortKey>('featured');
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [page, setPage] = useState(1);
-  const sorted = useMemo(() => [...products].sort(SORTS[sort]), [products, sort]);
+  const sorted = useMemo(() => products.filter(p => passes(p, filters)).sort(SORTS[sort]), [products, sort, filters]);
   const pages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const first = useRef(true);
-  useEffect(() => { setPage(1); }, [products.length, sort]);
+  useEffect(() => { setPage(1); }, [products.length, sort, filters]);
   const current = Math.min(page, pages);
   const visible = sorted.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
   const goTo = (p: number) => {
@@ -28,11 +41,12 @@ export function useProductList<T extends Sortable>(products: T[]) {
     if (!first.current) document.getElementById('product-list-top')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     first.current = false;
   };
-  return { visible, total: sorted.length, sort, setSort, page: current, pages, goTo };
+  return { visible, total: sorted.length, all: products.length, sort, setSort, filters, setFilters, page: current, pages, goTo };
 }
 
-export const ListToolbar = ({ total, sort, setSort }: { total: number; sort: SortKey; setSort: (s: SortKey) => void }) => (
-  <div id="product-list-top" className="flex flex-wrap items-center justify-between gap-3 border-b pb-2">
+export const ListToolbar = ({ total, sort, setSort, filters, setFilters, all }: { total: number; sort: SortKey; setSort: (s: SortKey) => void; filters?: Filters; setFilters?: (f: Filters) => void; all?: number }) => (
+  <div id="product-list-top" className="border-b pb-2">
+   <div className="flex flex-wrap items-center justify-between gap-3">
     <h1 className="font-semibold text-lg tracking-wide">Products <span className="text-sm font-normal text-gray-500">({total})</span></h1>
     {total > 1 && (
       <label className="flex items-center gap-2 text-sm text-gray-600">
@@ -46,6 +60,19 @@ export const ListToolbar = ({ total, sort, setSort }: { total: number; sort: Sor
         </select>
       </label>
     )}
+   </div>
+   {filters && setFilters && (all ?? 0) > 1 && (
+    <form aria-label="Filter products" className="mt-3 flex flex-wrap items-end gap-3 text-sm text-gray-700" onSubmit={e => e.preventDefault()}>
+      <label className="flex flex-col">Min price<input type="number" min={0} inputMode="decimal" value={filters.min} onChange={e => setFilters({ ...filters, min: e.target.value })} className="w-24 rounded-md border border-gray-300 px-2 py-1" /></label>
+      <label className="flex flex-col">Max price<input type="number" min={0} inputMode="decimal" value={filters.max} onChange={e => setFilters({ ...filters, max: e.target.value })} className="w-24 rounded-md border border-gray-300 px-2 py-1" /></label>
+      <label className="flex flex-col">Rating
+        <select value={filters.rating} onChange={e => setFilters({ ...filters, rating: Number(e.target.value) })} className="rounded-md border border-gray-300 bg-white px-2 py-1">
+          <option value={0}>Any</option><option value={4}>4 stars &amp; up</option><option value={3}>3 stars &amp; up</option><option value={2}>2 stars &amp; up</option>
+        </select></label>
+      <label className="flex items-center gap-2 pb-1"><input type="checkbox" checked={filters.inStock} onChange={e => setFilters({ ...filters, inStock: e.target.checked })} /> In stock only</label>
+      {filtersActive(filters) && <button type="button" onClick={() => setFilters(NO_FILTERS)} className="pb-1 text-primary-700 underline">Clear filters</button>}
+    </form>
+   )}
   </div>
 );
 

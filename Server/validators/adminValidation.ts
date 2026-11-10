@@ -100,7 +100,8 @@ export const adminProductCreate = checkSchema({
   'variants': { in: ['body'], optional: true, isArray: { options: { max: 600 } } },
   'variants.*.color': { in: ['body'], isInt: { options: { min: 0, max: 19 } }, toInt: true },
   'variants.*.size': { in: ['body'], isInt: { options: { min: 0, max: 29 } }, toInt: true },
-  'variants.*.stock': { in: ['body'], isInt: { options: { min: 0, max: 1_000_000 } }, toInt: true },
+  'variants.*.stock': { in: ['body'], optional: { options: { values: 'null' } }, isInt: { options: { min: 0, max: 1_000_000 } }, toInt: true },
+  'variants.*.price': { in: ['body'], optional: { options: { values: 'null' } }, isFloat: { options: { min: 0, max: 999999.99 } }, toFloat: true },
 });
 export const adminArchive = checkSchema({
   id: id(),

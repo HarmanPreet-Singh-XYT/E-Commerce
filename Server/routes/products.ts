@@ -141,7 +141,7 @@ router.get('/product/:productID',productIDSchema,async (req:Request,res:Response
     if(result.isEmpty()){
         const {productID} = matchedData(req);
         try {
-            const result = await client.query(`SELECT products.productid,products.title,products.description,products.stock,products.discount,products.price,productparams.stars,productimages.imglink,productimages.imgalt,sellers.company_name,products.seller_id,categories.name AS categoryname,categories.maincategory
+            const result = await client.query(`SELECT products.productid,products.title,products.description,products.stock,products.discount,products.price,products.categoryid,productparams.stars,productimages.imglink,productimages.imgalt,sellers.company_name,products.seller_id,categories.name AS categoryname,categories.maincategory
                 FROM products
                 INNER JOIN productparams ON products.productid = productparams.productid 
                 INNER JOIN productimages ON productimages.productid = products.productid 
@@ -178,6 +178,14 @@ router.get('/product/:productID',productIDSchema,async (req:Request,res:Response
                 sizes:sizes,
                 // Colour + size pairs that are sold out, so the page can grey them out as the shopper chooses.
                 soldOut:(await client.query(`SELECT colorid, sizeid FROM product_variants WHERE productid = $1 AND stock = 0`,[productID])).rows.map((v:{colorid:number,sizeid:number})=>[v.colorid,v.sizeid]),
+                // Other things from the same category: well-rated and in stock first.
+                related:assignedData.categoryid ? (await client.query(
+                    `SELECT p.productid, p.title, p.price, p.discount, p.stock, COALESCE(pp.stars, 0) AS stars, i.imglink, i.imgalt
+                     FROM products p JOIN productparams pp ON pp.productid = p.productid JOIN productimages i ON i.productid = p.productid AND i.isprimary
+                     WHERE p.categoryid = $1 AND p.productid <> $2 AND p.archived_at IS NULL AND p.stock > 0
+                     ORDER BY COALESCE(pp.stars, 0) DESC, COALESCE(pp.sold, 0) DESC, p.productid DESC LIMIT 8`,[assignedData.categoryid,productID])).rows : [],
+                // Pairings priced differently from the product's own selling price: [colorid, sizeid, price].
+                variantPrices:(await client.query(`SELECT colorid, sizeid, price FROM product_variants WHERE productid = $1 AND price IS NOT NULL`,[productID])).rows.map((v:{colorid:number,sizeid:number,price:string})=>[v.colorid,v.sizeid,Number(v.price)]),
                 reviews,
                 ratingcounts
             }

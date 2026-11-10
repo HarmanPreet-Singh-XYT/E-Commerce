@@ -37,6 +37,9 @@ export async function api(path: string, body?: Record<string, any>, opts: { meth
 let seq = 0;
 const uid = () => `${Date.now().toString(36)}${(++seq).toString(36)}`;
 
+/** The token public forms carry (the e2e server runs with BOT_MIN_SECONDS=0, so a fresh one is fine). */
+export const formToken = async () => ({ form_token: (await api('/api/form-token')).data.token as string });
+
 export interface TestUser { userid: number; token: string; email: string }
 
 /** Signs up through the real API, so passwords, tokens and constraints are all genuine. */
@@ -45,7 +48,7 @@ export async function seedUser(role: 'customer' | 'admin' = 'customer', withAddr
   const phone = String(9_000_000_000 + Math.floor(Math.random() * 999_999_999)).slice(0, 10);
   const email = `e2e${id}@example.com`;
   const res = await api('/api/user/signup/false', {
-    userName: `E2E User ${id}`, email, password: 'Passw0rd!Pass', mobile_number: phone, dob: '1990-01-01',
+    userName: `E2E User ${id}`, email, password: 'Passw0rd!Pass', mobile_number: phone, dob: '1990-01-01', ...(await formToken()),
   });
   if (res.status !== 200) throw new Error(`signup failed: ${res.status} ${JSON.stringify(res.data)}`);
   // Sign-up no longer returns a session (and a new account can't sign in until it confirms), so lift that and sign in.

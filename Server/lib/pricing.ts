@@ -32,6 +32,12 @@ export const computePricing = (opts: {
   cod?: boolean;
   /** Destination-specific shipping; falls back to the environment settings when absent. */
   shippingRule?: ShippingRule;
+  /**
+   * The basket split into parcels that carry their own shipping fee (a seller with their own rate). Subtotals are in
+   * currency units and must add up to `subtotal`. Parcels without an `override` are charged as one: the destination's
+   * rate. Absent, the whole basket is one parcel.
+   */
+  parcels?: { subtotal: number; override?: ShippingRule }[];
   /** Balance of a gift card being applied. */
   giftBalance?: number;
   /** The gift card is the whole payment (no card or cash). */
@@ -43,8 +49,17 @@ export const computePricing = (opts: {
   const taxable = subtotal - discount;
   const flat = opts.shippingRule?.rate ?? cfg.shippingFlat;
   const freeOver = opts.shippingRule?.freeOver ?? cfg.freeShippingThreshold;
-  const freeShip = opts.freeShipping || fromCents(taxable) >= freeOver;
-  const shipping = freeShip ? 0 : toCents(flat);
+  const parcels = opts.parcels?.length ? opts.parcels : [{ subtotal: opts.subtotal }];
+  let discountLeft = discount;
+  const shipping = parcels.reduce((sum, parcel, i) => {
+    const cents = i === parcels.length - 1 ? subtotal - parcels.slice(0, i).reduce((n, x) => n + toCents(x.subtotal), 0) : toCents(parcel.subtotal);
+    // The discount is shared out in proportion, so one seller's free-shipping threshold is judged on what their goods really cost.
+    const share = i === parcels.length - 1 ? discountLeft : subtotal > 0 ? Math.floor((discount * cents) / subtotal) : 0;
+    discountLeft -= share;
+    const rate = parcel.override?.rate ?? flat;
+    const over = parcel.override ? parcel.override.freeOver : freeOver;
+    return opts.freeShipping || fromCents(cents - share) >= over ? sum : sum + toCents(rate);
+  }, 0);
   const codFee = opts.cod ? toCents(cfg.codFee) : 0;
   const tax = Math.round((taxable * cfg.taxRatePercent) / 100);
   const total = taxable + shipping + codFee + tax;

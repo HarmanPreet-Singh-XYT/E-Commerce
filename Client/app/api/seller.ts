@@ -38,3 +38,8 @@ export async function sellerStripeOnboard() { return sellerRequest('post', '/str
 export async function sellerStripeStatus() { return sellerRequest('get', '/stripe/status'); }
 export async function sellerFixTracking(id: number, trackingnumber: string, carrier?: string) { return sellerRequest('patch', `/orders/${id}/tracking`, { trackingnumber, carrier }); }
 export async function sellerClose() { return sellerRequest('post', '/close', {}); }
+export async function sellerReport(p: { from?: string; to?: string }) { return sellerRequest('get', `/report${qs(p)}`); }
+export async function sellerCoupons() { return sellerRequest('get', '/coupons'); }
+export async function sellerCreateCoupon(body: Record<string, unknown>) { return sellerRequest('post', '/coupons', body); }
+export async function sellerSetCouponActive(id: number, active: boolean) { return sellerRequest('patch', `/coupons/${id}`, { active }); }
+export async function sellerDeleteCoupon(id: number) { return sellerRequest('delete', `/coupons/${id}`); }

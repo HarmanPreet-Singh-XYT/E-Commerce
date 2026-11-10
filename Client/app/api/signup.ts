@@ -7,11 +7,13 @@ interface propForm{
   password: string;
   mobile_number: number;
   dob: string;
+  form_token?: string;
+  hp_extra?: string;
 }
 
-export default async function signUpHandler({ userName, email, password, mobile_number, dob }:propForm,promotional:boolean) {
+export default async function signUpHandler({ userName, email, password, mobile_number, dob, form_token, hp_extra }:propForm,promotional:boolean) {
   try {
-    const response = await backendClient.post(`/api/user/signup/${promotional}`, { userName, email, password, mobile_number, dob });
+    const response = await backendClient.post(`/api/user/signup/${promotional}`, { userName, email, password, mobile_number, dob, form_token, hp_extra });
     return { status: response.status, data: response.data };
   } catch (error: any) {
     if (error.response) {

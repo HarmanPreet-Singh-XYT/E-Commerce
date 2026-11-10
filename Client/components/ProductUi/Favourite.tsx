@@ -1,3 +1,4 @@
+import ShareWishlist from './ShareWishlist';
 import { imgProps } from '@/Helpers/images';
 import { money } from '@/components/Admin/format';
 import { Dialog, DialogPanel, DialogTitle, Transition, TransitionChild } from '@headlessui/react'
@@ -146,6 +147,7 @@ export default function Favourite() {
                           Add All to Cart
                         </a>
                       </div> */}
+                      {isLogged && <ShareWishlist />}
                       <div className="mt-6 flex justify-center text-center text-sm text-gray-500">
                         <p>
                           {/* or{' '} */}

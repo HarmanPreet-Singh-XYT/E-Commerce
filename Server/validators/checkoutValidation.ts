@@ -18,6 +18,8 @@ const couponCode: ParamSchema = {
   errorMessage: 'Invalid coupon code',
 };
 
+/** The currency the customer pays in (3 letters). Whether it is on is checked when the order or payment is made. */
+const currency: ParamSchema = { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, toUpperCase: true, matches: { options: /^[A-Z]{3}$/ }, errorMessage: 'Invalid currency' };
 const giftCardCode: ParamSchema = { ...couponCode, errorMessage: 'Invalid gift card code' };
 const giftOnly: ParamSchema = { in: ['body'], optional: true, isBoolean: true, toBoolean: true };
 
@@ -42,7 +44,7 @@ const paymentid: ParamSchema = {
 const optionId = (where: 'body' | 'params' | 'query'): ParamSchema => ({ in: [where], isInt: { options: { min: 0, max: 2_147_483_647 } }, toInt: true, errorMessage: 'Must be a non-negative integer' });
 
 export const codOrderSchema = checkSchema({
-  userid: int('body'), productid: int('body'), colorid: optionId('body'), sizeid: optionId('body'), quantity, couponCode, giftCardCode, giftOnly,
+  userid: int('body'), productid: int('body'), colorid: optionId('body'), sizeid: optionId('body'), quantity, couponCode, giftCardCode, giftOnly, currency,
 });
 
 export const cardOrderSchema = checkSchema({
@@ -50,10 +52,10 @@ export const cardOrderSchema = checkSchema({
 });
 
 export const productIntentSchema = checkSchema({
-  item: int('body'), userID: int('body'), colorID: optionId('body'), sizeID: optionId('body'), quantity, couponCode, giftCardCode,
+  item: int('body'), userID: int('body'), colorID: optionId('body'), sizeID: optionId('body'), quantity, couponCode, giftCardCode, currency,
 });
 
-export const cartUserSchema = checkSchema({ userID: int('body'), couponCode, giftCardCode, giftOnly });
+export const cartUserSchema = checkSchema({ userID: int('body'), couponCode, giftCardCode, giftOnly, currency });
 export const cartUserParamSchema = checkSchema({ userID: int('params') });
 export const cartCardOrderSchema = checkSchema({ userID: int('body'), paymentid });
 
