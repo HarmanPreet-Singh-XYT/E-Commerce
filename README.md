@@ -57,7 +57,7 @@ Welcome to the repository for our full-stack E-Commerce platform built using the
 - **Documents & SEO:** PDF invoices, sitemap.xml, robots.txt, and server-rendered product metadata with schema.org structured data.
 - **Marketing:** abandoned-cart reminders to customers who opted in (one email per cart state).
 - **Store currency:** `CURRENCY`/`LOCALE` set the base currency used for accounting, payouts, emails and invoices (see Multiple currencies above).
-- **Quality:** database migrations, 545 server integration tests (real Postgres, signed Stripe webhooks), 128 real-browser end-to-end tests, and CI.
+- **Quality:** database migrations, 545 server integration tests (real Postgres, signed Stripe webhooks), 139 real-browser end-to-end tests, and CI.
 
 ### Supporting Pages
 - **Category Specific Pages & Subcategory Lists**

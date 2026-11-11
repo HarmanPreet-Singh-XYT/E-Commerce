@@ -1,7 +1,6 @@
 "use client"
 import Footer from '@/components/Footer'
 import Menubar from '@/components/Mobile-Interface/Menubar'
-import Sidebar from '@/components/Mobile-Interface/Sidebar'
 import Navbar from '@/components/Navbar'
 import { MenuProvider } from '@/Helpers/MenuContext'
 import React from 'react'
@@ -26,7 +25,6 @@ const Common: React.FC<ParentComponentProps> = ({Component}) => {
             <CurrencyInit/>
             <Menubar/>
             <CurrencyBoundary><Cart/><Favourite/></CurrencyBoundary>
-            <Sidebar/>
             <VerifyBanner/>
             <Navbar/>
             <CurrencyBoundary><Component/></CurrencyBoundary>
