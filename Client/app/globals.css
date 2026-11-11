@@ -200,6 +200,7 @@ img.hover-zoom {
 }
 .dark body { background-color: #141b2a; color: var(--color-gray-900); }
 .dark .bg-white, .dark [class*="bg-white/"] { background-color: #1a2233; }
+.dark .btn-outline { background-color: #1a2233; }
 .dark .text-black { color: var(--color-gray-900); }
 .dark .border-black { border-color: var(--color-gray-400); }
 .dark input, .dark select, .dark textarea { background-color: #141b2a; color: var(--color-gray-900); }

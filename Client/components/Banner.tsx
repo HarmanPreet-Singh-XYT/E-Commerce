@@ -50,7 +50,7 @@ const Banner = () => {
           className='flex transition-transform duration-500 relative'
           style={{ transform: `translateX(-${currentIndex * 100}%)` }}
         >
-          {loading && <div className='w-screen h-[300px]'>{loading && <div className='absolute left-0 right-0 z-50'><Loading/></div>}</div> }
+          {loading && <div className='w-full h-[300px]'>{loading && <div className='absolute left-0 right-0 z-50'><Loading/></div>}</div> }
           {data.current.map((each, index) => (
             <div key={index} className='shrink-0 w-full'>
               <div className='relative'>

@@ -5,7 +5,7 @@ const PaymentFailed = () => {
     const router = useRouter();
     const params = useParams<{orderID:string|string[]}>();
   return (
-    <div className='flex flex-col items-center w-screen'>
+    <div className='flex flex-col items-center w-full'>
       <ol className="items-center flex w-full max-w-2xl text-center text-sm font-medium text-gray-500 sm:text-base">
         <li className="after:border flex items-center text-primary-700 after:mx-6 after:hidden after:h-1 after:w-full after:border-b after:border-gray-200 sm:after:inline-block sm:after:content-[''] md:w-full xl:after:mx-10">
           <span className="flex items-center after:mx-2 after:text-gray-200 after:content-['/'] sm:after:hidden">

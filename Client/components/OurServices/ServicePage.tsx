@@ -2,7 +2,7 @@ import React from 'react'
 import { serviceFeatures } from '@/app/data'
 const ServicePage = () => {
   return (
-    <div className='border-t w-screen'>
+    <div className='border-t w-full'>
         {serviceFeatures.map((each,index)=> index % 2===0 ?
         
             <section key={index} className='flex justify-center mx-auto flex-col w-[80%] lg:flex-row gap-20 rounded-xl mt-10 mb-10'>

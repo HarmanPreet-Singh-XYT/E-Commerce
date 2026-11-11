@@ -2,7 +2,7 @@ import React from 'react'
 import { paymentSecure } from '@/app/data'
 const Secure = () => {
   return (
-    <div className='border-t w-screen'>
+    <div className='border-t w-full'>
         {paymentSecure.map((each,index)=> index % 2===0 ?
         
             <section key={index} className='flex justify-center mx-auto flex-col w-[80%] lg:flex-row gap-20 rounded-xl mt-10 mb-10'>

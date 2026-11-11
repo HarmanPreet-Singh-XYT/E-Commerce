@@ -210,10 +210,10 @@ const OrderDetail = () => {
                 <p className='font-medium'>{data.username}</p>
               </div>
             </div>
-            <div className='flex gap-8'>
-              <div className='flex flex-col gap-2'>
+            <div className='flex flex-wrap gap-x-8 gap-y-4'>
+              <div className='flex flex-col gap-2 min-w-0'>
                 <p className='text-silver'>Email</p>
-                <p className='font-medium text-sm'>{data.email}</p>
+                <p className='font-medium text-sm break-all'>{data.email}</p>
               </div>
               <div className='flex flex-col gap-2'>
                 <p className='text-silver'>Phone Number</p>

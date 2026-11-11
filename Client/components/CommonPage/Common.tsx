@@ -19,7 +19,7 @@ interface ParentComponentProps {
 const Common: React.FC<ParentComponentProps> = ({Component}) => {
   return (
     <Provider store={store}>
-      <div className='overflow-x-hidden w-screen min-h-screen flex flex-col items-center'>
+      <div className='overflow-x-hidden w-full min-h-screen flex flex-col items-center'>
         <MenuProvider>
           <AppProvider>
             <Session/>

@@ -38,7 +38,7 @@ const CartConfirmation = () => {
     {(!loading && error.current) && <CartFailed/>}
     {loading && <div className='w-full absolute h-[300px]'>{loading && <div className='absolute left-0 right-0 top-64 z-50'><Loading/></div>}</div> }
     {(!loading && found.current && !paymentPending.current) && 
-    <div className='flex flex-col items-center w-screen relative'>
+    <div className='flex flex-col items-center w-full relative'>
       
         <ol className="items-center flex w-full max-w-2xl text-center text-sm font-medium text-gray-500 sm:text-base">
         <li className="after:border flex items-center text-primary-700 after:mx-6 after:hidden after:h-1 after:w-full after:border-b after:border-gray-200 sm:after:inline-block sm:after:content-[''] md:w-full xl:after:mx-10">

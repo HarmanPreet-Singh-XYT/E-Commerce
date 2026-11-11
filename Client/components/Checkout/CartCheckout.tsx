@@ -193,7 +193,7 @@ const CartCheckout = () => {
         appearance
     };
   if (loadError) return (
-    <section className="flex h-screen w-screen items-center justify-center bg-white p-6">
+    <section className="flex h-screen w-full items-center justify-center bg-white p-6">
       <div role="alert" className="max-w-md rounded-xl border p-8 text-center">
         <h1 className="text-lg font-semibold text-gray-900">Can&rsquo;t continue to checkout</h1>
         <p className="mt-2 text-sm text-gray-600">{loadError}</p>
@@ -202,7 +202,7 @@ const CartCheckout = () => {
     </section>
   );
   return (
-    <section className="bg-white py-8 h-screen w-screen overflow-x-hidden antialiased relative md:py-6">
+    <section className="bg-white py-8 h-screen w-full overflow-x-hidden antialiased relative md:py-6">
         <Dialog open={dialogType==='addressRequired'} onClose={() => setdialogType('addressRequired')} className="relative z-50">
                 <div className="fixed inset-0 flex w-screen items-center justify-center p-4">
                 <DialogPanel className="max-w-lg space-y-4 border bg-white p-12 rounded-xl text-center shadow-sm">
@@ -225,7 +225,7 @@ const CartCheckout = () => {
                 </DialogPanel>
                 </div>
         </Dialog>
-    {loading && <div className='w-screen h-screen absolute'>{loading && <div className='absolute left-0 right-0 top-[30%] z-50'><Loading/></div>}</div> }
+    {loading && <div className='w-full h-screen absolute'>{loading && <div className='absolute left-0 right-0 top-[30%] z-50'><Loading/></div>}</div> }
     <div className="mx-auto max-w-(--breakpoint-xl) px-4 2xl:px-0">
         <ol className="items-center flex w-full max-w-2xl text-center text-sm font-medium text-gray-500 sm:text-base">
         <li className="after:border flex items-center text-primary-700 after:mx-6 after:hidden after:h-1 after:w-full after:border-b after:border-gray-200 sm:after:inline-block sm:after:content-[''] md:w-full xl:after:mx-10">

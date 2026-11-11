@@ -4,7 +4,7 @@ import Link from 'next/link'
 import NewsletterForm from './NewsletterForm'
 const Footer = () => {
   return (
-    <div className='bg-footerblack  w-screen flex flex-col'>
+    <div className='bg-footerblack  w-full flex flex-col'>
         <div className='flex flex-col justify-center items-center border-b border-b-silver mt-16 pb-16'>
             <div className='ml-4 mr-4'>
             <p className='text-primary-400 font-semibold text-base tracking-wide'>BRAND DIRECTORY</p>
