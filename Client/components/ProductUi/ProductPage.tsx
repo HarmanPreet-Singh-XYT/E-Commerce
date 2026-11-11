@@ -69,6 +69,10 @@ interface Product {
   stars: number;
   seller: string;
   sellerid?: number | null;
+  brand?: string | null;
+  brandslug?: string | null;
+  finalsale?: boolean;
+  returndays?: number;
   reviewcount: number;
   categories: Categories;
   imglink: string;
@@ -301,6 +305,7 @@ const ProductPage = () => {
             </div>
             <div className='flex flex-col gap-5 border py-10 px-10 max-w-[90%] rounded-xl lg:max-w-[50%] w-auto'>
                 <div className='border-b pb-5 mb-2'>
+                    {data.brand && data.brandslug && <p className='text-sm uppercase tracking-wide'><Link href={`/brands/${data.brandslug}`} className='text-primary-700 hover:underline'>{data.brand}</Link></p>}
                     <h1 className='text-3xl max-w-[600px] font-medium'>{data.title}</h1>
                     {data.seller && (data.sellerid ? <p className='text-silver'>By <Link href={`/sellers/${data.sellerid}`} className='hover:underline'>{data.seller}</Link></p> : <p className='text-silver'>By {data.seller}</p>)}
                     {data.sellerid && <ContactSeller sellerId={data.sellerid} productId={data.productid} subject={`Question about ${data.title}`.slice(0, 200)} />}
@@ -373,7 +378,7 @@ const ProductPage = () => {
                         <div className='bg-yellow-300 rounded-full px-2 py-2'>
                         <ReceiptRefundIcon width={30}/>
                         </div>
-                        <p className='w-[135px]'>Easy returns available</p>
+                        <p className='w-[135px]'>{data.finalsale ? 'Final sale: cannot be returned' : data.returndays === undefined ? 'Easy returns available' : data.returndays > 0 ? `Returns within ${data.returndays} days of delivery` : 'This item cannot be returned'}</p>
                     </div>
                     <div className='flex gap-1'>
                         <div className='bg-yellow-300 rounded-full px-2 py-2'>

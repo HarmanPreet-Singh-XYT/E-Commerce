@@ -1,5 +1,5 @@
 import { client } from '../data/DB';
-import { sendCartReminder } from './mailer';
+import { retryFailedEmails, sendCartReminder } from './mailer';
 import { refreshRates } from './currency';
 
 /**
@@ -62,6 +62,8 @@ export const runHousekeeping = async (): Promise<void> => {
     await prune();
     const rates = await refreshRatesIfDue();
     if (rates) console.log(`[housekeeping]: updated ${rates} exchange rate(s)`);
+    const retried = await retryFailedEmails();
+    if (retried) console.log(`[housekeeping]: resent ${retried} email(s) that had failed`);
     if (process.env.CART_REMINDERS !== 'false') {
       const n = await sendCartReminders();
       if (n) console.log(`[housekeeping]: sent ${n} cart reminder(s)`);

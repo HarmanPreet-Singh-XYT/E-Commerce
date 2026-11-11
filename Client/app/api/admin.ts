@@ -119,7 +119,7 @@ export async function adminDeleteShippingRate(id: number) {
 export async function adminProduct(id: number) {
   return adminRequest('get', `/products/${id}`);
 }
-export async function adminSaveDetails(id: number, d: { description?: string; tags?: string; categoryID?: number; isNew?: boolean; isSale?: boolean; isDiscount?: boolean; sellerID?: number | null }) {
+export async function adminSaveDetails(id: number, d: { description?: string; tags?: string; categoryID?: number; isNew?: boolean; isSale?: boolean; isDiscount?: boolean; sellerID?: number | null; brandID?: number | null; returnWindowDays?: number | null; finalSale?: boolean; taxClass?: string }) {
   return adminRequest('patch', `/products/${id}/details`, d);
 }
 export async function adminAddImage(id: number, link: string, alt: string, primary = false) {
@@ -222,3 +222,22 @@ export async function adminCurrencies() { return adminRequest('get', '/currencie
 export async function adminUpdateCurrency(code: string, d: { rate?: number; enabled?: boolean; name?: string }) { return adminRequest('put', `/currencies/${code}`, d); }
 export async function adminAddCurrency(d: { code: string; name: string; rate: number; decimals: 0 | 2 }) { return adminRequest('post', '/currencies', d); }
 export async function adminRefreshRates() { return adminRequest('post', '/currencies/refresh', {}); }
+
+// ---- brands, collections, search insights, newsletter, email resend
+export async function adminBrands() { return adminRequest('get', '/brands'); }
+export async function adminCreateBrand(body: Record<string, unknown>) { return adminRequest('post', '/brands', body); }
+export async function adminUpdateBrand(id: number, body: Record<string, unknown>) { return adminRequest('patch', `/brands/${id}`, body); }
+export async function adminDeleteBrand(id: number) { return adminRequest('delete', `/brands/${id}`); }
+export async function adminCollections() { return adminRequest('get', '/collections'); }
+export async function adminSaveCollection(id: number | null, body: { name?: string; description?: string; active?: boolean; productIds?: string }) {
+  const { productIds, ...fields } = body;
+  const saved = id === null ? await adminRequest('post', '/collections', fields) : await adminRequest('patch', `/collections/${id}`, fields);
+  if (saved.status >= 300 || productIds === undefined) return saved;
+  const ids = productIds.split(/[\s,]+/).filter(Boolean).map(Number);
+  if (ids.some(n => !Number.isInteger(n) || n < 1)) return { status: 400, error: 'Product IDs must be whole numbers separated by commas' };
+  return adminRequest('put', `/collections/${saved.data.collection.collectionid}/products`, { productIDs: ids });
+}
+export async function adminDeleteCollection(id: number) { return adminRequest('delete', `/collections/${id}`); }
+export async function adminSearchInsights(days = 30) { return adminRequest('get', `/search-insights${qs({ days })}`); }
+export async function adminNewsletter() { return adminRequest('get', '/newsletter'); }
+export async function adminResendEmail(id: number) { return adminRequest('post', `/email-log/${id}/resend`, {}); }

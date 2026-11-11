@@ -16,6 +16,7 @@ export const SETTINGS = {
   freeShippingThreshold: 'FREE_SHIPPING_THRESHOLD',
   codFee: 'COD_FEE',
   taxRatePercent: 'TAX_RATE_PERCENT',
+  taxReducedPercent: 'TAX_RATE_REDUCED_PERCENT',
   returnWindowDays: 'RETURN_WINDOW_DAYS',
   lowStockThreshold: 'LOW_STOCK_THRESHOLD',
   deliveryDays: 'DELIVERY_DAYS',
@@ -45,6 +46,8 @@ export const getConfig = () => ({
   codFee: num(raw('codFee'), 15),
   /** Percentage, e.g. 8.5 for 8.5%. */
   taxRatePercent: num(raw('taxRatePercent'), 0),
+  /** Rate for products in the "reduced" tax class ("zero" is always 0). */
+  taxReducedPercent: num(raw('taxReducedPercent'), 0),
   returnWindowDays: num(raw('returnWindowDays'), 30),
   lowStockThreshold: num(raw('lowStockThreshold'), 10),
   deliveryDays: num(raw('deliveryDays'), 5),

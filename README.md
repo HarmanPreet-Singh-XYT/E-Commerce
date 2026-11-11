@@ -38,6 +38,12 @@ Welcome to the repository for our full-stack E-Commerce platform built using the
 - **Accounts & privacy:** email confirmation before ordering, password changes need the current password, a reset signs out every session, and customers can download all their data or delete their account (orders are kept, anonymised, for accounting).
 - **Catalogue management:** admin UI to add products, archive/restore them (hidden from the store, order history kept) and manage categories.
 - **Size, colour and combination stock:** a size, a colour, or one colour + size pairing (for example red in size M) can carry its own count on top of the product's stock. Leave it empty and that option is not counted separately. Checkout takes from every count that applies, cancellations and returns give them all back, and a sold-out size, colour or pairing is greyed out on the product page as the shopper chooses. Admins and sellers set the counts in the product editor, including a colour-by-size grid.
+- **Brands and collections:** admins create brands and hand-picked collections (**Admin → Brands / Collections**) and put products in them. Shoppers browse `/brands`, `/brands/name` and `/collections/name`, filter any product list by brand, and the product page links to its brand. Sorting, filters (price, rating, in stock, brand) and the page number are kept in the address, so a filtered list can be shared.
+- **Returns and tax per product:** a product can have its own return window or be final sale (the product page says which, and a seller's money is released after that product's own window). Products also carry a tax class (standard, reduced, zero-rated), priced by `TAX_RATE_PERCENT` and `TAX_RATE_REDUCED_PERCENT`; a coupon lowers each class's tax by its share.
+- **Email that retries:** a failed order email keeps what it needs to be rebuilt and is retried by the housekeeping job (after 15 min, 30 min, 1 h, ... up to 5 tries). **Admin → Activity → Email** shows the tries and has a **Resend** button.
+- **Search help:** the header search suggests products while typing; every results search is logged, and **Admin → Search insights** lists what shoppers searched for and did not find.
+- **Newsletter and dark mode:** a sign-up box in the footer (single opt-in, welcome email, one-click unsubscribe; **Admin → Newsletter** lists subscribers) and a light/dark switch on every page that remembers the choice (system setting by default).
+- **Parcels in the admin order page:** an order with items from several sellers lists each parcel with its sender, status and tracking.
 - **Seller storefront:** sellers add a logo, banner picture, tagline and shipping and returns information, shown on their public store page and used for its social preview.
 - **More for shoppers:** price, rating and in-stock filters on search and category lists, "You may also like" on product pages, a read-only link to share a wishlist (and switch it off again), a cookie banner that holds back analytics until the visitor agrees, and a seller rating on store pages.
 - **More for sellers:** their own shipping fee and free-shipping threshold (each seller's goods are charged and judged separately; sellers without their own fee travel at the store's rate), duplicate a product, import up to 200 products from CSV, a sales report for any date range with a CSV download, low-stock emails, and seller terms accepted when applying.
@@ -51,7 +57,7 @@ Welcome to the repository for our full-stack E-Commerce platform built using the
 - **Documents & SEO:** PDF invoices, sitemap.xml, robots.txt, and server-rendered product metadata with schema.org structured data.
 - **Marketing:** abandoned-cart reminders to customers who opted in (one email per cart state).
 - **Currency:** one store currency, set with `CURRENCY`/`LOCALE`, used for payments, emails and invoices.
-- **Quality:** database migrations, 331 server integration tests (real Postgres, signed Stripe webhooks), 84 real-browser end-to-end tests, and CI.
+- **Quality:** database migrations, 544 server integration tests (real Postgres, signed Stripe webhooks), 126 real-browser end-to-end tests, and CI.
 
 ### Supporting Pages
 - **Category Specific Pages & Subcategory Lists**

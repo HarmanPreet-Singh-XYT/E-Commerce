@@ -3,21 +3,25 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import unsubscribeHandler from '@/app/api/unsubscribe';
+import { unsubscribeNewsletter } from '@/app/api/catalog';
 
 function Unsub() {
-  const token = useSearchParams().get('token');
+  const params = useSearchParams();
+  const token = params.get('token');
+  const newsletter = params.get('newsletter');
   const [state, setState] = useState<'working' | 'ok' | 'bad'>('working');
   useEffect(() => {
+    if (newsletter) { unsubscribeNewsletter(newsletter).then(r => setState(r.status === 200 ? 'ok' : 'bad')); return; }
     if (!token) { setState('bad'); return; }
     unsubscribeHandler(token).then(r => setState(r.status === 200 ? 'ok' : 'bad'));
-  }, [token]);
+  }, [token, newsletter]);
   return (
     <main className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
       <div className="max-w-md rounded-xl bg-white p-8 text-center shadow">
         {state === 'working' && <p role="status">One moment&hellip;</p>}
         {state === 'ok' && (<>
           <h1 className="text-xl font-semibold text-gray-900">You&rsquo;re unsubscribed</h1>
-          <p role="status" className="mt-2 text-sm text-gray-600">We won&rsquo;t send you offers or cart reminders any more. You&rsquo;ll still get emails about your orders. You can change this any time in Account settings.</p>
+          <p role="status" className="mt-2 text-sm text-gray-600">{newsletter ? 'We won’t send you the newsletter any more. You can subscribe again from the footer of any page.' : 'We won’t send you offers or cart reminders any more. You’ll still get emails about your orders. You can change this any time in Account settings.'}</p>
         </>)}
         {state === 'bad' && (<>
           <h1 className="text-xl font-semibold text-gray-900">This link isn&rsquo;t valid</h1>

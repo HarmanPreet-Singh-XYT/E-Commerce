@@ -18,12 +18,12 @@ const Details = () => {
         </div>
         <div className='w-[640px] h-[450px] relative rounded-xl justify-center items-center'>
             <img className='h-full w-full rounded-xl absolute' src='/assets/cta-banner.jpg' alt=''/>
-            <a className='w-[50%] h-[60%] left-0 right-0 top-0 bottom-0 m-auto absolute bg-white rounded-md opacity-70 flex flex-col items-center justify-center gap-2'>
+            <a className='w-[50%] h-[60%] left-0 right-0 top-0 bottom-0 m-auto absolute bg-[#fff] rounded-md opacity-70 flex flex-col items-center justify-center gap-2'>
             </a>
             <a href={currentEvent.eventLink} className='w-[50%] h-[60%] left-0 right-0 top-0 bottom-0 m-auto absolute bg-transparent rounded-md flex flex-col items-center justify-center gap-2'>
                 <p className={`text-white bg-black p-2 rounded-md font-bold text-base text-center tracking-wider ${currentEvent.isDiscount ? 'block' : 'hidden'}`}>{currentEvent.discount}% DISCOUNT</p>
-                <p className='text-[30px] leading-8 font-bold text-gray-700'>{currentEvent.titleFirst}</p>
-                <p className='text-[30px] leading-10 font-bold text-gray-700'>{currentEvent.titleLast}</p>
+                <p className='text-[30px] leading-8 font-bold text-[#374151]'>{currentEvent.titleFirst}</p>
+                <p className='text-[30px] leading-10 font-bold text-[#374151]'>{currentEvent.titleLast}</p>
                 <p className='text-lg text-silver'>Starting @ ${currentEvent.starting}</p>
                 <button className='font-bold text-lg text-silver'>SHOP NOW</button>
             </a>

@@ -352,7 +352,7 @@ router.get('/earnings', checkSchema({ page: pageQ }), async (req: Request, res: 
     const lines = (await client.query(
       `SELECT oi.orderitemid, oi.orderid, p.title, oi.quantity, oi.unit_price, oi.commission_percent, oi.seller_earning, oi.fulfilment_status, oi.delivered_at, o.orderstatus,
               oi.seller_earning * (1 - ${REFUND_SHARE.replace(/\bp\./g, 'pay.')}) AS earning_after_refunds,
-              CASE WHEN oi.delivered_at IS NOT NULL THEN oi.delivered_at + make_interval(days => $2) END AS available_on
+              CASE WHEN oi.delivered_at IS NOT NULL THEN oi.delivered_at + make_interval(days => CASE WHEN p.final_sale THEN 0 ELSE COALESCE(p.return_window_days, $2) END) END AS available_on
        FROM orderitems oi JOIN products p ON p.productid = oi.productid JOIN orders o ON o.orderid = oi.orderid JOIN payments pay ON pay.orderid = o.orderid
        WHERE oi.seller_id = $1 AND oi.seller_earning > 0 ORDER BY oi.orderitemid DESC LIMIT 25 OFFSET ${(page - 1) * 25}`, [req.sellerId, getConfig().returnWindowDays])).rows;
     const total = (await client.query(`SELECT COUNT(*)::int AS n FROM orderitems WHERE seller_id = $1 AND seller_earning > 0`, [req.sellerId])).rows[0].n;

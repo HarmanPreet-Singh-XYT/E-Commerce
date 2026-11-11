@@ -59,10 +59,10 @@ const Banner = () => {
                   {...imgProps(each.imglink, '(min-width:1300px) 1300px, 100vw', { eager: index === 0 })}
                   alt=""
                 />
-                <div className='absolute z-15 md:hidden left-14 bottom-0 top-0 mt-auto mb-auto bg-white w-[320px] h-[220px] sm:w-[520px] sm:h-[220px] opacity-50 rounded-xl'></div>
+                <div className='absolute z-15 md:hidden left-14 bottom-0 top-0 mt-auto mb-auto bg-[#fff] w-[320px] h-[220px] sm:w-[520px] sm:h-[220px] opacity-50 rounded-xl'></div>
                 <div className='absolute z-20 w-[300px] h-[200px] md:h-auto sm:w-[500px] flex flex-col gap-0 md:gap-4 md:left-32 left-16 bottom-0 top-0 mt-auto mb-auto justify-center'>
                   <p className='text-primary-700 lg:text-3xl text-2xl font-medium'>{each.toptitle}</p>
-                  <p className='sm:text-5xl text-2xl font-bold'>{each.middletitle}</p>
+                  <p className='sm:text-5xl text-2xl font-bold text-[#111827]'>{each.middletitle}</p>
                   <p className='sm:text-2xl text-xl font-medium text-silver'>
                     {each.bottomtitle}{' '}
                     <span className='lg:text-4xl font-bold'>{each.startprice}</span>

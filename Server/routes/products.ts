@@ -1,3 +1,4 @@
+import { getConfig } from '../lib/config';
 import express, { Request, Response } from 'express';
 import { client } from '../data/DB';
 import { createProductColorSchema, createProductImageSchema, createProductSchema, createProductSizeSchema, createReviewSchema, deleteReviewSchema, editReviewSchema, getReviewSchema, productIDSchema } from '../validators/productsValidation';
@@ -159,7 +160,14 @@ router.get('/product/:productID',productIDSchema,async (req:Request,res:Response
                 getImages(productID)
             ])
             const [reviewCounts,reviews,ratingcounts] = await review(productID);
+            const rules = (await client.query(
+                `SELECT b.name AS brand, b.slug AS brandslug, p.final_sale, COALESCE(p.return_window_days, $2) AS return_days
+                 FROM products p LEFT JOIN brands b ON b.brandid = p.brandid WHERE p.productid = $1`,[productID,getConfig().returnWindowDays])).rows[0];
             const data = {
+                brand:rules?.brand ?? null,
+                brandslug:rules?.brandslug ?? null,
+                finalsale:!!rules?.final_sale,
+                returndays:rules?.final_sale ? 0 : Number(rules?.return_days ?? 0),
                 productid:assignedData.productid,
                 title:assignedData.title,
                 description:assignedData.description,

@@ -47,6 +47,7 @@ const topCat = [{
 const navBtns = [
     {name:"Home",isExtendable:false,extendables:[],catLink:'/'},
     {name:"Categories",isExtendable:false,extendables:[],catLink:''},
+    {name:"Brands",isExtendable:false,extendables:[],catLink:'/brands'},
     {name:"Men's",isExtendable:true,extendables:[
         {
           title: "Shirt",

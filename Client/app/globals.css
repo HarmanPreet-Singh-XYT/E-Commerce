@@ -171,3 +171,36 @@ img.hover-zoom {
   &:focus-visible { outline: none; box-shadow: 0 0 0 4px var(--color-gray-200); }
   &:disabled { opacity: 0.5; }
 }
+
+/*
+  Dark mode. Components use Tailwind's gray scale and a few custom tokens for surfaces and text, so flipping
+  those variables under .dark turns the whole shop dark without touching each component. White text on the
+  brand colour stays white; only white *surfaces* change.
+*/
+.dark {
+  color-scheme: dark;
+  --color-gray-50: #0f1522;
+  --color-gray-100: #1a2233;
+  --color-gray-200: #2a3444;
+  --color-gray-300: #3d4757;
+  --color-gray-400: #6b7280;
+  --color-gray-500: #9ca3af;
+  --color-gray-600: #b4bac4;
+  --color-gray-700: #d1d5db;
+  --color-gray-800: #e5e7eb;
+  --color-gray-900: #f3f4f6;
+  --color-gray-950: #f9fafb;
+  --color-davysilver: hsl(0, 0%, 75%);
+  --color-onyx: hsl(0, 0%, 80%);
+  --color-eblack: hsl(0, 0%, 90%);
+  --color-cultured: hsl(0, 0%, 16%);
+  --color-primary-50: #3a1620;
+  --color-primary-100: #4a1a27;
+  --color-primary-200: #5f2030;
+}
+.dark body { background-color: #141b2a; color: var(--color-gray-900); }
+.dark .bg-white, .dark [class*="bg-white/"] { background-color: #1a2233; }
+.dark .text-black { color: var(--color-gray-900); }
+.dark .border-black { border-color: var(--color-gray-400); }
+.dark input, .dark select, .dark textarea { background-color: #141b2a; color: var(--color-gray-900); }
+.dark input::placeholder, .dark textarea::placeholder { color: var(--color-gray-500); }

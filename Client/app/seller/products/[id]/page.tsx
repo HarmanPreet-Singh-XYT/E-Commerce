@@ -8,6 +8,7 @@ import {
 } from '@/app/api/sellerCatalog';
 import { Badge, Button, Card, Notice, inputCls, run } from '@/components/Admin/ui';
 import ImageUpload from '@/components/Admin/ImageUpload';
+import ProductRules, { NO_RULES, rulesBody, rulesOf, type Rules } from '@/components/Admin/ProductRules';
 
 type Msg = { kind: 'error' | 'ok'; text: string } | null;
 
@@ -20,6 +21,7 @@ export default function EditProduct() {
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [f, setF] = useState({ title: '', description: '', tags: '', categoryID: '', price: '', discount: '', isNew: false, isSale: false, isDiscount: false, sellerID: '', delta: '' });
+  const [rules, setRules] = useState<Rules>(NO_RULES);
   const [img, setImg] = useState({ link: '', alt: '' });
   const [color, setColor] = useState({ name: '', cls: '' });
   const [size, setSize] = useState({ name: '', inStock: true });
@@ -29,6 +31,7 @@ export default function EditProduct() {
     if (r.status !== 200) { setLoadError(r.status === 404 ? 'Product not found' : r.error ?? 'Could not load the product'); return; }
     setD(r.data);
     const p = r.data.product;
+    setRules(rulesOf(p));
     setF(x => ({ ...x, title: p.title, description: p.description ?? '', tags: p.tags ?? '', categoryID: String(p.categoryid ?? ''), price: String(p.price), discount: String(p.discount), isNew: !!p.isnew, isSale: !!p.issale, isDiscount: !!p.isdiscount, sellerID: p.seller_id ? String(p.seller_id) : '' }));
   }, [pid]);
   useEffect(() => { load(); adminCategories().then(r => r.status === 200 && setCats(r.data.categories)); }, [load]);
@@ -83,7 +86,8 @@ export default function EditProduct() {
           <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={f.isSale} onChange={e => setF({ ...f, isSale: e.target.checked })} /> On sale badge</label>
           <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={f.isDiscount} onChange={e => setF({ ...f, isDiscount: e.target.checked })} /> Show “% off” badge</label>
         </div>
-        <div className="mt-3"><Button disabled={busy || !f.description.trim()} onClick={() => act(() => adminSaveDetails(pid, { description: f.description, tags: f.tags, categoryID: f.categoryID ? Number(f.categoryID) : undefined, isNew: f.isNew, isSale: f.isSale, isDiscount: f.isDiscount }), 'Details saved')}>Save details</Button></div>
+        <div className="mt-4 border-t border-gray-100 pt-3"><h3 className="mb-2 text-sm font-medium text-gray-900">Brand &amp; returns</h3><ProductRules value={rules} onChange={setRules} showTax={false} /></div>
+        <div className="mt-3"><Button disabled={busy || !f.description.trim()} onClick={() => act(() => adminSaveDetails(pid, { ...rulesBody(rules, false), description: f.description, tags: f.tags, categoryID: f.categoryID ? Number(f.categoryID) : undefined, isNew: f.isNew, isSale: f.isSale, isDiscount: f.isDiscount }), 'Details saved')}>Save details</Button></div>
       </Card>
 
       <Card title="Delete product">

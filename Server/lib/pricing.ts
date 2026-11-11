@@ -20,6 +20,14 @@ export interface Pricing {
 /** Stripe refuses card charges below this, so a gift card must never leave a smaller remainder. */
 export const MIN_CARD_CHARGE_CENTS = 50;
 
+const taxOf = (taxable: number, subtotal: number, lines: { taxClass: string; subtotal: number }[] | undefined, cfg: ReturnType<typeof getConfig>): number => {
+  if (!lines?.length || subtotal <= 0) return Math.round((taxable * cfg.taxRatePercent) / 100);
+  const rate = (c: string) => (c === 'zero' ? 0 : c === 'reduced' ? cfg.taxReducedPercent : cfg.taxRatePercent);
+  const byClass = new Map<string, number>();
+  for (const l of lines) byClass.set(l.taxClass, (byClass.get(l.taxClass) ?? 0) + toCents(l.subtotal));
+  return Math.round([...byClass].reduce((sum, [c, cents]) => sum + (cents * taxable / subtotal) * rate(c) / 100, 0));
+};
+
 /**
  * Single source of truth for what a checkout costs. Everything that quotes,
  * charges or records a total goes through here, so the PaymentIntent amount
@@ -38,6 +46,11 @@ export const computePricing = (opts: {
    * rate. Absent, the whole basket is one parcel.
    */
   parcels?: { subtotal: number; override?: ShippingRule }[];
+  /**
+   * What the basket is made of by tax class (currency units, adding up to `subtotal`). Absent, everything is "standard".
+   * The discount is shared out in proportion, so a coupon lowers each class's tax by its share.
+   */
+  taxLines?: { taxClass: 'standard' | 'reduced' | 'zero'; subtotal: number }[];
   /** Balance of a gift card being applied. */
   giftBalance?: number;
   /** The gift card is the whole payment (no card or cash). */
@@ -61,7 +74,7 @@ export const computePricing = (opts: {
     return opts.freeShipping || fromCents(cents - share) >= over ? sum : sum + toCents(rate);
   }, 0);
   const codFee = opts.cod ? toCents(cfg.codFee) : 0;
-  const tax = Math.round((taxable * cfg.taxRatePercent) / 100);
+  const tax = taxOf(taxable, subtotal, opts.taxLines, cfg);
   const total = taxable + shipping + codFee + tax;
   let gift = opts.giftBalance && opts.giftBalance > 0 ? Math.min(toCents(opts.giftBalance), total) : 0;
   const left = total - gift;

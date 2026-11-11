@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { adminCategories, adminCreateProduct } from '@/app/api/sellerCatalog';
 import { Button, Card, Notice, inputCls } from '@/components/Admin/ui';
+import ProductRules, { NO_RULES, rulesBody, type Rules } from '@/components/Admin/ProductRules';
 import ImageUpload from '@/components/Admin/ImageUpload';
 
 type Img = { link: string; alt: string };
@@ -24,6 +25,7 @@ const COLOR_PRESETS: Record<string, string> = { Black: 'bg-black', White: 'bg-wh
 
 export default function NewProduct() {
   const [f, setF] = useState(blank);
+  const [rules, setRules] = useState<Rules>(NO_RULES);
   const [images, setImages] = useState<Img[]>([{ link: '', alt: '' }]);
   const [colors, setColors] = useState<Color[]>([]);
   const [sizes, setSizes] = useState<Size[]>([]);
@@ -52,9 +54,9 @@ export default function NewProduct() {
     });
     const r = await adminCreateProduct({
       title: f.title, description: f.description, categoryID: Number(f.categoryID), price: Number(f.price), discount: Number(f.discount),
-      stock: Number(f.stock), tags: f.tags || undefined, isNew: f.isNew, images, colors, sizes, variants,
+      stock: Number(f.stock), tags: f.tags || undefined, isNew: f.isNew, ...rulesBody(rules, false), images, colors, sizes, variants,
     });
-    if (r.status === 201) { setCreated(r.data.productid); setMsg({ kind: 'ok', text: `Product #${r.data.productid} created.` }); setF(blank); setImages([{ link: '', alt: '' }]); setColors([]); setSizes([]); setCombos({}); setComboPrices({}); }
+    if (r.status === 201) { setCreated(r.data.productid); setMsg({ kind: 'ok', text: `Product #${r.data.productid} created.` }); setF(blank); setRules(NO_RULES); setImages([{ link: '', alt: '' }]); setColors([]); setSizes([]); setCombos({}); setComboPrices({}); }
     else setMsg({ kind: 'error', text: r.error ?? r.data?.errors?.[0]?.msg ?? 'Could not create the product. Check the fields and try again.' });
     setBusy(false);
   };
@@ -75,6 +77,10 @@ export default function NewProduct() {
             </select></label>
           <label className="text-sm text-gray-700">Tags (comma separated)<input maxLength={255} className={`${inputCls} mt-1 w-full`} value={f.tags} onChange={e => setF({ ...f, tags: e.target.value })} /></label>
         </div>
+      </Card>
+
+      <Card title="Brand & returns">
+        <ProductRules value={rules} onChange={setRules} showTax={false} />
       </Card>
 
       <Card title="Price & stock">

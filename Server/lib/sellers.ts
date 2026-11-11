@@ -95,11 +95,13 @@ export const sellerBalance = async (sellerId: number, db: Db = client): Promise<
   const { rows } = await db.query(
     `WITH lines AS (
        SELECT oi.seller_earning * (1 - ${REFUND_SHARE}) AS earn,
-              oi.fulfilment_status, oi.delivered_at
+              oi.fulfilment_status, oi.delivered_at,
+              CASE WHEN pr.final_sale THEN 0 ELSE COALESCE(pr.return_window_days, $2) END AS win
        FROM orderitems oi JOIN orders o ON o.orderid = oi.orderid JOIN payments p ON p.orderid = o.orderid
+       JOIN products pr ON pr.productid = oi.productid
        WHERE oi.seller_id = $1 AND oi.seller_earning > 0 AND o.orderstatus NOT IN ('Cancelled','Failed') AND oi.fulfilment_status <> 'Cancelled')
-     SELECT COALESCE(SUM(earn) FILTER (WHERE fulfilment_status <> 'Delivered' OR delivered_at > now() - make_interval(days => $2)), 0) AS pending,
-            COALESCE(SUM(earn) FILTER (WHERE fulfilment_status = 'Delivered' AND delivered_at <= now() - make_interval(days => $2)), 0) AS matured,
+     SELECT COALESCE(SUM(earn) FILTER (WHERE fulfilment_status <> 'Delivered' OR delivered_at > now() - make_interval(days => win)), 0) AS pending,
+            COALESCE(SUM(earn) FILTER (WHERE fulfilment_status = 'Delivered' AND delivered_at <= now() - make_interval(days => win)), 0) AS matured,
             COALESCE(SUM(earn), 0) AS lifetime,
             (SELECT COALESCE(SUM(amount), 0) FROM seller_payouts WHERE seller_id = $1) AS paid
      FROM lines`,

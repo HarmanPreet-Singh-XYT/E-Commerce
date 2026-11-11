@@ -1,7 +1,8 @@
 import express, { Request, Response } from 'express';
 import { client } from '../data/DB';
 import { categoryFilterSchema, categorySchema, filterSchema, getCategorySchema, getProductNameSchema, MainSubCategorySchema } from '../validators/siteDataValidation';
-import { matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { clientIp, keyedLimiter } from '../middleware/rateLimit';
 const router = express.Router();
 const articleTable = 'articles';
 const categoryTable = 'categories';
@@ -16,7 +17,7 @@ router.get('/articles',async (req:Request,res:Response)=>{
     }
 });
 const fetchProducts = async (categoryid:number) => {
-    const query = `SELECT products.productid,products.title,categories.name AS category,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
+    const query = `SELECT products.productid,products.title,categories.name AS category,(SELECT b.name FROM brands b WHERE b.brandid = products.brandid) AS brand,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
     INNER JOIN categories ON products.categoryid = categories.categoryid 
     INNER JOIN productparams ON products.productid = productparams.productid
     WHERE products.archived_at IS NULL AND products.categoryid = $1`;
@@ -50,6 +51,12 @@ const fetchProducts = async (categoryid:number) => {
         return [];
     }
 };
+
+/** Adds colours, sizes, review count and the primary image to product rows, as every storefront list shows them. */
+export const enrichProducts = (rows: any[]) => Promise.all(rows.map(async product => {
+    const [colors, sizes, reviewCount, images] = await Promise.all([getColors(product.productid), getSizes(product.productid), review(product.productid), getImage(product.productid)]);
+    return { ...product, colors, sizes, reviewCount, images };
+}));
 
 const review = async (productID:number) => {
     try {
@@ -129,7 +136,7 @@ router.get('/category/:category',categorySchema,async (req:Request, res:Response
     }else res.status(500).json({error:'Validation Error'})
 });
 const fetchFilteredProducts = async (minPrice:string,maxPrice:string,categoryID:number,minRating:string) => {
-    const query = `SELECT products.productid,products.title,categories.name AS category,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
+    const query = `SELECT products.productid,products.title,categories.name AS category,(SELECT b.name FROM brands b WHERE b.brandid = products.brandid) AS brand,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
     INNER JOIN categories ON products.categoryid = categories.categoryid 
     INNER JOIN productparams ON products.productid = productparams.productid
     WHERE products.archived_at IS NULL AND products.categoryid = $1 AND products.discount >= $2 AND products.discount <= $3 AND productparams.stars >= $4`;
@@ -168,7 +175,7 @@ router.get('/filter/category/:minPrice/:maxPrice/:categoryID/:minRating/:categor
     if(result.isEmpty()){
         const {minPrice,maxPrice,categoryID,minRating,categoryName} = matchedData(req);
         try {
-            const query = `SELECT products.productid,products.title,categories.name AS category,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
+            const query = `SELECT products.productid,products.title,categories.name AS category,(SELECT b.name FROM brands b WHERE b.brandid = products.brandid) AS brand,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
             INNER JOIN categories ON products.categoryid = categories.categoryid 
             INNER JOIN productparams ON products.productid = productparams.productid
             WHERE products.archived_at IS NULL AND products.categoryid = $1 AND products.price >= $2 AND products.price <= $3 AND productparams.stars >= $4`;
@@ -217,7 +224,7 @@ router.get('/filter/category-only/:categoryID/:categoryName',getCategorySchema,a
     if(validationResult(req).isEmpty()){
         const {categoryID,categoryName} = matchedData(req);
         try {
-            const query = `SELECT products.productid,products.title,categories.name AS category,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
+            const query = `SELECT products.productid,products.title,categories.name AS category,(SELECT b.name FROM brands b WHERE b.brandid = products.brandid) AS brand,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
             INNER JOIN categories ON products.categoryid = categories.categoryid 
             INNER JOIN productparams ON products.productid = productparams.productid
             WHERE products.archived_at IS NULL AND products.categoryid = $1`;
@@ -261,7 +268,7 @@ router.get('/filter/category-only/:categoryID/:categoryName',getCategorySchema,a
     
 });
 async function searchProducts(productName:string){
-    const query = `SELECT products.productid, products.title, categories.name AS category, 
+    const query = `SELECT products.productid, products.title, categories.name AS category,(SELECT b.name FROM brands b WHERE b.brandid = products.brandid) AS brand, 
         products.price, products.discount,products.stock, productparams.stars, 
         productparams.isnew, productparams.issale, productparams.isdiscount 
         FROM products 
@@ -301,7 +308,7 @@ async function searchProducts(productName:string){
     }
 }
 async function searchFilteredProducts(productName:string,minPrice:string,maxPrice:string,rating:string){
-    const query = `SELECT products.productid, products.title, categories.name AS category, 
+    const query = `SELECT products.productid, products.title, categories.name AS category,(SELECT b.name FROM brands b WHERE b.brandid = products.brandid) AS brand, 
        products.price, products.discount,products.stock, productparams.stars, 
        productparams.isnew, productparams.issale, productparams.isdiscount 
         FROM products 
@@ -352,6 +359,19 @@ const removeDuplicates = (products: any[]) => {
       return !duplicate;
     });
 };
+// Live suggestions while typing: a handful of products whose title contains the text, closest matches first.
+router.get('/search/suggest',keyedLimiter(120,60,req=>clientIp(req),'Please slow down.'),checkSchema({q:{in:['query'],isString:true,trim:true,isLength:{options:{min:2,max:100}}}}),async(req:Request,res:Response)=>{
+    if(!validationResult(req).isEmpty()) return res.json({suggestions:[]});
+    const q = (matchedData(req).q as string).replace(/[%_\\]/g,m=>'\\'+m);
+    try {
+        const rows = (await client.query(
+            `SELECT p.productid, p.title, p.discount, i.imglink, i.imgalt FROM products p
+             LEFT JOIN productimages i ON i.productid = p.productid AND i.isprimary
+             WHERE p.archived_at IS NULL AND p.title ILIKE '%' || $1 || '%'
+             ORDER BY (p.title ILIKE $1 || '%') DESC, (p.stock > 0) DESC, p.title LIMIT 6`,[q])).rows;
+        res.set('Cache-Control','public, max-age=30').json({suggestions:rows});
+    } catch (error) { res.json({suggestions:[]}); }
+});
 router.get('/search/product/:productName',getProductNameSchema, async(req:Request,res:Response)=>{
     if(validationResult(req).isEmpty()){
         const {productName} = matchedData(req);
@@ -361,6 +381,8 @@ router.get('/search/product/:productName',getProductNameSchema, async(req:Reques
             const products = await Promise.all(productsPromises);
             const flatProducts = products.flat();
             const uniqueProducts = removeDuplicates(flatProducts);
+            // What shoppers search for, and what they find nothing for (Admin > Search insights).
+            client.query(`INSERT INTO search_log (term, results) VALUES ($1,$2)`,[(productName as string).replace(/-/g,' ').trim().toLowerCase().slice(0,100),uniqueProducts.length]).catch(()=>{});
             res.status(200).json({data:uniqueProducts});
         } catch (error) {
             res.status(500).json({error:'Server Error'})

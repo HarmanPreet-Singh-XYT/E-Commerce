@@ -7,7 +7,7 @@ const base = () => (process.env.NEXT_PUBLIC_DOMAIN ?? 'http://localhost:3000').r
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date();
-  const fixed = ['', '/about', '/blog', '/contact', '/our-services', '/policy', '/policy/privacypolicy', '/policy/terms&conditions', '/policy/refund&cancellation']
+  const fixed = ['', '/about', '/blog', '/contact', '/brands', '/our-services', '/policy', '/policy/privacypolicy', '/policy/terms&conditions', '/policy/refund&cancellation']
     .map(path => ({ url: `${base()}${path}`, lastModified: now, changeFrequency: 'weekly' as const, priority: path === '' ? 1 : 0.4 }));
   try {
     const { data } = await backendClient.get('/api/seo/sitemap');
@@ -19,6 +19,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         url: `${base()}/sub-category/${c.maincategory.toLowerCase()}/${encodeURIComponent(c.name.split(' ').join('-'))}`,
         lastModified: now, changeFrequency: 'daily' as const, priority: 0.7,
       })),
+      ...(data.brands ?? []).map((b: { slug: string }) => ({ url: `${base()}/brands/${b.slug}`, lastModified: now, changeFrequency: 'weekly' as const, priority: 0.6 })),
+      ...(data.collections ?? []).map((c: { slug: string }) => ({ url: `${base()}/collections/${c.slug}`, lastModified: now, changeFrequency: 'weekly' as const, priority: 0.6 })),
       ...(data.sellers ?? []).map((x: { seller_id: number }) => ({ url: `${base()}/sellers/${x.seller_id}`, lastModified: now, changeFrequency: 'weekly' as const, priority: 0.5 })),
       ...data.articles.map((a: { article_id: number; published_date: string }) => ({ url: `${base()}/blog/${a.article_id}`, lastModified: new Date(a.published_date), changeFrequency: 'monthly' as const, priority: 0.5 })),
       ...data.products.map((p: { productid: number; updatedat: string }) => ({

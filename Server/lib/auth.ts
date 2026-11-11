@@ -99,6 +99,19 @@ export const verifyTrackToken = (token: string): number | null => {
 export const signUnsubscribeToken = (userid: number): string =>
   jwt.sign({ uid: userid, purpose: 'unsubscribe' }, secret(), { expiresIn: '365d' });
 
+/** The same for the newsletter list, which is keyed by email address (subscribers need no account). */
+export const signNewsletterToken = (email: string): string =>
+  jwt.sign({ email: email.toLowerCase(), purpose: 'newsletter' }, secret(), { expiresIn: '1825d' });
+
+export const verifyNewsletterToken = (token: string): string | null => {
+  try {
+    const p = jwt.verify(token, secret(), { algorithms: ['HS256'] }) as { email?: string; purpose?: string };
+    return p.purpose === 'newsletter' && typeof p.email === 'string' ? p.email : null;
+  } catch {
+    return null;
+  }
+};
+
 export const verifyUnsubscribeToken = (token: string): number | null => {
   try {
     const p = jwt.verify(token, secret(), { algorithms: ['HS256'] }) as { uid?: number; purpose?: string };

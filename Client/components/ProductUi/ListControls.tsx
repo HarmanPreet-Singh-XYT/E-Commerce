@@ -3,17 +3,18 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 export type SortKey = 'featured' | 'price-asc' | 'price-desc' | 'rating' | 'newest';
 export const PAGE_SIZE = 12;
 
-type Sortable = { productid: number; discount: string; stars?: number; stock?: number };
+type Sortable = { productid: number; discount: string; stars?: number; stock?: number; brand?: string | null };
 
-export type Filters = { min: string; max: string; rating: number; inStock: boolean };
-export const NO_FILTERS: Filters = { min: '', max: '', rating: 0, inStock: false };
-export const filtersActive = (f: Filters) => f.min !== '' || f.max !== '' || f.rating > 0 || f.inStock;
+export type Filters = { min: string; max: string; rating: number; inStock: boolean; brand: string };
+export const NO_FILTERS: Filters = { min: '', max: '', rating: 0, inStock: false, brand: '' };
+export const filtersActive = (f: Filters) => f.min !== '' || f.max !== '' || f.rating > 0 || f.inStock || f.brand !== '';
 const passes = (p: Sortable, f: Filters) => {
   const price = parseFloat(p.discount);
   if (f.min !== '' && price < Number(f.min)) return false;
   if (f.max !== '' && price > Number(f.max)) return false;
   if (f.rating > 0 && (p.stars ?? 0) < f.rating) return false;
   if (f.inStock && p.stock !== undefined && p.stock <= 0) return false;
+  if (f.brand && (p.brand ?? '') !== f.brand) return false;
   return true;
 };
 
@@ -25,26 +26,58 @@ const SORTS: Record<SortKey, (a: Sortable, b: Sortable) => number> = {
   newest: (a, b) => b.productid - a.productid,
 };
 
-/** Sorts a list and slices it into pages. Resets to page 1 whenever the list or the sort changes. */
+const SORT_KEYS = Object.keys({ featured: 1, 'price-asc': 1, 'price-desc': 1, rating: 1, newest: 1 });
+const readUrl = () => {
+  const q = new URLSearchParams(window.location.search);
+  const sort = q.get('sort') ?? '';
+  return {
+    sort: (SORT_KEYS.includes(sort) ? sort : 'featured') as SortKey,
+    filters: { min: q.get('min') ?? '', max: q.get('max') ?? '', rating: Math.min(5, Math.max(0, Number(q.get('rating')) || 0)), inStock: q.get('instock') === '1', brand: q.get('brand') ?? '' } as Filters,
+    page: Math.max(1, parseInt(q.get('page') ?? '1', 10) || 1),
+  };
+};
+
+/** Sorts a list and slices it into pages. The sort, filters and page live in the address, so a filtered list can be shared or bookmarked. */
 export function useProductList<T extends Sortable>(products: T[]) {
   const [sort, setSort] = useState<SortKey>('featured');
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [page, setPage] = useState(1);
+  const [ready, setReady] = useState(false);
+  useEffect(() => { const u = readUrl(); setSort(u.sort); setFilters(u.filters); setPage(u.page); setReady(true); }, []);
   const sorted = useMemo(() => products.filter(p => passes(p, filters)).sort(SORTS[sort]), [products, sort, filters]);
   const pages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const first = useRef(true);
-  useEffect(() => { setPage(1); }, [products.length, sort, filters]);
+  // Changing the sort, the filters or (once loaded) the list starts again at page 1. The first load keeps the page from the address.
+  const sig = JSON.stringify([sort, filters]);
+  const last = useRef<{ sig: string; len: number } | null>(null);
+  useEffect(() => {
+    if (!ready) return;
+    const prev = last.current;
+    last.current = { sig, len: products.length };
+    if (prev && (prev.sig !== sig || (prev.len !== products.length && prev.len !== 0))) setPage(1);
+  }, [ready, sig, products.length]);
   const current = Math.min(page, pages);
+  useEffect(() => {
+    if (!ready || products.length === 0) return;
+    const q = new URLSearchParams(window.location.search);
+    const set = (k: string, v: string | null) => { if (v) q.set(k, v); else q.delete(k); };
+    set('sort', sort === 'featured' ? null : sort); set('min', filters.min || null); set('max', filters.max || null);
+    set('rating', filters.rating ? String(filters.rating) : null); set('instock', filters.inStock ? '1' : null); set('brand', filters.brand || null);
+    set('page', current > 1 ? String(current) : null);
+    const next = `${window.location.pathname}${q.toString() ? `?${q}` : ''}${window.location.hash}`;
+    if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) window.history.replaceState(null, '', next);
+  }, [ready, products.length, sort, filters, current]);
   const visible = sorted.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
   const goTo = (p: number) => {
     setPage(p);
     if (!first.current) document.getElementById('product-list-top')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     first.current = false;
   };
-  return { visible, total: sorted.length, all: products.length, sort, setSort, filters, setFilters, page: current, pages, goTo };
+  const brands = useMemo(() => [...new Set(products.map(p => p.brand).filter((b): b is string => !!b))].sort(), [products]);
+  return { visible, brands, total: sorted.length, all: products.length, sort, setSort, filters, setFilters, page: current, pages, goTo };
 }
 
-export const ListToolbar = ({ total, sort, setSort, filters, setFilters, all }: { total: number; sort: SortKey; setSort: (s: SortKey) => void; filters?: Filters; setFilters?: (f: Filters) => void; all?: number }) => (
+export const ListToolbar = ({ total, sort, setSort, filters, setFilters, all, brands = [] }: { total: number; sort: SortKey; setSort: (s: SortKey) => void; filters?: Filters; setFilters?: (f: Filters) => void; all?: number; brands?: string[] }) => (
   <div id="product-list-top" className="border-b pb-2">
    <div className="flex flex-wrap items-center justify-between gap-3">
     <h1 className="font-semibold text-lg tracking-wide">Products <span className="text-sm font-normal text-gray-500">({total})</span></h1>
@@ -69,6 +102,10 @@ export const ListToolbar = ({ total, sort, setSort, filters, setFilters, all }: 
         <select value={filters.rating} onChange={e => setFilters({ ...filters, rating: Number(e.target.value) })} className="rounded-md border border-gray-300 bg-white px-2 py-1">
           <option value={0}>Any</option><option value={4}>4 stars &amp; up</option><option value={3}>3 stars &amp; up</option><option value={2}>2 stars &amp; up</option>
         </select></label>
+      {brands.length > 0 && <label className="flex flex-col">Brand
+        <select value={filters.brand} onChange={e => setFilters({ ...filters, brand: e.target.value })} className="rounded-md border border-gray-300 bg-white px-2 py-1">
+          <option value="">All brands</option>{brands.map(b => <option key={b} value={b}>{b}</option>)}
+        </select></label>}
       <label className="flex items-center gap-2 pb-1"><input type="checkbox" checked={filters.inStock} onChange={e => setFilters({ ...filters, inStock: e.target.checked })} /> In stock only</label>
       {filtersActive(filters) && <button type="button" onClick={() => setFilters(NO_FILTERS)} className="pb-1 text-primary-700 underline">Clear filters</button>}
     </form>

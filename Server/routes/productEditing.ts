@@ -54,10 +54,12 @@ router.post('/products', adminProductCreate, async (req: Request, res: Response)
     const productid = await withTransaction(async conn => {
       const cat = await conn.query(`SELECT 1 FROM categories WHERE categoryid = $1`, [d.categoryID]);
       if (!cat.rowCount) throw new CheckoutError('NOT_FOUND', 'Category not found');
+      if (d.brandID && !(await conn.query(`SELECT 1 FROM brands WHERE brandid = $1`, [d.brandID])).rowCount) throw new CheckoutError('NOT_FOUND', 'Brand not found');
       const p = await conn.query(
-        `INSERT INTO products (title, description, categoryid, price, discount, stock, tags, seller_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING productid`,
-        [d.title, d.description, d.categoryID, d.price, d.discount, d.stock, d.tags ?? null, sellerScoped ? req.sellerId : null]);
+        `INSERT INTO products (title, description, categoryid, price, discount, stock, tags, seller_id, brandid, return_window_days, final_sale, tax_class)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING productid`,
+        [d.title, d.description, d.categoryID, d.price, d.discount, d.stock, d.tags ?? null, sellerScoped ? req.sellerId : null,
+          d.brandID ?? null, d.returnWindowDays ?? null, d.finalSale ?? false, sellerScoped ? 'standard' : d.taxClass ?? 'standard']);
       const id: number = p.rows[0].productid;
       let first: number | null = null;
       for (const [i, img] of (d.images as { link: string; alt: string }[]).entries()) {
@@ -97,12 +99,13 @@ router.post('/products/:id/duplicate', checkSchema({ id: id() }), async (req: Re
   const pid = matchedData(req).id as number;
   try {
     const copy = await withTransaction(async conn => {
-      const src = (await conn.query(`SELECT title, description, categoryid, price, discount, tags, seller_id FROM products WHERE productid = $1`, [pid])).rows[0];
+      const src = (await conn.query(`SELECT title, description, categoryid, price, discount, tags, seller_id, brandid, return_window_days, final_sale, tax_class FROM products WHERE productid = $1`, [pid])).rows[0];
       if (!src) throw new CheckoutError('NOT_FOUND', 'Product not found');
       const n = (await conn.query(
-        `INSERT INTO products (title, description, categoryid, price, discount, stock, tags, seller_id, archived_at, archive_reason)
-         VALUES ($1,$2,$3,$4,$5,0,$6,$7,now(),$8) RETURNING productid`,
-        [`Copy of ${src.title}`.slice(0, 255), src.description, src.categoryid, src.price, src.discount, src.tags, src.seller_id, sellerScoped ? 'seller' : 'admin'])).rows[0].productid as number;
+        `INSERT INTO products (title, description, categoryid, price, discount, stock, tags, seller_id, archived_at, archive_reason, brandid, return_window_days, final_sale, tax_class)
+         VALUES ($1,$2,$3,$4,$5,0,$6,$7,now(),$8,$9,$10,$11,$12) RETURNING productid`,
+        [`Copy of ${src.title}`.slice(0, 255), src.description, src.categoryid, src.price, src.discount, src.tags, src.seller_id, sellerScoped ? 'seller' : 'admin',
+          src.brandid, src.return_window_days, src.final_sale, src.tax_class])).rows[0].productid as number;
       let primary: number | null = null;
       for (const i of (await conn.query(`SELECT imglink, imgalt, isprimary FROM productimages WHERE productid = $1 ORDER BY imageid`, [pid])).rows) {
         const r = await conn.query(`INSERT INTO productimages (productid, imglink, imgalt, isprimary) VALUES ($1,$2,$3,$4) RETURNING imageid`, [n, i.imglink, i.imgalt, i.isprimary]);
@@ -226,7 +229,7 @@ router.get('/products/:id', checkSchema({ id: id() }), async (req: Request, res:
   const pid = matchedData(req).id;
   try {
     const p = (await client.query(
-      `SELECT p.productid, p.title, p.description, p.categoryid, p.price, p.discount, p.stock, p.tags, p.archived_at, p.seller_id, pp.isnew, pp.issale, pp.isdiscount
+      `SELECT p.productid, p.title, p.description, p.categoryid, p.price, p.discount, p.stock, p.tags, p.archived_at, p.seller_id, p.brandid, p.return_window_days, p.final_sale, p.tax_class, pp.isnew, pp.issale, pp.isdiscount
        FROM products p LEFT JOIN productparams pp ON pp.productid = p.productid WHERE p.productid = $1`, [pid])).rows[0];
     if (!p) return res.status(404).json({ error: 'Product not found' });
     const [images, colors, sizes] = await Promise.all([
@@ -243,6 +246,9 @@ router.patch('/products/:id/details', checkSchema({
   id: id(), description: str(1, 10000, true), tags: { in: ['body'], optional: { options: { values: 'undefined' } }, isString: true, trim: true, isLength: { options: { max: 255 } } },
   categoryID: { ...id('body'), optional: true }, isNew: bool(), isSale: bool(), isDiscount: bool(),
   sellerID: { in: ['body'], optional: { options: { values: 'undefined' } }, custom: { options: (v: unknown) => v === null || (Number.isInteger(Number(v)) && Number(v) > 0) } },
+  brandID: { in: ['body'], optional: { options: { values: 'undefined' } }, custom: { options: (v: unknown) => v === null || (Number.isInteger(Number(v)) && Number(v) > 0) } },
+  returnWindowDays: { in: ['body'], optional: { options: { values: 'undefined' } }, custom: { options: (v: unknown) => v === null || (Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 365) } },
+  finalSale: bool(), taxClass: { in: ['body'], optional: true, isIn: { options: [['standard', 'reduced', 'zero']] } },
 }), async (req: Request, res: Response) => {
   const v = validationResult(req);
   if (!v.isEmpty()) return badRequest(res, v);
@@ -253,10 +259,21 @@ router.patch('/products/:id/details', checkSchema({
       const sellerSent = req.body?.sellerID !== undefined;
       const sellerID = req.body?.sellerID === null ? null : Number(req.body?.sellerID);
       if (sellerSent && sellerID !== null && !(await conn.query(`SELECT 1 FROM sellers WHERE seller_id = $1`, [sellerID])).rowCount) throw new CheckoutError('NOT_FOUND', 'Seller not found');
+      const brandSent = req.body?.brandID !== undefined;
+      const brandID = req.body?.brandID === null ? null : Number(req.body?.brandID);
+      if (brandSent && brandID !== null && !(await conn.query(`SELECT 1 FROM brands WHERE brandid = $1`, [brandID])).rowCount) throw new CheckoutError('NOT_FOUND', 'Brand not found');
+      const windowSent = req.body?.returnWindowDays !== undefined;
+      const windowDays = req.body?.returnWindowDays === null ? null : Number(req.body?.returnWindowDays);
       const r = await conn.query(
         `UPDATE products SET description = COALESCE($2, description), tags = COALESCE($3, tags), categoryid = COALESCE($4, categoryid),
-                seller_id = CASE WHEN $5 THEN $6::int ELSE seller_id END WHERE productid = $1 RETURNING productid`,
-        [d.id, d.description ?? null, d.tags ?? null, d.categoryID ?? null, sellerSent, sellerSent ? sellerID : null]);
+                seller_id = CASE WHEN $5 THEN $6::int ELSE seller_id END,
+                brandid = CASE WHEN $7 THEN $8::int ELSE brandid END,
+                return_window_days = CASE WHEN $9 THEN $10::int ELSE return_window_days END,
+                final_sale = COALESCE($11, final_sale),
+                tax_class = COALESCE($12, tax_class)
+         WHERE productid = $1 RETURNING productid`,
+        [d.id, d.description ?? null, d.tags ?? null, d.categoryID ?? null, sellerSent, sellerSent ? sellerID : null,
+          brandSent, brandSent ? brandID : null, windowSent, windowSent ? windowDays : null, d.finalSale ?? null, sellerScoped ? null : d.taxClass ?? null]);
       if (!r.rowCount) throw new CheckoutError('NOT_FOUND', 'Product not found');
       if (d.isNew !== undefined || d.isSale !== undefined || d.isDiscount !== undefined) {
         await conn.query(`UPDATE productparams SET isnew = COALESCE($2, isnew), issale = COALESCE($3, issale), isdiscount = COALESCE($4, isdiscount) WHERE productid = $1`, [d.id, d.isNew ?? null, d.isSale ?? null, d.isDiscount ?? null]);

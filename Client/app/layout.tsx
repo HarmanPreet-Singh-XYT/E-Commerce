@@ -3,6 +3,7 @@ import { Poppins } from "next/font/google";
 import "./globals.css";
 import { STORE_NAME } from "@/Helpers/store";
 import CookieConsent from '@/components/CookieConsent';
+import ThemeToggle from '@/components/ThemeToggle';
 
 // const inter = Inter({ subsets: ["latin"] });
 // const roboto = Roboto({
@@ -30,11 +31,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
+        {/* Sets the saved (or system) theme before the first paint, so a dark page never flashes white. */}
+        <script dangerouslySetInnerHTML={{ __html: "try{var t=localStorage.getItem('theme');if(t=='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark')}catch(e){}" }} />
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta2/css/all.min.css" integrity="sha512-YWzhKL2whUzgiheMoBFwW8CKV4qpHQAEuvilg9FAn5VJUDwKZZxkJNuGM4XkWuk94WCrrwslk8yWNGmY1EduTA==" crossOrigin="anonymous" referrerPolicy="no-referrer"/>
       </head>
-      <body className={poppins.className}>{children}<CookieConsent /></body>
+      <body className={poppins.className}>{children}<CookieConsent /><ThemeToggle /></body>
     </html>
   );
 }

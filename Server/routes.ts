@@ -21,6 +21,8 @@ import seller from './routes/seller'
 import sellersPublic from './routes/sellersPublic'
 import messages from './routes/messages'
 import wishlistShare from './routes/wishlistShare'
+import catalog from './routes/catalog';
+import newsletter from './routes/newsletter';
 import twoFactor from './routes/twoFactor'
 import savedCards from './routes/savedCards'
 import { issueFormToken } from './lib/botguard';
@@ -81,6 +83,8 @@ router.use('/user/2fa',twoFactor);
 router.use('/user/saved-cards',savedCards);
 router.use('/',wishlistShare);
 router.use('/',sellersPublic);
+router.use('/',catalog);
+router.use('/',newsletter);
 router.get('/upload-settings', uploadSettings);
 router.get('/uploads/:name', serveUpload);
 router.use('/',seo);

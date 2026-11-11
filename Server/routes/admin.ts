@@ -5,9 +5,11 @@ import { getConfig } from '../lib/config';
 import { CheckoutError, toHttp } from '../lib/errors';
 import { advanceOrder, refundOrder, updateReturn } from '../lib/orders';
 import requireAdmin, { auditAdmin } from '../middleware/adminAuth';
+import { orderShipments } from '../lib/fulfilment';
 import adminExtra from './adminExtra';
 import adminContent from './adminContent';
 import adminMarketplace from './adminMarketplace';
+import adminCatalog from './adminCatalog';
 import { productEditing } from './productEditing';
 import {
   adminArchive, adminCategoryCreate, adminCategoryUpdate, adminAssignCoupon, adminProductCreate, adminShippingRate, adminCouponActive, adminCouponCreate, adminIdParam, adminOrderStatus, adminOrdersQuery,
@@ -22,6 +24,7 @@ router.use(adminExtra);
 router.use(productEditing(false));
 router.use(adminMarketplace);
 router.use(adminContent);
+router.use(adminCatalog);
 
 const bad = (res: Response) => res.status(400).json({ error: 'Validation error' });
 const ok = (req: Request) => validationResult(req).isEmpty();
@@ -124,7 +127,7 @@ router.get('/orders/:id', adminIdParam, async (req: Request, res: Response) => {
       client.query(`SELECT historyid, status, note, changed_by, internal, createdat FROM order_status_history WHERE orderid = $1 ORDER BY historyid`, [id]),
       client.query(`SELECT returnid, reason, status, admin_note, createdat FROM return_requests WHERE orderid = $1 ORDER BY returnid`, [id]),
     ]);
-    res.json({ order: order.rows[0], items: items.rows, history: history.rows, returns: returns.rows });
+    res.json({ order: order.rows[0], items: items.rows, shipments: await orderShipments(id), history: history.rows, returns: returns.rows });
   } catch (err) { fail(res, err); }
 });
 

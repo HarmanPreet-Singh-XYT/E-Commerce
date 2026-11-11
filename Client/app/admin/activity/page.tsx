@@ -1,6 +1,6 @@
 "use client"
 import { useCallback, useEffect, useState } from 'react';
-import { adminAuditLog, adminEmailLog } from '@/app/api/admin';
+import { adminAuditLog, adminEmailLog, adminResendEmail } from '@/app/api/admin';
 import { Badge, Card, Empty, Notice, Pager, inputCls, when } from '@/components/Admin/ui';
 
 export default function AdminActivity() {
@@ -11,12 +11,19 @@ export default function AdminActivity() {
   const [status, setStatus] = useState('');
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const load = useCallback(async () => {
     setData(null);
     const r = tab === 'audit' ? await adminAuditLog({ page, q: query }) : await adminEmailLog({ page, q: query, status });
     if (r.status === 200) { setData(r.data); setError(null); } else setError(r.error ?? 'Could not load the log');
   }, [tab, page, query, status]);
   useEffect(() => { load(); }, [load]);
+  const resend = async (id: number) => {
+    setNote(null);
+    const r = await adminResendEmail(id);
+    if (r.status === 200) setNote('Email sent'); else setError(r.error ?? 'Could not resend');
+    load();
+  };
   const switchTab = (t: 'audit' | 'email') => { setTab(t); setPage(1); setQ(''); setQuery(''); setStatus(''); };
   return (
     <div className="space-y-4">
@@ -30,6 +37,7 @@ export default function AdminActivity() {
         <button className="rounded-md bg-gray-900 px-3 py-1.5 text-sm font-medium text-white">Search</button>
       </form>
       {error && <Notice kind="error">{error}</Notice>}
+      {note && <Notice kind="ok">{note}</Notice>}
       <Card>
         {!data ? <Empty>Loading&hellip;</Empty> : (tab === 'audit' ? data.entries : data.emails).length === 0 ? <Empty>Nothing logged.</Empty> : tab === 'audit' ? (
           <div className="overflow-x-auto"><table className="w-full text-left text-sm">
@@ -41,10 +49,12 @@ export default function AdminActivity() {
             ))}</tbody></table></div>
         ) : (
           <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">When</th><th className="pr-4">To</th><th className="pr-4">Template</th><th className="pr-4">Subject</th><th>Status</th></tr></thead>
+            <thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">When</th><th className="pr-4">To</th><th className="pr-4">Template</th><th className="pr-4">Subject</th><th>Status</th><th /></tr></thead>
             <tbody className="divide-y divide-gray-100">{data.emails.map((e: any) => (
               <tr key={e.emailid}><td className="whitespace-nowrap py-2 pr-4">{when(e.createdat)}</td><td className="pr-4">{e.recipient}</td><td className="pr-4 font-mono text-xs">{e.template}</td><td className="pr-4">{e.subject}</td>
-                <td><Badge value={e.status === 'sent' ? 'Confirmed' : e.status === 'failed' ? 'Failed' : 'Pending'} /> <span className="text-xs text-gray-500">{e.status}</span>{e.error && <div className="max-w-xs truncate text-xs text-red-600" title={e.error}>{e.error}</div>}</td></tr>
+                <td><Badge value={e.status === 'sent' ? 'Confirmed' : e.status === 'failed' ? 'Failed' : 'Pending'} /> <span className="text-xs text-gray-500">{e.status}</span>{e.error && <div className="max-w-xs truncate text-xs text-red-600" title={e.error}>{e.error}</div>}
+                  {e.status === 'failed' && <div className="text-xs text-gray-500">{e.attempts} {e.attempts === 1 ? 'try' : 'tries'}{e.next_retry_at ? `, next automatic retry ${when(e.next_retry_at)}` : e.can_resend ? ', automatic retries finished' : ''}</div>}</td>
+                <td className="text-right">{e.can_resend && e.status !== 'sent' && <button onClick={() => resend(e.emailid)} className="rounded-md border border-gray-300 px-2 py-1 text-xs hover:bg-gray-50">Resend</button>}</td></tr>
             ))}</tbody></table></div>
         )}
         {data && <Pager page={page} total={data.total} limit={data.limit} onPage={setPage} />}

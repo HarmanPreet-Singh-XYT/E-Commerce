@@ -31,6 +31,7 @@ interface Product {
   productid: number;
   title: string;
   category: string;
+  brand?: string | null;
   price: string;
   discount: string;
   stock?: number;
@@ -121,7 +122,7 @@ const SubProducts = ({ dataChecked,products,loading }:{ dataChecked:boolean,prod
   const list = useProductList(products);
   return (
     <div className='sm:ml-4 ml-auto mr-auto pb-8 max-w-[980px] flex flex-col flex-1'>
-      <ListToolbar total={list.total} sort={list.sort} setSort={list.setSort} filters={list.filters} setFilters={list.setFilters} all={list.all}/>
+      <ListToolbar total={list.total} sort={list.sort} setSort={list.setSort} filters={list.filters} setFilters={list.setFilters} all={list.all} brands={list.brands}/>
       <div className='flex flex-wrap mt-8 gap-5 justify-center xl:w-[980px] lg:w-[720px] max-w-[980px] flex-1 relative'>
       {loading && <div className='w-full h-[300px]'>{loading && <div className='absolute left-0 right-0 top-0 z-50'><Loading/></div>}</div> }
         {(dataChecked && products.length === 0) && <NoProduct/>}

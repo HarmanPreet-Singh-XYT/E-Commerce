@@ -4,6 +4,7 @@ import React,{useState} from 'react'
 import { navBtns } from '@/app/data'
 import Account from './DropdownMenu/Account';
 import CurrencyPicker from './CurrencyPicker';
+import SearchBox from './SearchBox';
 import FreeShippingBanner from './FreeShippingBanner';
 import { useMenu } from '@/Helpers/MenuContext';
 import Product from './DropdownMenu/Product';
@@ -16,10 +17,6 @@ const Navbar = () => {
     const { toggleCart, toggleFav } = useMenu();
     const [isDropdownVisible, setDropdownVisible] = useState<boolean>(false);
     const [selectIndex, setselectIndex] = useState<number | null>(null);
-    function searchRedirect(e:any){
-        e.preventDefault();
-        router.push(`/search/${(e.target.searchEntry.value.split(' ').join('-'))}`)
-    }
     return (
     <nav className='w-full h-auto flex flex-col items-center'>
         <div className='h-[50px] w-full justify-evenly items-center border-b hidden sm:flex'>
@@ -44,10 +41,7 @@ const Navbar = () => {
                     <div>
                         <Link className='mr-2.5 text-[26px] font-bold' href={"/"}><span className='text-[36px]'>H</span>-Comm</Link>
                     </div>
-                    <form onSubmit={searchRedirect} className='border-[1.5px] rounded-[10px] h-[42px] w-[90%] sm:w-[600px] mb-5 sm:mb-0 flex justify-between items-center'>
-                        <input name='searchEntry' aria-label='Search products' placeholder='Enter your product name...' type='text' className='outline-0 ml-5 text-[20px] w-[90%] placeholder:text-base placeholder:text-silver'/>
-                        <button type='submit' aria-label='Search' className='text-[16px] mr-2'><i aria-hidden className="fa-solid fa-magnifying-glass"></i></button>
-                    </form>
+                    <SearchBox />
                     <div className='gap-5 text-davysilver my-8 hidden sm:flex sm:items-center'>
                         {/* <button><i className="fa-regular fa-user fa-xl"></i></button> */}
                         <Account/>

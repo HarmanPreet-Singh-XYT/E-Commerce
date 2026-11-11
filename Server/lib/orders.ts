@@ -31,7 +31,7 @@ export type OrderStatus = 'Pending' | 'Confirmed' | 'Processing' | 'Shipped' | '
 const MAX_LINE_QUANTITY = 99;
 
 export interface Quote {
-  lines: (CheckoutItem & { title: string; unit_price: number; seller_id?: number | null; s_rate?: number | null; s_free?: number | null })[];
+  lines: (CheckoutItem & { title: string; tax_class?: string; unit_price: number; seller_id?: number | null; s_rate?: number | null; s_free?: number | null })[];
   pricing: Pricing;
   coupon?: AppliedCoupon;
   gift?: { cardid: number; code: string; amount: number };
@@ -65,7 +65,7 @@ export const quote = async (
   for (const it of p.items) {
     if (!Number.isInteger(it.quantity) || it.quantity < 1 || it.quantity > MAX_LINE_QUANTITY) throw new CheckoutError('PRODUCT_NOT_FOUND', 'Invalid quantity');
     const { rows } = await db.query(
-      `SELECT p.title, COALESCE((SELECT price FROM product_variants WHERE productid = p.productid AND colorid = $2 AND sizeid = $3), p.discount) AS unit_price, p.stock, p.seller_id, sl.shipping_rate AS s_rate, sl.free_shipping_over AS s_free,
+      `SELECT p.title, p.tax_class, COALESCE((SELECT price FROM product_variants WHERE productid = p.productid AND colorid = $2 AND sizeid = $3), p.discount) AS unit_price, p.stock, p.seller_id, sl.shipping_rate AS s_rate, sl.free_shipping_over AS s_free,
               (SELECT COUNT(*) FROM productcolors WHERE productid = p.productid)::int AS ncolors,
               (SELECT COUNT(*) FROM productsizes  WHERE productid = p.productid)::int AS nsizes,
               EXISTS (SELECT 1 FROM productcolors WHERE productid = p.productid AND colorid = $2) AS color_ok,
@@ -102,7 +102,7 @@ export const quote = async (
       wantedCombo.set(key, want);
       if (r.combo_stock < want) throw new CheckoutError('OUT_OF_STOCK', 'That colour and size is out of stock', { productid: it.productid, available: r.combo_stock });
     }
-    lines.push({ ...it, seller_id: r.seller_id, s_rate: r.s_rate === null ? null : Number(r.s_rate), s_free: r.s_free === null ? null : Number(r.s_free), colorid: r.ncolors > 0 ? it.colorid : null, sizeid: r.nsizes > 0 ? it.sizeid : null, title: rows[0].title, unit_price: Number(rows[0].unit_price) });
+    lines.push({ ...it, seller_id: r.seller_id, s_rate: r.s_rate === null ? null : Number(r.s_rate), s_free: r.s_free === null ? null : Number(r.s_free), colorid: r.ncolors > 0 ? it.colorid : null, sizeid: r.nsizes > 0 ? it.sizeid : null, title: rows[0].title, tax_class: r.tax_class, unit_price: Number(rows[0].unit_price) });
   }
 
   const subtotal = lines.reduce((s, l) => s + toCents(l.unit_price) * l.quantity, 0) / 100;
@@ -123,13 +123,19 @@ export const quote = async (
   }
   const parcels = own.size ? [...(rest > 0 ? [{ subtotal: rest }] : []), ...own.values()] : undefined;
   const pricing = computePricing({
-    parcels, subtotal, discount: coupon?.discount, freeShipping: coupon?.freeShipping, cod: p.method === 'cod',
+    parcels, subtotal, discount: coupon?.discount, taxLines: taxLinesOf(lines), freeShipping: coupon?.freeShipping, cod: p.method === 'cod',
     shippingRule: await shippingRuleFor(db, p.userid), giftBalance: card?.balance, giftOnly: p.method === 'gift',
   });
   if (p.method === 'gift' && pricing.due > 0) {
     throw new CheckoutError('GIFT_CARD_INVALID', 'Your gift card balance does not cover the whole order. Choose how to pay the rest.');
   }
   return { lines, pricing, coupon, gift: card && pricing.giftCard > 0 ? { cardid: card.cardid, code: card.code, amount: pricing.giftCard } : undefined };
+};
+
+const taxLinesOf = (lines: Quote['lines']) => {
+  const by = new Map<string, number>();
+  for (const l of lines) by.set(l.tax_class ?? 'standard', (by.get(l.tax_class ?? 'standard') ?? 0) + toCents(l.unit_price) * l.quantity / 100);
+  return [...by].map(([taxClass, subtotal]) => ({ taxClass: taxClass as 'standard' | 'reduced' | 'zero', subtotal }));
 };
 
 // --------------------------------------------------------------- creation
@@ -573,9 +579,18 @@ export const requestReturn = async (userid: number, orderid: number, reason: str
     `SELECT orderstatus, delivered_at FROM orders WHERE orderid = $1 AND userid = $2`, [orderid, userid])).rows[0];
   if (!o) throw new CheckoutError('NOT_FOUND', 'Order not found');
   if (o.orderstatus !== 'Delivered') throw new CheckoutError('INVALID_STATE', 'Only delivered orders can be returned');
-  const windowMs = getConfig().returnWindowDays * 86_400_000;
-  if (o.delivered_at && Date.now() - new Date(o.delivered_at).getTime() > windowMs) {
-    throw new CheckoutError('INVALID_STATE', `The ${getConfig().returnWindowDays}-day return window has passed`);
+  // Each product can have its own window, or be final sale. The order may be returned while any returnable item is inside its window.
+  const items = (await client.query(
+    `SELECT p.final_sale, COALESCE(p.return_window_days, $2) AS days
+     FROM orderitems oi JOIN products p ON p.productid = oi.productid WHERE oi.orderid = $1 AND oi.fulfilment_status <> 'Cancelled'`,
+    [orderid, getConfig().returnWindowDays])).rows as { final_sale: boolean; days: number }[];
+  const returnable = items.filter(i => !i.final_sale && i.days > 0);
+  if (items.length && !returnable.length) {
+    throw new CheckoutError('INVALID_STATE', items.every(i => i.final_sale) ? 'Everything in this order was final sale, so it cannot be returned' : 'Nothing in this order can be returned');
+  }
+  const days = returnable.length ? Math.max(...returnable.map(i => Number(i.days))) : getConfig().returnWindowDays;
+  if (o.delivered_at && Date.now() - new Date(o.delivered_at).getTime() > days * 86_400_000) {
+    throw new CheckoutError('INVALID_STATE', `The ${days}-day return window has passed`);
   }
   try {
     const r = await client.query(

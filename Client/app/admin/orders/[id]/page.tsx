@@ -41,6 +41,10 @@ export default function AdminOrderDetail() {
   if (!d) return <p className="text-sm text-gray-500">Loading&hellip;</p>;
 
   const o = d.order;
+
+  // Not stored on its own: it is what is left of the total after the other lines (cash on delivery only).
+
+  const codFee = Math.max(0, Math.round((Number(o.totalamount) - (Number(o.subtotal ?? 0) - Number(o.discount_amount ?? 0) + Number(o.shippingcost ?? 0) + Number(o.tax_amount ?? 0))) * 100) / 100);
   const refundable = Number(o.totalamount) - Number(o.refunded_amount);
   const canRefund = !support && ['Confirmed', 'Partially Refunded'].includes(o.paymentstatus) && !['Cancelled', 'Failed', 'Refunded'].includes(o.orderstatus) && refundable > 0;
 
@@ -55,6 +59,20 @@ export default function AdminOrderDetail() {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
+          {(d.shipments ?? []).length > 1 && (
+            <Card title="Parcels">
+              <p className="mb-2 text-xs text-gray-500">This order ships in {d.shipments.length} parcels. Each seller sends and tracks their own.</p>
+              <ul className="space-y-2 text-sm">
+                {d.shipments.map((sh: any, i: number) => (
+                  <li key={i} className="rounded-md border border-gray-200 p-2">
+                    <div className="flex flex-wrap items-center gap-2"><span className="font-medium text-gray-900">{sh.seller_id ? <a className="text-primary-700 hover:underline" href={`/admin/sellers/${sh.seller_id}`}>{sh.sender}</a> : sh.sender}</span><Badge value={sh.status} />
+                      {sh.trackingnumber && <span className="text-xs text-gray-500">{sh.carrier ? `${sh.carrier} ` : ''}{sh.trackingnumber}</span>}</div>
+                    <p className="mt-1 text-gray-600">{sh.items.join(', ')}</p>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
           <Card title="Items">
             <table className="w-full text-sm"><tbody className="divide-y divide-gray-100">
               {d.items.map((i: any) => (
@@ -62,7 +80,8 @@ export default function AdminOrderDetail() {
               ))}
             </tbody></table>
             <dl className="mt-3 space-y-1 border-t border-gray-100 pt-3 text-sm">
-              {[['Subtotal', o.subtotal], ['Discount', o.discount_amount ? -o.discount_amount : 0], ['Shipping', o.shippingcost], ['Tax', o.tax_amount]].map(([k, v]) => (
+              {[['Subtotal', o.subtotal], ['Discount', o.discount_amount ? -o.discount_amount : 0], ['Shipping', o.shippingcost],
+                ...(codFee > 0 ? [['Cash on delivery fee', codFee]] : []), ['Tax', o.tax_amount]].map(([k, v]) => (
                 <div key={k as string} className="flex justify-between text-gray-600"><dt>{k}{k === 'Discount' && o.coupon_code ? ` (${o.coupon_code})` : ''}</dt><dd>{money(Number(v ?? 0))}</dd></div>
               ))}
               <div className="flex justify-between font-semibold text-gray-900"><dt>Total</dt><dd>{money(o.totalamount)}</dd></div>

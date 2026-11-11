@@ -9,6 +9,7 @@ import { badRequest } from '../lib/http';
 import { eraseAccount, issueEmailVerification } from '../lib/account';
 import { PHONE_RE } from '../validators/addressRules';
 import { IMAGE_REF_MESSAGE, isImageRef, removeUploadIfOrphan, uploadHandlers } from '../lib/uploads';
+import { resendEmail } from '../lib/mailer';
 import { SETTINGS, SettingKey, getConfig, hasOverride, setOverride } from '../lib/config';
 
 /**
@@ -373,6 +374,7 @@ const BOUNDS: Record<SettingKey, { min: number; max: number; int?: boolean; null
   freeShippingThreshold: { min: 0, max: 10_000_000, nullable: true },
   codFee: { min: 0, max: 100_000 },
   taxRatePercent: { min: 0, max: 100 },
+  taxReducedPercent: { min: 0, max: 100 },
   returnWindowDays: { min: 0, max: 365, int: true },
   lowStockThreshold: { min: 0, max: 100_000, int: true },
   deliveryDays: { min: 0, max: 90, int: true },
@@ -497,8 +499,19 @@ router.get('/email-log', checkSchema({
   const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
   try {
     const total = (await client.query(`SELECT COUNT(*)::int AS n FROM email_log ${w}`, args)).rows[0].n;
-    const rows = (await client.query(`SELECT emailid, recipient, template, subject, status, error, createdat FROM email_log ${w} ORDER BY emailid DESC LIMIT ${limit} OFFSET ${offset}`, args)).rows;
+    const rows = (await client.query(`SELECT emailid, recipient, template, subject, status, error, createdat, attempts, next_retry_at, (payload IS NOT NULL) AS can_resend FROM email_log ${w} ORDER BY emailid DESC LIMIT ${limit} OFFSET ${offset}`, args)).rows;
     res.json({ page: page ?? 1, limit, total, emails: rows });
+  } catch (err) { fail(res, err); }
+});
+
+router.post('/email-log/:id/resend', checkSchema({ id: id() }), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  try {
+    const out = await resendEmail(matchedData(req).id);
+    if (out === 'unavailable') return res.status(409).json({ error: 'This email cannot be resent (it was sent already, or it is not an order email).' });
+    if (out === 'skipped') return res.status(409).json({ error: 'Email is not set up on this server, so nothing was sent.' });
+    if (out === 'failed') return res.status(502).json({ error: 'The mail server refused it again. See the error in the log.' });
+    res.json({ message: 'Sent' });
   } catch (err) { fail(res, err); }
 });
 

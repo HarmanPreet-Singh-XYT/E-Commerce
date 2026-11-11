@@ -6,13 +6,15 @@ const router = express.Router();
 /** Everything the client needs to build sitemap.xml: public, cheap, and free of any user data. */
 router.get('/seo/sitemap', async (_req, res) => {
   try {
-    const [products, categories, articles, sellers] = await Promise.all([
+    const [products, categories, articles, sellers, brands, collections] = await Promise.all([
       client.query(`SELECT productid, updatedat FROM products WHERE archived_at IS NULL ORDER BY productid`),
       client.query(`SELECT name, maincategory FROM categories ORDER BY maincategory, name`),
       client.query(`SELECT article_id, published_date FROM articles ORDER BY article_id`).catch(() => ({ rows: [] })),
       client.query(`SELECT s.seller_id FROM sellers s WHERE s.status = 'approved' AND EXISTS (SELECT 1 FROM products p WHERE p.seller_id = s.seller_id AND p.archived_at IS NULL) ORDER BY s.seller_id`),
+      client.query(`SELECT slug FROM brands b WHERE EXISTS (SELECT 1 FROM products p WHERE p.brandid = b.brandid AND p.archived_at IS NULL) ORDER BY slug`),
+      client.query(`SELECT slug FROM collections c WHERE c.active AND EXISTS (SELECT 1 FROM collection_products cp JOIN products p ON p.productid = cp.productid AND p.archived_at IS NULL WHERE cp.collectionid = c.collectionid) ORDER BY slug`),
     ]);
-    res.json({ products: products.rows, categories: categories.rows, articles: articles.rows, sellers: sellers.rows });
+    res.json({ products: products.rows, categories: categories.rows, articles: articles.rows, sellers: sellers.rows, brands: brands.rows, collections: collections.rows });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Internal Server Error' });

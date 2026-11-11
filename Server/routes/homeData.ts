@@ -88,7 +88,7 @@ router.get('/home/best-sellers',async(req:Request,res:Response)=>{
     }
 });
 const fetchProducts = async () => {
-    const query = `SELECT products.productid,products.title,categories.name AS category,categories.maincategory,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
+    const query = `SELECT products.productid,products.title,categories.name AS category,(SELECT b.name FROM brands b WHERE b.brandid = products.brandid) AS brand,categories.maincategory,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
     INNER JOIN categories ON products.categoryid = categories.categoryid 
     INNER JOIN productparams ON products.productid = productparams.productid
     WHERE products.archived_at IS NULL

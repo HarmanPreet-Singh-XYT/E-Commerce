@@ -107,11 +107,13 @@ const TEMPLATES: Record<EmailTemplate, (d: OrderEmailData) => { subject: string;
 
 export const renderTemplate = (template: EmailTemplate, data: OrderEmailData) => TEMPLATES[template](data);
 
-const logEmail = async (recipient: string, template: string, subject: string, status: 'sent' | 'failed' | 'skipped', error?: string) => {
+const logEmail = async (recipient: string, template: string, subject: string, status: 'sent' | 'failed' | 'skipped', error?: string, payload?: unknown) => {
   try {
+    // A failed (or skipped) email that can be rebuilt is queued for another try.
     await client.query(
-      `INSERT INTO email_log (recipient, template, subject, status, error) VALUES ($1,$2,$3,$4,$5)`,
-      [recipient, template, subject, status, error ?? null],
+      `INSERT INTO email_log (recipient, template, subject, status, error, payload, next_retry_at)
+       VALUES ($1,$2,$3,$4,$5,$6, CASE WHEN $4::varchar = 'failed' AND $6::jsonb IS NOT NULL THEN now() + interval '15 minutes' END)`,
+      [recipient, template, subject, status, error ?? null, payload === undefined ? null : JSON.stringify(payload)],
     );
   } catch (e) {
     console.error('email_log write failed', e);
@@ -122,8 +124,9 @@ const logEmail = async (recipient: string, template: string, subject: string, st
 export const sendTemplate = async (template: EmailTemplate, data: OrderEmailData): Promise<'sent' | 'failed' | 'skipped'> => {
   const { subject, html } = renderTemplate(template, data);
   const t = getTransport();
+  const payload = { template, data };
   if (!t) {
-    await logEmail(data.email, template, subject, 'skipped');
+    await logEmail(data.email, template, subject, 'skipped', undefined, payload);
     return 'skipped';
   }
   try {
@@ -134,9 +137,46 @@ export const sendTemplate = async (template: EmailTemplate, data: OrderEmailData
     await logEmail(data.email, template, subject, 'sent');
     return 'sent';
   } catch (err) {
-    await logEmail(data.email, template, subject, 'failed', (err as Error).message);
+    await logEmail(data.email, template, subject, 'failed', (err as Error).message, payload);
     return 'failed';
   }
+};
+
+export const MAX_EMAIL_ATTEMPTS = 5;
+
+/**
+ * Sends a logged order email again, on the same log row. Only emails that kept their payload can be resent
+ * (order emails); account and reminder emails are not, because they carry one-time codes and links.
+ */
+export const resendEmail = async (emailid: number): Promise<'sent' | 'failed' | 'skipped' | 'unavailable'> => {
+  const row = (await client.query(`SELECT emailid, status, payload, attempts FROM email_log WHERE emailid = $1`, [emailid])).rows[0];
+  if (!row || !row.payload?.template || row.status === 'sent') return 'unavailable';
+  const { subject, html } = renderTemplate(row.payload.template, row.payload.data);
+  const t = getTransport();
+  if (!t) return 'skipped';
+  try {
+    await t.sendMail({ from: `"${storeName()}" <${process.env.SMTP_USER}>`, to: row.payload.data.email, subject, html });
+    await client.query(`UPDATE email_log SET status = 'sent', error = NULL, attempts = attempts + 1, next_retry_at = NULL WHERE emailid = $1`, [emailid]);
+    return 'sent';
+  } catch (err) {
+    // Backs off 30 min, 1 h, 2 h, ... and stops after MAX_EMAIL_ATTEMPTS tries (an admin can still resend by hand).
+    await client.query(
+      `UPDATE email_log SET status = 'failed', error = $2, attempts = attempts + 1,
+              next_retry_at = CASE WHEN attempts + 1 < $3 THEN now() + make_interval(mins => 15 * (2 ^ attempts)::int) END WHERE emailid = $1`,
+      [emailid, (err as Error).message, MAX_EMAIL_ATTEMPTS]);
+    return 'failed';
+  }
+};
+
+/** Retries failed order emails whose wait is over. Returns how many went out. */
+export const retryFailedEmails = async (limit = 25): Promise<number> => {
+  if (!getTransport()) return 0;
+  const due = (await client.query(
+    `SELECT emailid FROM email_log WHERE status = 'failed' AND payload IS NOT NULL AND attempts < $2 AND next_retry_at <= now() ORDER BY next_retry_at LIMIT $1`,
+    [limit, MAX_EMAIL_ATTEMPTS])).rows;
+  let sent = 0;
+  for (const r of due) if ((await resendEmail(r.emailid)) === 'sent') sent++;
+  return sent;
 };
 
 /** "€42.75" and the rate, for an order paid in another currency; nothing for one paid in the store's own. */

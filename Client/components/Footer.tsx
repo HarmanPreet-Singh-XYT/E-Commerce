@@ -1,6 +1,7 @@
 import React from 'react'
 import { footerCategories, footerSections } from '@/app/data'
 import Link from 'next/link'
+import NewsletterForm from './NewsletterForm'
 const Footer = () => {
   return (
     <div className='bg-footerblack  w-screen flex flex-col'>
@@ -33,6 +34,7 @@ const Footer = () => {
                 </div>
             )}
         </div>
+        <div className='flex justify-center py-10 border-b border-b-silver'><NewsletterForm/></div>
         <div className='w-full h-50  gap-2 flex flex-col items-center mt-4 mb-16 lg:mb-0'>
             <img height={50} src='/assets/payment.png' alt='Accepted payment methods'/>
             <p className='text-silver font-semibold tracking-[2px] lg:pb-0'>Copyright &copy; Anon All Rights Reserved.</p>
