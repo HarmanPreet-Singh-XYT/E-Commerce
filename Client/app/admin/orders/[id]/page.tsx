@@ -74,11 +74,11 @@ export default function AdminOrderDetail() {
             </Card>
           )}
           <Card title="Items">
-            <table className="w-full text-sm"><tbody className="divide-y divide-gray-100">
+            <div className="overflow-x-auto"><table className="w-full text-sm"><tbody className="divide-y divide-gray-100">
               {d.items.map((i: any) => (
                 <tr key={i.productid}><td className="py-2">{i.title}</td><td className="text-gray-500">&times; {i.quantity}</td><td className="text-right">{money(Number(i.unit_price) * i.quantity)}</td></tr>
               ))}
-            </tbody></table>
+            </tbody></table></div>
             <dl className="mt-3 space-y-1 border-t border-gray-100 pt-3 text-sm">
               {[['Subtotal', o.subtotal], ['Discount', o.discount_amount ? -o.discount_amount : 0], ['Shipping', o.shippingcost],
                 ...(codFee > 0 ? [['Cash on delivery fee', codFee]] : []), ['Tax', o.tax_amount]].map(([k, v]) => (

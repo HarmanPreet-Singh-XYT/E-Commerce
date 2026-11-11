@@ -92,15 +92,15 @@ export default function AdminSeller() {
             <div className="sm:col-span-4"><Button disabled={d.balance.available <= 0}>{pay.viaStripe ? 'Pay through Stripe' : 'Record payout'}</Button><span className="ml-3 text-xs text-gray-500">{pay.viaStripe ? 'Moves the money to the seller’s Stripe account from the store’s Stripe balance.' : 'Pay the seller first (bank transfer, PayPal…), then record it here. This does not move any money by itself.'}</span></div>
           </form>
           <div className="mt-4">{d.payouts.length === 0 ? <p className="text-sm text-gray-500">No payouts yet.</p> : (
-            <table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">Date</th><th className="pr-4">Method</th><th className="pr-4">Reference</th><th className="text-right">Amount</th></tr></thead>
-              <tbody className="divide-y divide-gray-100">{d.payouts.map((p: any) => <tr key={p.payoutid}><td className="py-2 pr-4">{when(p.createdat)}</td><td className="pr-4">{p.method}</td><td className="pr-4 text-gray-600">{p.reference ?? '—'}{p.note ? ` · ${p.note}` : ''}</td><td className="text-right font-medium">{money(p.amount)}</td></tr>)}</tbody></table>
+            <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">Date</th><th className="pr-4">Method</th><th className="pr-4">Reference</th><th className="text-right">Amount</th></tr></thead>
+              <tbody className="divide-y divide-gray-100">{d.payouts.map((p: any) => <tr key={p.payoutid}><td className="py-2 pr-4">{when(p.createdat)}</td><td className="pr-4">{p.method}</td><td className="pr-4 text-gray-600">{p.reference ?? '—'}{p.note ? ` · ${p.note}` : ''}</td><td className="text-right font-medium">{money(p.amount)}</td></tr>)}</tbody></table></div>
           )}</div>
         </Card>
         <Card title="Recent items sold">
           {d.recent.length === 0 ? <Empty>No orders yet.</Empty> : (
-            <table className="w-full text-left text-sm"><tbody className="divide-y divide-gray-100">{d.recent.map((r: any, i: number) => (
+            <div className="overflow-x-auto"><table className="w-full text-left text-sm"><tbody className="divide-y divide-gray-100">{d.recent.map((r: any, i: number) => (
               <tr key={i}><td className="py-2 pr-4"><Link className="text-primary-700 hover:underline" href={`/admin/orders/${r.orderid}`}>#{r.orderid}</Link></td><td className="pr-4">{r.title} &times; {r.quantity}</td><td className="pr-4"><Badge value={r.fulfilment_status === 'Pending' ? 'Pending' : r.fulfilment_status} /></td><td className="text-right">{money(r.seller_earning)}</td></tr>
-            ))}</tbody></table>
+            ))}</tbody></table></div>
           )}
         </Card>
       </>}

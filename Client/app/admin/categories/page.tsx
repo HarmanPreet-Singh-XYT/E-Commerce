@@ -59,10 +59,10 @@ export default function AdminCategories() {
       </Card>
       {!cats ? <Empty>Loading&hellip;</Empty> : grouped.map(([m, list]) => (
         <Card key={m} title={m}>
-          <table className="w-full text-left text-sm">
+          <div className="overflow-x-auto"><table className="w-full text-left text-sm">
             <thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">Name</th><th className="pr-4">Products</th><th /></tr></thead>
             <tbody className="divide-y divide-gray-100">{list.map(c => <Row key={`${c.categoryid}-${c.name}`} c={c} reload={load} setMsg={setMsg} />)}</tbody>
-          </table>
+          </table></div>
         </Card>
       ))}
     </div>

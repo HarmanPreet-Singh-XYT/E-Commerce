@@ -70,10 +70,10 @@ export default function AdminCustomer() {
       </Card>
       <Card title={`Orders (${d.orders.length})`}>
         {d.orders.length === 0 ? <Empty>No orders yet.</Empty> : (
-          <table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">Order</th><th className="pr-4">Placed</th><th className="pr-4">Status</th><th className="text-right">Total</th></tr></thead>
+          <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">Order</th><th className="pr-4">Placed</th><th className="pr-4">Status</th><th className="text-right">Total</th></tr></thead>
             <tbody className="divide-y divide-gray-100">{d.orders.map((o: any) => (
               <tr key={o.orderid}><td className="py-2 pr-4"><Link className="text-primary-700 hover:underline" href={`/admin/orders/${o.orderid}`}>#{o.orderid}</Link></td><td className="pr-4">{when(o.createdat)}</td><td className="pr-4"><Badge value={o.orderstatus} /></td><td className="text-right">{money(o.totalamount)}</td></tr>
-            ))}</tbody></table>
+            ))}</tbody></table></div>
         )}
       </Card>
       <Card title="Addresses">

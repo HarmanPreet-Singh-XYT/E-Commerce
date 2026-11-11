@@ -13,8 +13,8 @@ export default function Newsletter() {
       {error && <Notice kind="error">{error}</Notice>}
       {!d ? <Empty>Loading&hellip;</Empty> : <>
         <Stat label="Subscribed" value={d.active} />
-        <Card>{d.subscribers.length === 0 ? <Empty>Nobody has subscribed yet.</Empty> : <table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-2">Email</th><th>Joined</th><th>Status</th></tr></thead>
-          <tbody className="divide-y divide-gray-100">{d.subscribers.map((s: any) => <tr key={s.subscriberid}><td className="py-2">{s.email}</td><td>{when(s.subscribed_at)}</td><td>{s.unsubscribed_at ? <Badge value="Cancelled" /> : <Badge value="Confirmed" />}</td></tr>)}</tbody></table>}</Card>
+        <Card>{d.subscribers.length === 0 ? <Empty>Nobody has subscribed yet.</Empty> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-2">Email</th><th>Joined</th><th>Status</th></tr></thead>
+          <tbody className="divide-y divide-gray-100">{d.subscribers.map((s: any) => <tr key={s.subscriberid}><td className="py-2">{s.email}</td><td>{when(s.subscribed_at)}</td><td>{s.unsubscribed_at ? <Badge value="Cancelled" /> : <Badge value="Confirmed" />}</td></tr>)}</tbody></table></div>}</Card>
       </>}
     </div>
   );

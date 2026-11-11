@@ -22,12 +22,12 @@ export default function SearchInsights() {
         <div className="grid gap-3 sm:grid-cols-3"><Stat label="Searches" value={d.searches} /><Stat label="Found nothing" value={d.empty} hint={d.searches ? `${Math.round((d.empty / d.searches) * 100)}% of searches` : undefined} /><Stat label="Different terms" value={d.terms} /></div>
         <div className="grid gap-4 lg:grid-cols-2">
           <Card title="Searches with no results">
-            {d.noResults.length === 0 ? <Empty>Every search found something.</Empty> : <table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-2">Term</th><th>Times</th><th>Last</th></tr></thead>
-              <tbody className="divide-y divide-gray-100">{d.noResults.map((r: any) => <tr key={r.term}><td className="py-2">{r.term}</td><td>{r.searches}</td><td>{when(r.last_seen)}</td></tr>)}</tbody></table>}
+            {d.noResults.length === 0 ? <Empty>Every search found something.</Empty> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-2">Term</th><th>Times</th><th>Last</th></tr></thead>
+              <tbody className="divide-y divide-gray-100">{d.noResults.map((r: any) => <tr key={r.term}><td className="py-2">{r.term}</td><td>{r.searches}</td><td>{when(r.last_seen)}</td></tr>)}</tbody></table></div>}
           </Card>
           <Card title="Most searched">
-            {d.top.length === 0 ? <Empty>No searches yet.</Empty> : <table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-2">Term</th><th>Times</th><th>Results</th></tr></thead>
-              <tbody className="divide-y divide-gray-100">{d.top.map((r: any) => <tr key={r.term}><td className="py-2">{r.term}</td><td>{r.searches}</td><td>{r.results}</td></tr>)}</tbody></table>}
+            {d.top.length === 0 ? <Empty>No searches yet.</Empty> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-2">Term</th><th>Times</th><th>Results</th></tr></thead>
+              <tbody className="divide-y divide-gray-100">{d.top.map((r: any) => <tr key={r.term}><td className="py-2">{r.term}</td><td>{r.searches}</td><td>{r.results}</td></tr>)}</tbody></table></div>}
           </Card>
         </div>
       </>}
