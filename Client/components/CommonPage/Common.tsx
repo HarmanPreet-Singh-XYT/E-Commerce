@@ -11,6 +11,8 @@ import { Provider } from 'react-redux'
 import { store } from '@/app/store'
 import Session from '../Session'
 import VerifyBanner from '../VerifyBanner'
+import AnnouncementBar from '../AnnouncementBar'
+import { CompareBar, CompareProvider } from '../Compare/CompareContext'
 import { CurrencyBoundary, CurrencyInit } from '../CurrencyProvider'
 interface ParentComponentProps {
   Component: React.ComponentType;
@@ -26,8 +28,12 @@ const Common: React.FC<ParentComponentProps> = ({Component}) => {
             <Menubar/>
             <CurrencyBoundary><Cart/><Favourite/></CurrencyBoundary>
             <VerifyBanner/>
-            <Navbar/>
-            <CurrencyBoundary><Component/></CurrencyBoundary>
+            <CompareProvider>
+              <AnnouncementBar/>
+              <Navbar/>
+              <CurrencyBoundary><Component/></CurrencyBoundary>
+              <CompareBar/>
+            </CompareProvider>
             <Footer/>
           </AppProvider>
         </MenuProvider>

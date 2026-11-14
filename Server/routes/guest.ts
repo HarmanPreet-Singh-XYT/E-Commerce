@@ -3,7 +3,7 @@ import { LIVE_ITEM } from '../lib/sql';
 import express, { Request, Response } from 'express';
 import { checkSchema, matchedData, validationResult } from 'express-validator';
 import { client } from '../data/DB';
-import { verifyTrackToken } from '../lib/auth';
+import { signTrackToken, verifyTrackToken } from '../lib/auth';
 import { startGuest } from '../lib/guest';
 import { cancelOrder, requestReturn } from '../lib/orders';
 import { toHttp } from '../lib/errors';
@@ -50,6 +50,40 @@ router.post('/guest/start', guestLimiter, guestSchema, async (req: Request, res:
     res.status(500).json({ error: 'Internal Server Error' });
   }
 });
+
+/**
+ * "Find my order" for guests who lost the link: order number plus the email or phone used at checkout.
+ * Deliberately vague on failure (same message whether the order exists or the contact is wrong) and rate-limited,
+ * so the endpoint cannot be used to enumerate orders. Only guest orders (contact_email set) are eligible.
+ */
+router.post('/track/lookup',
+  keyedLimiter(10, 60 * 60, req => `tracklookup:${req.ip ?? ''}`, 'Too many lookups. Please try again later.'),
+  checkSchema({
+    orderNumber: { in: ['body'], isInt: { options: { min: 1, max: 2_147_483_647 } }, toInt: true, errorMessage: 'Enter the order number from your confirmation email' },
+    contact: { in: ['body'], isString: true, trim: true, isLength: { options: { min: 3, max: 128 } }, errorMessage: 'Enter the email or phone number you used' },
+  }),
+  async (req: Request, res: Response) => {
+    if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Enter your order number and the email or phone you used' });
+    const { orderNumber, contact } = matchedData(req);
+    const email = String(contact).trim().toLowerCase();
+    const digits = String(contact).replace(/\D/g, '');
+    try {
+      const o = (await client.query(
+        `SELECT o.orderid, COALESCE(o.contact_email, u.email) AS email, u.mobile_number AS phone
+         FROM orders o JOIN users u ON u.userid = o.userid
+         WHERE o.orderid = $1 AND o.contact_email IS NOT NULL`, [orderNumber])).rows[0];
+      const emailMatches = !!o?.email && String(o.email).toLowerCase() === email;
+      const phoneMatches = digits.length >= 7 && String(o?.phone ?? '').replace(/\D/g, '') === digits;
+      if (!o || (!emailMatches && !phoneMatches)) {
+        // Same answer for "no such order" and "wrong contact": nothing to learn by guessing.
+        return res.status(404).json({ error: 'We could not find an order with those details.' });
+      }
+      res.setHeader('Cache-Control', 'no-store').json({ token: signTrackToken(o.orderid) });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Internal Server Error' });
+    }
+  });
 
 // Order status for guests, via the signed link in their email. No personal details beyond what they entered.
 router.get('/track/:token', async (req: Request, res: Response) => {

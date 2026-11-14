@@ -32,7 +32,7 @@ export default function ProductRules({ value, onChange, showTax }: { value: Rule
       {showTax && (
         <label className="text-sm text-gray-700">Tax class
           <select className={`${inputCls} mt-1 w-full`} value={value.taxClass} onChange={e => onChange({ ...value, taxClass: e.target.value })}>
-            <option value="standard">Standard rate</option><option value="reduced">Reduced rate</option><option value="zero">Zero-rated (no tax)</option>
+            <option value="standard">Standard rate</option><option value="reduced">Reduced rate</option><option value="zero">Zero-rated (no tax)</option><option value="exempt">Exempt (outside the tax system)</option>
           </select></label>
       )}
     </div>

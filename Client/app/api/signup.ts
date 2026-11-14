@@ -1,4 +1,5 @@
 "use server"
+import { cookies } from 'next/headers';
 import backendClient from '../../Helpers/backendClient';
 
 interface propForm{
@@ -13,7 +14,8 @@ interface propForm{
 
 export default async function signUpHandler({ userName, email, password, mobile_number, dob, form_token, hp_extra }:propForm,promotional:boolean) {
   try {
-    const response = await backendClient.post(`/api/user/signup/${promotional}`, { userName, email, password, mobile_number, dob, form_token, hp_extra });
+    const referralCode = (await cookies()).get('ref_code')?.value?.slice(0, 16);
+    const response = await backendClient.post(`/api/user/signup/${promotional}`, { userName, email, password, mobile_number, dob, form_token, hp_extra, referralCode });
     return { status: response.status, data: response.data };
   } catch (error: any) {
     if (error.response) {

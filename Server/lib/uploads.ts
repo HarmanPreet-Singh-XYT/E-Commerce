@@ -13,18 +13,20 @@ import { keyedLimiter } from '../middleware/rateLimit';
  * previews are made alongside. The database stores one short `/uploads/<id>.webp` reference; the other sizes are found by name.
  */
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+export const UPLOAD_IMAGE_REF = /^\/uploads\/[a-f0-9]{32}\.(jpg|png|gif|webp)$/;
 /** DISABLE_UPLOADS=true turns off picking files from a computer everywhere: only pasted links work. Pictures already uploaded keep being served. */
 export const uploadsDisabled = (): boolean => /^(1|true|yes|on)$/i.test((process.env.DISABLE_UPLOADS ?? '').trim());
 export const UPLOADS_OFF_MESSAGE = 'Image uploads are turned off on this store. Paste a link to the image instead.';
 export { uploadDir };
-export const UPLOAD_REF = /^\/uploads\/[a-f0-9]{32}\.(jpg|png|gif|webp)$/;
-export const UPLOAD_NAME = /^[a-f0-9]{32}(_w400|_w800|_og)?\.(jpg|png|gif|webp)$/;
+export const UPLOAD_REF = /^\/uploads\/[a-f0-9]{32}\.(jpg|png|gif|webp|pdf)$/;
+export const UPLOAD_NAME = /^[a-f0-9]{32}(_w400|_w800|_og)?\.(jpg|png|gif|webp|pdf)$/;
 /** Largest edge of the stored picture, and the widths of the smaller copies served to listings and thumbnails. */
 export const FULL_EDGE = 2000;
 export const WIDTHS = [400, 800] as const;
 export const OG_SIZE = { width: 1200, height: 630 } as const;
 const MAX_PIXELS = 40_000_000; // refuses decompression bombs: a tiny file that unpacks to gigabytes
-export const CONTENT_TYPES: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' };
+export const CONTENT_TYPES: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf' };
 
 /** JPEG, PNG, GIF and WebP only. SVG is deliberately left out: it can carry scripts. */
 export const detectImage = (b: Buffer): 'jpg' | 'png' | 'gif' | 'webp' | null => {
@@ -39,7 +41,7 @@ export const detectImage = (b: Buffer): 'jpg' | 'png' | 'gif' | 'webp' | null =>
 /** What an image link may be: a file uploaded here, or a full http(s) link to one hosted elsewhere. */
 export const isImageRef = (v: unknown): boolean => {
   if (typeof v !== 'string' || v.length > 255) return false;
-  if (UPLOAD_REF.test(v)) return true;
+  if (UPLOAD_IMAGE_REF.test(v)) return true;
   try { const u = new URL(v); return u.protocol === 'http:' || u.protocol === 'https:'; } catch { return false; }
 };
 export const IMAGE_REF_MESSAGE = 'Upload an image, or use a full http(s) link';
@@ -69,6 +71,34 @@ export const saveImage = async (buf: Buffer): Promise<{ url: string; width: numb
   }
   return { url: `/uploads/${id}.webp`, width: out.width, height: out.height };
 };
+
+/** Saves a PDF document for an onboarding answer. Served as an attachment, never rendered inline. */
+export const saveDocument = async (buf: Buffer): Promise<{ url: string }> => {
+  if (buf.length < 5 || buf.subarray(0, 5).toString('latin1') !== '%PDF-') throw Object.assign(new Error('Unsupported document'), { status: 415 });
+  const id = randomBytes(16).toString('hex');
+  await getStorage().put(`${id}.pdf`, buf, 'application/pdf');
+  return { url: `/uploads/${id}.pdf` };
+};
+
+const tooBigDocument = (req: Request, res: Response, next: NextFunction) =>
+  Number(req.headers['content-length'] ?? 0) > MAX_DOCUMENT_BYTES ? res.status(413).json({ error: 'Documents can be at most 10 MB.' }) : next();
+const rawDocument = express.raw({ type: ['application/pdf'], limit: MAX_DOCUMENT_BYTES });
+
+/** POST with PDF bytes. Mount behind authentication like the image upload. */
+export const documentHandlers = [
+  (_req: Request, res: Response, next: NextFunction) => (uploadsDisabled() ? res.status(403).json({ error: UPLOADS_OFF_MESSAGE, code: 'UPLOADS_DISABLED' }) : next()),
+  keyedLimiter(20, 60 * 60, req => (req.userId ? `document:${req.userId}` : undefined), 'Too many uploads. Please try again later.'),
+  tooBigDocument, rawDocument,
+  async (req: Request, res: Response) => {
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(415).json({ error: 'Send a PDF.' });
+    try { res.status(201).json(await saveDocument(req.body)); }
+    catch (err: any) {
+      if (err.status === 415) return res.status(415).json({ error: 'That file is not a readable PDF.' });
+      console.error(err);
+      res.status(500).json({ error: 'Could not save the document.' });
+    }
+  },
+];
 
 /** Deletes an uploaded file once nothing in the catalogue points at it any more. Best effort: a leftover file is harmless. */
 export const removeUploadIfOrphan = async (ref: string | null | undefined): Promise<void> => {
@@ -116,6 +146,7 @@ export const serveUpload = async (req: Request, res: Response) => {
     const stored = await storage.read(file);
     if (!stored) return res.status(404).json({ error: 'Not found' });
     res.set({ 'Content-Type': CONTENT_TYPES[file.split('.').pop() as string], 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'cross-origin' });
+    if (file.endsWith('.pdf')) res.set('Content-Disposition', 'attachment; filename="document.pdf"');
     if (Buffer.isBuffer(stored.body)) return void res.end(stored.body);
     if (stored.length) res.set('Content-Length', String(stored.length));
     stored.body.on('error', () => res.destroy()).pipe(res);

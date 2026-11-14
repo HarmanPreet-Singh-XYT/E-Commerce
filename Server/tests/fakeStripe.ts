@@ -59,6 +59,21 @@ export const fakeStripe = {
       return { id: `tr_test_${store.transfers.length}`, ...params };
     }),
   },
+  checkout: {
+    sessions: {
+      create: vi.fn(async (params: any) => {
+        const id = `cs_test_${++store.seq}`;
+        return { id, url: `https://checkout.stripe.test/${id}`, subscription: `sub_test_${store.seq}`, customer: params.customer, metadata: params.metadata ?? {}, mode: params.mode };
+      }),
+    },
+  },
+  subscriptions: {
+    retrieve: vi.fn(async (id: string) => ({ id, status: 'active', current_period_end: Math.floor(Date.now() / 1000) + 30 * 86_400, metadata: {}, cancel_at_period_end: false })),
+    update: vi.fn(async (id: string, params: any) => ({ id, ...params })),
+  },
+  billingPortal: {
+    sessions: { create: vi.fn(async (_params: any) => ({ url: 'https://billing.stripe.test/session' })) },
+  },
   webhooks: real.webhooks,
   paymentIntents: {
     create: vi.fn(async (params: any) => {
@@ -97,6 +112,10 @@ export const resetStripe = () => {
   store.customers.clear();
   store.paymentMethods.clear();
   store.failCustomerSessions = false;
+  fakeStripe.checkout.sessions.create.mockClear();
+  fakeStripe.subscriptions.retrieve.mockClear();
+  fakeStripe.subscriptions.update.mockClear();
+  fakeStripe.billingPortal.sessions.create.mockClear();
   fakeStripe.paymentIntents.create.mockClear();
   fakeStripe.paymentIntents.retrieve.mockClear();
   fakeStripe.customers.create.mockClear();

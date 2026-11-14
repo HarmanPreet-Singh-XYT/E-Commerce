@@ -3,17 +3,19 @@ import { displayCtx, formatCtx, presentLines, presentPricing } from '@/Helpers/p
 import CurrencyNotice from './CurrencyNotice';
 import { selectedCode } from '@/Helpers/currencyStore';
 import Link from 'next/link';
-import React,{useLayoutEffect,useState,useRef} from 'react'
+import React,{useEffect,useLayoutEffect,useState,useRef} from 'react'
 import userData from '@/controllers/userData';
 import useAuth from '@/controllers/Authentication';
 import { useApp } from '@/Helpers/AccountDialog';
 import Loading from '../Loading';
 import { useRouter } from 'next/navigation';
 import { paymentGatewayCartHandler, checkoutCartProductDataHandler, cartCashCheckoutHandler, quoteHandler} from '@/app/api/paymentSystem';
+import { fetchShippingOptions } from '@/app/api/storefront';
 import useCoupon from './useCoupon';
 import { GiftCardField, GiftCardSummary } from './GiftCardField';
 import { loadStripe } from "@stripe/stripe-js";
 import { Elements } from "@stripe/react-stripe-js";
+import { trackBeginCheckout, trackAddPaymentInfo, type CartLine } from '@/Helpers/analytics';
 import CheckoutForm from "./CartCheckoutForm";
 import AddressPicker, { type PickableAddress } from './AddressPicker';
 import { Description, Dialog, DialogPanel, DialogTitle } from '@headlessui/react'
@@ -63,6 +65,11 @@ const CartCheckout = () => {
     const found = useRef(false);
     const [onlinePayment, setonlinePayment] = useState(true);
     const [allAddresses, setAllAddresses] = useState<PickableAddress[]>([]);
+    const [shipCountry, setShipCountry] = useState('');
+    const [shipOptions, setShipOptions] = useState<any[]>([]);
+    const [shipFallback, setShipFallback] = useState<any>(null);
+    const [serviceId, setServiceId] = useState<number|null>(null);
+    const serviceIdRef = useRef<number|null>(null);
     const router = useRouter();
     const dataVar = useRef<ProductDetails[]>([]);
     const data = dataVar.current
@@ -87,7 +94,7 @@ const CartCheckout = () => {
         is_default:true
     });
     const cp = useCoupon(
-        (code, giftCode, method) => quoteHandler({userid: genUserData.current.userID, method, couponCode: code, giftCardCode: giftCode}),
+        (code, giftCode, method) => quoteHandler({userid: genUserData.current.userID, method, couponCode: code, giftCardCode: giftCode, shippingServiceId: serviceIdRef.current}),
         () => { paymentGateway(genUserData.current.userID); }
     );
     const shipping = cp.pricing ? cp.pricing.shipping : data.reduce((sum, item) => (sum + (item.shippingcost*item.quantity)), 0);
@@ -145,6 +152,7 @@ const CartCheckout = () => {
         if(sessionCheck.data != undefined) genUserData.current = sessionCheck.data;
         if(userDataCheck.addresses != undefined && userDataCheck.addresses.length > 0) userDataCheck.addresses.map((each: Address)=>{if(each.is_default) genUserAddress.current=each});
         if(genUserAddress.current.addressID === 0){ setdialogType('defaultAddressRequired');setloading(false);return}
+        setShipCountry(genUserAddress.current.country);
         paymentGateway(genUserData.current.userID);
         cp.refresh('card');
         loading && setloading(false);
@@ -152,21 +160,55 @@ const CartCheckout = () => {
         router.push('/sign-in?next=/cart-checkout');
       }
     }
+    // Delivery services for the destination. A country with no services falls back to the single configured rate.
+    useEffect(() => {
+      if (!shipCountry) return;
+      let live = true;
+      const subtotal = data.reduce((n, item) => n + parseFloat(item.discount) * item.quantity, 0);
+      fetchShippingOptions(shipCountry, subtotal).then(r => {
+        if (!live || r.status !== 200) return;
+        const list = r.data.services ?? [];
+        setShipOptions(list);
+        setShipFallback(list.length ? null : (r.data.fallback ?? null));
+        if (list.length && serviceIdRef.current === null) {
+          serviceIdRef.current = list[0].serviceid;
+          setServiceId(list[0].serviceid);
+          paymentGateway(genUserData.current.userID);
+          cp.refresh('card');
+        }
+      });
+      return () => { live = false; };
+    }, [shipCountry]);
     async function paymentGateway(userID:number){
         !loading && setloading(true);
         // A gift card that covers the whole order needs no card payment, so there is nothing to start.
-        const ClientS: {clientSecret:string,customerSessionClientSecret?:string,error?:string} = cp.coveredRef.current ? {clientSecret:''} : await paymentGatewayCartHandler(userID,cp.couponRef.current,cp.giftRef.current,selectedCode());
+        const ClientS: {clientSecret:string,customerSessionClientSecret?:string,error?:string} = cp.coveredRef.current ? {clientSecret:''} : await paymentGatewayCartHandler(userID,cp.couponRef.current,cp.giftRef.current,selectedCode(),serviceIdRef.current);
         // Say why card payment is unavailable (out of stock, bad coupon...) instead of showing an empty payment area.
         setCardError(ClientS.error ?? null);
         setClientSecret(ClientS.clientSecret);
         setCustomerSessionClientSecret(ClientS.customerSessionClientSecret);
         setloading(false);
     }
+    // The pixel calls want the basket as products, not the cart rows this page renders.
+    const analyticsLines = (): CartLine[] => data.map((item, i) => ({
+        productid: (item as any).productid ?? i, title: item.title,
+        price: parseFloat(item.discount) || 0, quantity: item.quantity,
+        colorid: (item as any).colorid ?? null, sizeid: (item as any).sizeid ?? null,
+    }));
+    const basketValue = () => data.reduce((n, item) => n + (parseFloat(item.discount) || 0) * item.quantity, 0);
+    // Once per visit to this page, say the basket reached checkout. Keyed on the cart's
+    // contents so a re-render (shipping rate refresh, coupon) doesn't report it again.
+    const beginTracked = useRef(false);
+    useEffect(() => {
+        if (beginTracked.current || !dataChecked.current || data.length === 0) return;
+        beginTracked.current = true;
+        trackBeginCheckout(analyticsLines(), basketValue(), undefined, cp.couponRef.current ?? undefined);
+    }, [data.length]);
     async function createOrder(e:any){
         e.preventDefault();
         setOrderError(null);
         setloading(true);
-        const createOrder = await cartCashCheckoutHandler(genUserData.current.userID,cp.couponRef.current,cp.giftRef.current,cp.coveredRef.current,selectedCode())
+        const createOrder = await cartCashCheckoutHandler(genUserData.current.userID,cp.couponRef.current,cp.giftRef.current,cp.coveredRef.current,selectedCode(),serviceIdRef.current)
         switch (createOrder.status) {
             case 200:
                 setloading(false);
@@ -354,6 +396,29 @@ const CartCheckout = () => {
             </div>
             </div>
 
+            {shipOptions.length > 0 && (
+            <div className="space-y-4">
+              <h3 className="text-xl font-semibold text-gray-900">Delivery method</h3>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                {shipOptions.map((o: any) => (
+                  <div key={o.serviceid} className={`rounded-lg border p-4 ps-4 ${serviceId === o.serviceid ? 'border-primary-600 bg-primary-50' : 'border-gray-200 bg-gray-50'}`}>
+                    <div className="flex items-start">
+                      <input type="radio" id={`ship-${o.serviceid}`} name="delivery-method" className="mt-1 h-4 w-4 border-gray-300 text-primary-700 focus:ring-2 focus:ring-primary-600" checked={serviceId === o.serviceid} onChange={() => { serviceIdRef.current = o.serviceid; setServiceId(o.serviceid); if (onlinePayment) { paymentGateway(genUserData.current.userID); cp.refresh('card'); } else cp.refresh('cod'); }} />
+                      <label htmlFor={`ship-${o.serviceid}`} className="ms-4 text-sm">
+                        <span className="font-medium leading-none text-gray-900">{o.price === 0 ? 'Free' : money(o.price)} · {o.name}</span>
+                        <p className="mt-1 text-xs text-gray-500">Arrives in {o.minDays}–{o.maxDays} days</p>
+                        {o.freeOver !== null && <p className="text-xs text-gray-500">Free over {money(o.freeOver)}</p>}
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            )}
+            {shipOptions.length === 0 && shipFallback && (
+              <p className="text-sm text-gray-600">Delivery: <span className="font-medium">{shipFallback.name}</span>{shipFallback.price === 0 ? ' (free)' : ` · ${money(shipFallback.price)}`}</p>
+            )}
+
             {/* <div className="space-y-4">
             <h3 className="text-xl font-semibold text-gray-900">Delivery Methods</h3> */}
 
@@ -458,10 +523,26 @@ const CartCheckout = () => {
                     <dd className="text-base font-medium text-gray-900">{view ? show(view.tax) : money(cp.pricing.tax.toFixed(2))}</dd>
                     </dl>}
 
+                    {cp.pricing && cp.pricing.pointsDiscount > 0 && <dl className="flex items-center justify-between gap-4 py-3">
+                    <dt className="text-base font-normal text-gray-500">Loyalty points</dt>
+                    <dd className="text-base font-medium text-green-500">-{money(cp.pricing.pointsDiscount)}</dd>
+                    </dl>}
+
+                    {cp.pricing && cp.pricing.storeCredit > 0 && <dl className="flex items-center justify-between gap-4 py-3">
+                    <dt className="text-base font-normal text-gray-500">Store credit</dt>
+                    <dd className="text-base font-medium text-green-500">-{money(cp.pricing.storeCredit)}</dd>
+                    </dl>}
+
                     <dl className="flex items-center justify-between gap-4 py-3">
                     <dt className="text-base font-bold text-gray-900">Total</dt>
                     <dd className="text-base font-bold text-gray-900">{view ? show(view.total) : money(formattedTotalAmount)}</dd>
                     </dl>
+                    {cp.pricing && cp.pricing.total - cp.pricing.due - cp.pricing.giftCard - (cp.pricing.storeCredit ?? 0) > 0.004 && (
+                      <dl className="flex items-center justify-between gap-4 py-3">
+                        <dt className="text-base font-normal text-gray-500">Pre-order balance due later</dt>
+                        <dd className="text-base font-medium text-gray-900">{money(cp.pricing.total - cp.pricing.due - cp.pricing.giftCard - (cp.pricing.storeCredit ?? 0))}</dd>
+                      </dl>
+                    )}
                     <GiftCardSummary cp={cp} />
                 </div>
             </div>
@@ -474,7 +555,7 @@ const CartCheckout = () => {
             <div id='payment-integration' className={`payment-integration`}>
                 {(clientSecret && onlinePayment && !cp.covered) && (
                     <Elements key={clientSecret} options={options} stripe={stripePromise}>
-                    <CheckoutForm orderID={orderID.current} userID={genUserData.current.userID}/>
+                    <CheckoutForm orderID={orderID.current} userID={genUserData.current.userID} onPaymentInfo={() => trackAddPaymentInfo(analyticsLines(), basketValue(), undefined, cp.couponRef.current ?? undefined)}/>
                     </Elements>
                 )}
             </div>

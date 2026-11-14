@@ -196,12 +196,14 @@ export async function adminSeller(id: number) { return adminRequest('get', `/sel
 export async function adminSetSellerStatus(id: number, status: 'approved' | 'rejected' | 'suspended', note?: string) { return adminRequest('post', `/sellers/${id}/status`, { status, note }); }
 export async function adminSetSellerCommission(id: number, commission_percent: number | null) { return adminRequest('put', `/sellers/${id}/commission`, { commission_percent }); }
 export async function adminRecordPayout(id: number, p: { amount: number; method?: string; viaStripe?: boolean; reference?: string; note?: string }) { return adminRequest('post', `/sellers/${id}/payouts`, p); }
+export async function adminRecordClawback(id: number, p: { amount: number; note?: string }) { return adminRequest('post', `/sellers/${id}/clawbacks`, p); }
 
 // ---- completing create / read / update / delete
 export async function adminDeleteProduct(id: number) { return adminRequest('delete', `/products/${id}`); }
 export async function adminUpdateImage(imageId: number, alt: string) { return adminRequest('patch', `/images/${imageId}`, { alt }); }
 export async function adminFixTracking(orderId: number, trackingnumber: string, carrier?: string) { return adminRequest('patch', `/orders/${orderId}/tracking`, { trackingnumber, carrier }); }
 export async function adminAddOrderNote(orderId: number, note: string) { return adminRequest('post', `/orders/${orderId}/notes`, { note }); }
+export async function adminUpdateConsignment(id: number, body: { status?: string; carrier?: string | null; trackingnumber?: string | null }) { return adminRequest('patch', `/consignments/${id}`, body); }
 export async function adminDeleteOrderNote(orderId: number, historyId: number) { return adminRequest('delete', `/orders/${orderId}/notes/${historyId}`); }
 export async function adminUnassignCoupon(couponId: number, userId: number) { return adminRequest('delete', `/coupons/${couponId}/assign/${userId}`); }
 export async function adminDeleteGiftCard(id: number) { return adminRequest('delete', `/gift-cards/${id}`); }
@@ -222,6 +224,124 @@ export async function adminCurrencies() { return adminRequest('get', '/currencie
 export async function adminUpdateCurrency(code: string, d: { rate?: number; enabled?: boolean; name?: string }) { return adminRequest('put', `/currencies/${code}`, d); }
 export async function adminAddCurrency(d: { code: string; name: string; rate: number; decimals: 0 | 2 }) { return adminRequest('post', '/currencies', d); }
 export async function adminRefreshRates() { return adminRequest('post', '/currencies/refresh', {}); }
+
+// ---- delivery services (tiers per country)
+export async function adminShippingServices() { return adminRequest('get', '/shipping-services'); }
+export async function adminCreateShippingService(body: { country: string; name: string; rate: number; minDays?: number; maxDays?: number; freeOver?: number | null; active?: boolean; sortOrder?: number }) { return adminRequest('post', '/shipping-services', body); }
+export async function adminUpdateShippingService(id: number, body: Record<string, unknown>) { return adminRequest('patch', `/shipping-services/${id}`, body); }
+export async function adminDeleteShippingService(id: number) { return adminRequest('delete', `/shipping-services/${id}`); }
+
+// ---- review replies
+export async function adminReplyReview(id: number, reply: string) { return adminRequest('post', `/reviews/${id}/reply`, { reply }); }
+
+// ---- product specifications (replace the whole list)
+export async function adminSaveSpecs(id: number, specs: { group?: string; label: string; value: string }[]) { return adminRequest('put', `/products/${id}/specs`, { specs }); }
+
+// ---- finance
+export async function adminFinanceOverview(from?: string, to?: string) { return adminRequest('get', `/finance/overview${qs({ from, to })}`); }
+export async function adminFinanceExpenses(page = 1) { return adminRequest('get', `/finance/expenses${qs({ page })}`); }
+export async function adminCreateExpense(body: { category: string; description?: string; amount: number; spentOn?: string }) { return adminRequest('post', '/finance/expenses', body); }
+export async function adminUpdateExpense(id: number, body: Record<string, unknown>) { return adminRequest('patch', `/finance/expenses/${id}`, body); }
+export async function adminDeleteExpense(id: number) { return adminRequest('delete', `/finance/expenses/${id}`); }
+export async function adminReceivables() { return adminRequest('get', '/finance/receivables'); }
+export async function adminTransactions(p: { page?: number; q?: string; method?: string } = {}) { return adminRequest('get', `/payments/transactions${qs(p)}`); }
+export async function adminFinanceReports(from?: string, to?: string) { return adminRequest('get', `/finance/reports${qs({ from, to })}`); }
+export async function adminFinanceInventory() { return adminRequest('get', '/finance/inventory'); }
+export async function adminAbandonedCheckouts() { return adminRequest('get', '/abandoned-checkouts'); }
+export async function adminDismissAbandoned(id: number) { return adminRequest('post', `/abandoned-checkouts/${id}/dismiss`, {}); }
+export async function adminRemindAbandoned(id: number) { return adminRequest('post', `/abandoned-checkouts/${id}/remind`, {}); }
+
+// ---- inventory identifiers, cost and channels
+export async function adminSaveInventory(id: number, body: Record<string, unknown>) { return adminRequest('patch', `/products/${id}/inventory`, body); }
+
+// ---- locations, stock levels and transfers
+export async function adminLocations() { return adminRequest('get', '/locations'); }
+export async function adminCreateLocation(body: { name: string; address?: string; isDefault?: boolean }) { return adminRequest('post', '/locations', body); }
+export async function adminUpdateLocation(id: number, body: Record<string, unknown>) { return adminRequest('patch', `/locations/${id}`, body); }
+export async function adminDeleteLocation(id: number) { return adminRequest('delete', `/locations/${id}`); }
+export async function adminInventoryList(p: { q?: string; location?: number } = {}) { return adminRequest('get', `/inventory${qs(p)}`); }
+export async function adminSetInventoryLevel(productid: number, locationid: number, stock: number) { return adminRequest('put', '/inventory/level', { productid, locationid, stock }); }
+export async function adminTransfers() { return adminRequest('get', '/transfers'); }
+export async function adminCreateTransfer(body: { fromLocationId: number; toLocationId: number; note?: string; items: { productid: number; quantity: number }[] }) { return adminRequest('post', '/transfers', body); }
+export async function adminSetTransferStatus(id: number, status: string) { return adminRequest('patch', `/transfers/${id}/status`, { status }); }
+export async function adminVariantPresets() { return adminRequest('get', '/variant-presets'); }
+export async function adminPreorders() { return adminRequest('get', '/preorders'); }
+export async function adminMarkBalancePaid(orderId: number) { return adminRequest('post', `/orders/${orderId}/balance-paid`, {}); }
+export async function adminQuotes(status?: string) { return adminRequest('get', `/quotes${qs({ status })}`); }
+export async function adminUpdateQuote(id: number, body: { status?: string; offeredPrice?: number | null; note?: string }) { return adminRequest('patch', `/quotes/${id}`, body); }
+export async function adminInvoiceSettings() { return adminRequest('get', '/invoice-settings'); }
+export async function adminSaveInvoiceSettings(body: { header?: string | null; footer?: string | null; accent?: string; showTaxId?: boolean }) { return adminRequest('put', '/invoice-settings', body); }
+export async function adminCreateVariantPreset(body: { kind: 'color' | 'size'; name: string; value?: string }) { return adminRequest('post', '/variant-presets', body); }
+export async function adminDeleteVariantPreset(id: number) { return adminRequest('delete', `/variant-presets/${id}`); }
+
+// ---- phase 3: plans, onboarding, capabilities, settlements, staff
+export async function adminVendorPlans() { return adminRequest('get', '/vendor-plans'); }
+export async function adminCreateVendorPlan(body: Record<string, unknown>) { return adminRequest('post', '/vendor-plans', body); }
+export async function adminUpdateVendorPlan(id: number, body: Record<string, unknown>) { return adminRequest('patch', `/vendor-plans/${id}`, body); }
+export async function adminDeleteVendorPlan(id: number) { return adminRequest('delete', `/vendor-plans/${id}`); }
+export async function adminVendorSubscriptions() { return adminRequest('get', '/vendor-subscriptions'); }
+export async function adminSetSellerPlan(id: number, body: { planid: number | null; status?: string; trialEnds?: string; currentPeriodEnd?: string }) { return adminRequest('put', `/sellers/${id}/plan`, body); }
+export async function adminOnboardingSteps() { return adminRequest('get', '/onboarding-steps'); }
+export async function adminCreateOnboardingStep(body: Record<string, unknown>) { return adminRequest('post', '/onboarding-steps', body); }
+export async function adminUpdateOnboardingStep(id: number, body: Record<string, unknown>) { return adminRequest('patch', `/onboarding-steps/${id}`, body); }
+export async function adminDeleteOnboardingStep(id: number) { return adminRequest('delete', `/onboarding-steps/${id}`); }
+export async function adminAccessRequests(status?: string) { return adminRequest('get', `/access-requests${qs({ status })}`); }
+export async function adminDecideAccessRequest(id: number, status: 'approved' | 'rejected') { return adminRequest('post', `/access-requests/${id}/decision`, { status }); }
+export async function adminSetSellerCapability(id: number, capability: string, enabled: boolean) { return adminRequest('patch', `/sellers/${id}/capabilities`, { capability, enabled }); }
+export async function adminSellerCapabilities(id: number) { return adminRequest('get', `/sellers/${id}/capabilities`); }
+export async function adminSettlements() { return adminRequest('get', '/settlements'); }
+export async function adminCreateSettlement(body: { from: string; to: string }) { return adminRequest('post', '/settlements', body); }
+export async function adminSettlement(id: number) { return adminRequest('get', `/settlements/${id}`); }
+export async function adminSetSettlementStatus(id: number, status: 'paid' | 'cancelled', viaStripe = false) { return adminRequest('patch', `/settlements/${id}/status`, { status, viaStripe }); }
+export async function adminStaffList() { return adminRequest('get', '/staff'); }
+export async function adminAddStaff(body: { email: string; department?: string; permissions?: Record<string, boolean>; posAccess?: boolean }) { return adminRequest('post', '/staff', body); }
+export async function adminUpdateStaff(userid: number, body: Record<string, unknown>) { return adminRequest('patch', `/staff/${userid}`, body); }
+export async function adminDeleteStaff(userid: number) { return adminRequest('delete', `/staff/${userid}`); }
+
+// ---- affiliates
+export async function adminAffiliates(status?: string) { return adminRequest('get', `/affiliates${qs({ status })}`); }
+export async function adminAffiliate(id: number) { return adminRequest('get', `/affiliates/${id}`); }
+export async function adminDecideAffiliate(id: number, body: { status: 'approved' | 'rejected' | 'suspended'; note?: string; commission_percent?: number }) { return adminRequest('post', `/affiliates/${id}/decision`, body); }
+export async function adminSetAffiliateCommission(id: number, commission_percent: number | null) { return adminRequest('put', `/affiliates/${id}/commission`, { commission_percent }); }
+export async function adminApproveAffiliateConversions(id: number) { return adminRequest('post', `/affiliates/${id}/approve-conversions`, {}); }
+export async function adminPayAffiliate(id: number, body: { method: string; reference?: string; note?: string }) { return adminRequest('post', `/affiliates/${id}/payouts`, body); }
+
+// ---- loyalty
+export async function adminLoyalty() { return adminRequest('get', '/loyalty'); }
+export async function adminSaveLoyalty(body: Record<string, number>) { return adminRequest('put', '/loyalty', body); }
+
+// ---- campaign banners
+export async function adminCampaigns() { return adminRequest('get', '/campaigns'); }
+export async function adminCreateCampaign(body: Record<string, unknown>) { return adminRequest('post', '/campaigns', body); }
+export async function adminUpdateCampaign(id: number, body: Record<string, unknown>) { return adminRequest('patch', `/campaigns/${id}`, body); }
+export async function adminDeleteCampaign(id: number) { return adminRequest('delete', `/campaigns/${id}`); }
+
+// ---- riders and dispatch
+export async function adminRiders(status?: string) { return adminRequest('get', `/riders${qs({ status })}`); }
+export async function adminDecideRider(id: number, status: 'approved' | 'rejected' | 'suspended', note?: string) { return adminRequest('post', `/riders/${id}/decision`, { status, note }); }
+export async function adminZones() { return adminRequest('get', '/delivery-zones'); }
+export async function adminCreateZone(body: Record<string, unknown>) { return adminRequest('post', '/delivery-zones', body); }
+export async function adminSetZoneActive(id: number, active: boolean) { return adminRequest('patch', `/delivery-zones/${id}`, { active }); }
+export async function adminDeleteZone(id: number) { return adminRequest('delete', `/delivery-zones/${id}`); }
+export async function adminDispatch() { return adminRequest('get', '/dispatch'); }
+export async function adminAssignDelivery(body: { orderid: number; rider_id: number; zone_id?: number }) { return adminRequest('post', '/dispatch', body); }
+export async function adminUpdateAssignment(id: number, body: { status: 'assigned' | 'picked_up' | 'delivered' | 'failed'; cash_collected?: number; note?: string }) { return adminRequest('patch', `/assignments/${id}`, body); }
+
+// ---- point of sale
+export async function adminPosProducts(q = '') { return adminRequest('get', `/pos/products${qs({ q })}`); }
+export async function adminPosCustomers(q = '') { return adminRequest('get', `/pos/customers${qs({ q })}`); }
+export async function adminPosSale(body: { payment_method: 'cash' | 'card' | 'transfer'; customer_userid?: number; note?: string; items: { productid: number; quantity: number }[] }) { return adminRequest('post', '/pos/sale', body); }
+export async function adminPosSales() { return adminRequest('get', '/pos/sales'); }
+
+// ---- notifications, AI, social inbox
+export async function adminNotifications() { return adminRequest('get', '/notifications'); }
+export async function adminSetNotification(event: string, channel: string, enabled: boolean) { return adminRequest('put', '/notifications', { event, channel, enabled }); }
+export async function adminMarkNotifications(notificationid?: number) { return adminRequest('post', '/notifications/read', notificationid ? { notificationid } : {}); }
+export async function adminAi() { return adminRequest('get', '/ai'); }
+export async function adminAiGenerate(prompt: string, kind: string) { return adminRequest('post', '/ai/generate', { prompt, kind }); }
+export async function adminChannels(channel?: string) { return adminRequest('get', `/channels${qs({ channel })}`); }
+export async function adminSetChannelHandled(id: number, handled: boolean) { return adminRequest('patch', `/channels/${id}`, { handled }); }
+export async function adminReplyChannel(id: number, body: string) { return adminRequest('post', `/channels/${id}/reply`, { body }); }
 
 // ---- brands, collections, search insights, newsletter, email resend
 export async function adminBrands() { return adminRequest('get', '/brands'); }

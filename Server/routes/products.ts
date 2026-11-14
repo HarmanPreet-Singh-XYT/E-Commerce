@@ -86,7 +86,7 @@ router.post('/product/create/color',createProductColorSchema,async (req:Request,
 });
 async function review(productID:string){
     try {
-        const result = await client.query(`SELECT reviews.reviewid,reviews.userid,reviews.rating,reviews.title,reviews.comment,users.username,reviews.createdat,productparams.stars AS productstars FROM reviews INNER JOIN users ON users.userid = reviews.userid INNER JOIN productparams ON reviews.productid = productparams.productid WHERE reviews.productid = $1 ORDER BY reviews.createdat DESC, reviews.reviewid DESC LIMIT 10`,[productID])
+        const result = await client.query(`SELECT reviews.reviewid,reviews.userid,reviews.rating,reviews.title,reviews.comment,reviews.reply_text,reviews.replied_at,users.username,reviews.createdat,productparams.stars AS productstars FROM reviews INNER JOIN users ON users.userid = reviews.userid INNER JOIN productparams ON reviews.productid = productparams.productid WHERE reviews.productid = $1 ORDER BY reviews.createdat DESC, reviews.reviewid DESC LIMIT 10`,[productID])
         if (result.rows.length === 0) {
             return [0,[],{1:0,2:0,3:0,4:0,5:0}];
         }
@@ -142,13 +142,15 @@ router.get('/product/:productID',productIDSchema,async (req:Request,res:Response
     if(result.isEmpty()){
         const {productID} = matchedData(req);
         try {
-            const result = await client.query(`SELECT products.productid,products.title,products.description,products.stock,products.discount,products.price,products.categoryid,productparams.stars,productimages.imglink,productimages.imgalt,sellers.company_name,products.seller_id,categories.name AS categoryname,categories.maincategory
+            const result = await client.query(`SELECT products.productid,products.title,products.description,products.stock,products.discount,products.price,products.categoryid,products.preorder_enabled,to_char(products.preorder_release_date,'YYYY-MM-DD') AS preorder_release_date,products.preorder_deposit_percent,products.price_on_request,productparams.stars,productimages.imglink,productimages.imgalt,sellers.company_name,products.seller_id,categories.name AS categoryname,categories.maincategory,
+                (SELECT ROUND(AVG(r.rating)::numeric,2) FROM reviews r JOIN products sp ON sp.productid = r.productid WHERE sp.seller_id = products.seller_id) AS seller_rating,
+                (SELECT COUNT(*)::int FROM reviews r JOIN products sp ON sp.productid = r.productid WHERE sp.seller_id = products.seller_id) AS seller_reviews
                 FROM products
                 INNER JOIN productparams ON products.productid = productparams.productid 
                 INNER JOIN productimages ON productimages.productid = products.productid 
                 LEFT JOIN sellers ON sellers.seller_id = products.seller_id
                 LEFT JOIN categories ON products.categoryid = categories.categoryid
-                WHERE products.productid = $1 AND products.archived_at IS NULL AND productimages.isprimary = true`,[productID]
+                WHERE products.productid = $1 AND products.archived_at IS NULL AND products.online_store AND productimages.isprimary = true`,[productID]
             );
             const assignedData = result.rows[0];
             if (!assignedData) {
@@ -160,6 +162,7 @@ router.get('/product/:productID',productIDSchema,async (req:Request,res:Response
                 getImages(productID)
             ])
             const [reviewCounts,reviews,ratingcounts] = await review(productID);
+            const specs = (await client.query(`SELECT group_name AS "group", label, value FROM product_specs WHERE productid = $1 ORDER BY sort_order, specid`, [productID])).rows;
             const rules = (await client.query(
                 `SELECT b.name AS brand, b.slug AS brandslug, p.final_sale, COALESCE(p.return_window_days, $2) AS return_days
                  FROM products p LEFT JOIN brands b ON b.brandid = p.brandid WHERE p.productid = $1`,[productID,getConfig().returnWindowDays])).rows[0];
@@ -174,9 +177,16 @@ router.get('/product/:productID',productIDSchema,async (req:Request,res:Response
                 stock:assignedData.stock,
                 discountedprice:assignedData.discount,
                 price:assignedData.price,
+                preorder:!!assignedData.preorder_enabled,
+                preorderrelease:assignedData.preorder_release_date ? String(assignedData.preorder_release_date).slice(0, 10) : null,
+                preorderdeposit:assignedData.preorder_deposit_percent === null ? null : Number(assignedData.preorder_deposit_percent),
+                priceonrequest:!!assignedData.price_on_request,
                 stars:assignedData.stars,
                 seller:assignedData.company_name,
                 sellerid:assignedData.seller_id,
+                sellerrating:assignedData.seller_rating === null ? null : Number(assignedData.seller_rating),
+                sellerreviews:Number(assignedData.seller_reviews ?? 0),
+                specs,
                 reviewcount:reviewCounts,
                 categories:{subcategory:assignedData.categoryname,maincategory:assignedData.maincategory},
                 imglink:assignedData.imglink,
@@ -190,7 +200,7 @@ router.get('/product/:productID',productIDSchema,async (req:Request,res:Response
                 related:assignedData.categoryid ? (await client.query(
                     `SELECT p.productid, p.title, p.price, p.discount, p.stock, COALESCE(pp.stars, 0) AS stars, i.imglink, i.imgalt
                      FROM products p JOIN productparams pp ON pp.productid = p.productid JOIN productimages i ON i.productid = p.productid AND i.isprimary
-                     WHERE p.categoryid = $1 AND p.productid <> $2 AND p.archived_at IS NULL AND p.stock > 0
+                     WHERE p.categoryid = $1 AND p.productid <> $2 AND p.archived_at IS NULL AND p.online_store AND p.stock > 0
                      ORDER BY COALESCE(pp.stars, 0) DESC, COALESCE(pp.sold, 0) DESC, p.productid DESC LIMIT 8`,[assignedData.categoryid,productID])).rows : [],
                 // Pairings priced differently from the product's own selling price: [colorid, sizeid, price].
                 variantPrices:(await client.query(`SELECT colorid, sizeid, price FROM product_variants WHERE productid = $1 AND price IS NOT NULL`,[productID])).rows.map((v:{colorid:number,sizeid:number,price:string})=>[v.colorid,v.sizeid,Number(v.price)]),
@@ -313,17 +323,26 @@ router.get('/reviews/:productID', getReviewSchema,async (req: Request, res: Resp
     if(result.isEmpty()){
         const { productID } = matchedData(req);
         try {
+            // Ordering is chosen from a fixed allow-list, never interpolated from the query string.
+            const sort = String((req.query as any).sort ?? 'recent');
+            const orderBy = sort === 'highest' ? 'reviews.rating DESC, reviews.createdat DESC, reviews.reviewid DESC'
+                : sort === 'lowest' ? 'reviews.rating ASC, reviews.createdat DESC, reviews.reviewid DESC'
+                : sort === 'oldest' ? 'reviews.createdat ASC, reviews.reviewid ASC'
+                : 'reviews.createdat DESC, reviews.reviewid DESC';
+            const rating = Number((req.query as any).rating);
+            const ratingFilter = Number.isInteger(rating) && rating >= 1 && rating <= 5 ? 'AND reviews.rating = $2' : '';
+            const args: unknown[] = ratingFilter ? [productID, rating] : [productID];
             const result = await client.query(
                 `SELECT 
                     reviews.reviewid, reviews.userid, reviews.rating, 
-                    reviews.title, reviews.comment, users.username, 
+                    reviews.title, reviews.comment, reviews.reply_text, reviews.replied_at, users.username, 
                     reviews.createdat, productparams.stars AS productstars 
                 FROM reviews 
                 INNER JOIN users ON users.userid = reviews.userid 
                 INNER JOIN productparams ON reviews.productid = productparams.productid 
-                WHERE reviews.productid = $1 
-                ORDER BY reviews.createdat DESC, reviews.reviewid DESC`,
-                [productID]
+                WHERE reviews.productid = $1 ${ratingFilter}
+                ORDER BY ${orderBy}`,
+                args
             );
             
             if (result.rows.length === 0) {

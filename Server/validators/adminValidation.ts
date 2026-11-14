@@ -56,7 +56,10 @@ export const adminReturnUpdate = checkSchema({
 export const adminCouponCreate = checkSchema({
   code: { in: ['body'], isString: true, trim: true, toUpperCase: true, matches: { options: /^[A-Z0-9_-]{3,50}$/ } },
   description: { in: ['body'], optional: true, isString: true, trim: true, isLength: { options: { max: 255 } } },
-  discountpercentage: { in: ['body'], isFloat: { options: { min: 0, max: 100 } }, toFloat: true },
+  discounttype: { in: ['body'], optional: true, isIn: { options: [['percentage', 'fixed', 'free_shipping']] } },
+  discountpercentage: { in: ['body'], optional: { options: { values: 'falsy' } }, isFloat: { options: { min: 0, max: 100 } }, toFloat: true },
+  discountamount: { in: ['body'], optional: { options: { values: 'null' } }, isFloat: { options: { min: 0, max: 99_999_999 } }, toFloat: true },
+  label: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, isLength: { options: { max: 40 } } },
   maxdiscountamount: { in: ['body'], optional: { options: { values: 'null' } }, isFloat: { options: { min: 0 } }, toFloat: true },
   minpurchaseamount: { in: ['body'], optional: { options: { values: 'null' } }, isFloat: { options: { min: 0 } }, toFloat: true },
   validfrom: { in: ['body'], optional: { options: { values: 'null' } }, isISO8601: true },
@@ -88,7 +91,7 @@ export const adminProductCreate = checkSchema({
   brandID: { in: ['body'], optional: { options: { values: 'null' } }, isInt: { options: { min: 1, max: 2_147_483_647 } }, toInt: true },
   returnWindowDays: { in: ['body'], optional: { options: { values: 'null' } }, isInt: { options: { min: 0, max: 365 } }, toInt: true },
   finalSale: { in: ['body'], optional: true, isBoolean: true, toBoolean: true },
-  taxClass: { in: ['body'], optional: true, isIn: { options: [['standard', 'reduced', 'zero']] } },
+  taxClass: { in: ['body'], optional: true, isIn: { options: [['standard', 'reduced', 'zero', 'exempt']] } },
   'images': { in: ['body'], isArray: { options: { min: 1, max: 10 } }, errorMessage: 'At least one image is required' },
   'images.*.link': { in: ['body'], custom: { options: isImageRef }, errorMessage: IMAGE_REF_MESSAGE },
   'images.*.alt': { in: ['body'], isString: true, trim: true, isLength: { options: { min: 1, max: 200 } } },
@@ -106,6 +109,11 @@ export const adminProductCreate = checkSchema({
   'variants.*.size': { in: ['body'], isInt: { options: { min: 0, max: 29 } }, toInt: true },
   'variants.*.stock': { in: ['body'], optional: { options: { values: 'null' } }, isInt: { options: { min: 0, max: 1_000_000 } }, toInt: true },
   'variants.*.price': { in: ['body'], optional: { options: { values: 'null' } }, isFloat: { options: { min: 0, max: 999999.99 } }, toFloat: true },
+  // Structured specifications shown in the product page's Specifications tab.
+  'specs': { in: ['body'], optional: true, isArray: { options: { max: 100 } } },
+  'specs.*.group': { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, isLength: { options: { max: 80 } } },
+  'specs.*.label': { in: ['body'], isString: true, trim: true, isLength: { options: { min: 1, max: 120 } }, errorMessage: 'Each specification needs a label' },
+  'specs.*.value': { in: ['body'], isString: true, trim: true, isLength: { options: { min: 1, max: 1000 } }, errorMessage: 'Each specification needs a value' },
 });
 export const adminArchive = checkSchema({
   id: id(),

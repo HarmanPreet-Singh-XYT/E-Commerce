@@ -29,7 +29,7 @@ router.get('/home/deals',async(req:Request,res:Response)=>{
     INNER JOIN products ON deals.productid = products.productid 
     INNER JOIN productparams ON productparams.productid = deals.productid
     INNER JOIN productimages ON productimages.productid = deals.productid
-    WHERE products.archived_at IS NULL AND deals.end_time > NOW() AND deals.productid = productimages.productid AND productimages.isprimary = true`;
+    WHERE products.archived_at IS NULL AND products.online_store AND deals.end_time > NOW() AND deals.productid = productimages.productid AND productimages.isprimary = true`;
     try {
         const response = await client.query(fetchQuery);
         res.status(200).json({data:response.rows})
@@ -43,7 +43,7 @@ router.get('/home/trending',async(req:Request,res:Response)=>{
     INNER JOIN productparams ON productparams.productid = products.productid
     INNER JOIN productimages ON productimages.productid = products.productid
     INNER JOIN categories ON categories.categoryid = products.categoryid
-    WHERE products.archived_at IS NULL AND productimages.isprimary = true
+    WHERE products.archived_at IS NULL AND products.online_store AND productimages.isprimary = true
     ORDER BY productparams.views DESC
     LIMIT 8`;
     const fetchQuery1 = `SELECT products.productid,products.title,products.price,products.discount,products.stock,productimages.imglink,productimages.imgalt,categories.name AS category_name,categories.maincategory
@@ -51,7 +51,7 @@ router.get('/home/trending',async(req:Request,res:Response)=>{
     INNER JOIN productparams ON productparams.productid = products.productid
     INNER JOIN productimages ON productimages.productid = products.productid
     INNER JOIN categories ON categories.categoryid = products.categoryid
-    WHERE products.archived_at IS NULL AND productimages.isprimary = true
+    WHERE products.archived_at IS NULL AND products.online_store AND productimages.isprimary = true
     ORDER BY productparams.rating DESC
     LIMIT 8`;
     const fetchQuery2 = `SELECT products.productid,products.title,products.price,products.discount,products.stock,productimages.imglink,productimages.imgalt,categories.name AS category_name,categories.maincategory
@@ -59,7 +59,7 @@ router.get('/home/trending',async(req:Request,res:Response)=>{
     INNER JOIN productparams ON productparams.productid = products.productid
     INNER JOIN productimages ON productimages.productid = products.productid
     INNER JOIN categories ON categories.categoryid = products.categoryid
-    WHERE products.archived_at IS NULL AND productimages.isprimary = true
+    WHERE products.archived_at IS NULL AND products.online_store AND productimages.isprimary = true
     ORDER BY products.createdat DESC
     LIMIT 8`;
     try {
@@ -77,7 +77,7 @@ router.get('/home/best-sellers',async(req:Request,res:Response)=>{
     INNER JOIN productparams ON productparams.productid = products.productid
     INNER JOIN productimages ON productimages.productid = products.productid
     INNER JOIN categories ON categories.categoryid = products.categoryid
-    WHERE products.archived_at IS NULL AND productimages.isprimary = true
+    WHERE products.archived_at IS NULL AND products.online_store AND productimages.isprimary = true
     ORDER BY productparams.sold DESC
     LIMIT 4`;
     try {
@@ -88,11 +88,14 @@ router.get('/home/best-sellers',async(req:Request,res:Response)=>{
     }
 });
 const fetchProducts = async () => {
-    const query = `SELECT products.productid,products.title,categories.name AS category,(SELECT b.name FROM brands b WHERE b.brandid = products.brandid) AS brand,categories.maincategory,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
+    const query = `SELECT products.productid,products.title,categories.name AS category,(SELECT b.name FROM brands b WHERE b.brandid = products.brandid) AS brand,categories.maincategory,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount,
+      EXISTS (SELECT 1 FROM boost_campaigns bc WHERE bc.productid = products.productid AND bc.status = 'active' AND CURRENT_DATE BETWEEN bc.starts_on AND bc.ends_on) AS boosted,
+      (SELECT bc.campaignid FROM boost_campaigns bc WHERE bc.productid = products.productid AND bc.status = 'active' AND CURRENT_DATE BETWEEN bc.starts_on AND bc.ends_on ORDER BY bc.daily_rate DESC, bc.campaignid DESC LIMIT 1) AS boost_campaignid
+    FROM products 
     INNER JOIN categories ON products.categoryid = categories.categoryid 
     INNER JOIN productparams ON products.productid = productparams.productid
-    WHERE products.archived_at IS NULL
-    ORDER BY productparams.stars DESC,productparams.rating DESC
+    WHERE products.archived_at IS NULL AND products.online_store
+    ORDER BY boosted DESC, productparams.stars DESC,productparams.rating DESC
     LIMIT 12`;
     try {
         const response = await client.query(query, []);

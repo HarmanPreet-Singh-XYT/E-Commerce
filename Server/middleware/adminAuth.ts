@@ -17,6 +17,8 @@ declare module 'express-serve-static-core' {
  */
 const SUPPORT_ALLOWED: [string, RegExp][] = [
   ['GET', /^\/(me|stats|orders|customers|returns|messages|conversations|reviews)(\/\d+)?$/],
+  ['GET', /^\/pos(\/.*)?$/],
+  ['POST', /^\/pos\/sale$/],
   ['PATCH', /^\/orders\/\d+\/(status|tracking)$/],
   ['POST', /^\/orders\/\d+\/notes$/],
   ['PATCH', /^\/returns\/\d+$/],
@@ -25,6 +27,16 @@ const SUPPORT_ALLOWED: [string, RegExp][] = [
   ['POST', /^\/customers\/\d+\/resend-verification$/],
 ];
 export const supportMay = (method: string, path: string): boolean => SUPPORT_ALLOWED.some(([m, re]) => m === (method === 'HEAD' ? 'GET' : method) && re.test(path));
+
+/** Which staff permission governs an admin path, or null when none does. */
+const staffSection = (path: string): string | null => {
+  if (path.startsWith('/orders')) return 'orders';
+  if (path.startsWith('/customers')) return 'customers';
+  if (path.startsWith('/returns')) return 'returns';
+  if (path.startsWith('/messages') || path.startsWith('/conversations')) return 'messages';
+  if (path.startsWith('/reviews')) return 'reviews';
+  return null;
+};
 
 /**
  * Requires a valid session AND role = 'admin' in the database. The role is
@@ -37,6 +49,13 @@ const requireAdmin = async (req: Request, res: Response, next: NextFunction) => 
     if (!who) return res.status(401).json({ error: 'Unauthorized' });
     if (who.role === 'support') {
       if (!supportMay(req.method, req.path)) return res.status(403).json({ error: 'Your support account cannot do this. Ask an admin.', code: 'SUPPORT_ONLY' });
+      // A staff member can be paused, or limited to some sections.
+      const staff = (await client.query(`SELECT active, permissions FROM staff_members WHERE userid = $1`, [who.userId])).rows[0];
+      if (staff && staff.active === false) return res.status(403).json({ error: 'Your staff access has been paused.', code: 'STAFF_DISABLED' });
+      const section = staffSection(req.path);
+      if (staff?.permissions && section && staff.permissions[section] === false) {
+        return res.status(403).json({ error: `Your staff permissions do not include ${section}. Ask an admin.`, code: 'STAFF_SECTION' });
+      }
     } else if (who.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
     req.adminRole = who.role === 'support' ? 'support' : 'admin';
     req.adminId = who.userId;

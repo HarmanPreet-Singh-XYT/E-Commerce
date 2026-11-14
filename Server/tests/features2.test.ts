@@ -285,10 +285,15 @@ describe('seller coupons', () => {
 describe('store info for the shop front', () => {
   it('tells the free-shipping threshold the checkout really uses, or null when there is none', async () => {
     const { setOverride } = await import('../lib/config');
-    expect((await api.get('/api/store-info')).body).toEqual({ freeShippingThreshold: null });
+    const none = (await api.get('/api/store-info')).body;
+    expect(none.freeShippingThreshold).toBeNull();
+    // The announcement bar's text and switch travel with the same payload.
+    expect(none.announcement).toEqual({ announcementActive: false, announcementLink: '', announcementText: '' });
+
     setOverride('freeShippingThreshold', '55');
-    expect((await api.get('/api/store-info')).body).toEqual({ freeShippingThreshold: 55 });
+    expect((await api.get('/api/store-info')).body.freeShippingThreshold).toBe(55);
     setOverride('freeShippingThreshold', '80.5');
     expect((await api.get('/api/store-info')).body.freeShippingThreshold).toBe(80.5);
+    setOverride('freeShippingThreshold', null);
   });
 });

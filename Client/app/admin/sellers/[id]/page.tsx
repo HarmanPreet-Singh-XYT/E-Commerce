@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { adminEditSeller, adminRecordPayout, adminSeller, adminSetSellerCommission, adminSetSellerStatus } from '@/app/api/admin';
+import { adminEditSeller, adminRecordClawback, adminRecordPayout, adminSeller, adminSellerCapabilities, adminSetSellerCapability, adminSetSellerCommission, adminSetSellerStatus } from '@/app/api/admin';
 import { Badge, Button, Card, Empty, Notice, Stat, inputCls, money, run, when } from '@/components/Admin/ui';
 
 export default function AdminSeller() {
@@ -15,11 +15,13 @@ export default function AdminSeller() {
   const [edit, setEdit] = useState<Record<string, string> | null>(null);
   const [rate, setRate] = useState('');
   const [pay, setPay] = useState({ amount: '', method: 'Bank transfer', reference: '', note: '', viaStripe: false });
+  const [caps, setCaps] = useState<any[] | null>(null);
   const load = useCallback(async () => {
-    const r = await adminSeller(sid);
+    const [r, c] = await Promise.all([adminSeller(sid), adminSellerCapabilities(sid)]);
     if (r.status !== 200) { setLoadError(r.status === 404 ? 'Seller not found' : r.error ?? 'Could not load this seller'); return; }
     setD(r.data);
     setRate(r.data.seller.commission_percent === null ? '' : String(Number(r.data.seller.commission_percent)));
+    if (c.status === 200) setCaps(c.data.capabilities);
   }, [sid]);
   useEffect(() => { load(); }, [load]);
   const act = async (fn: () => Promise<any>, ok: string, after?: () => void) => { if (await run(setMsg, fn, ok)) { after?.(); await load(); } };
@@ -55,6 +57,30 @@ export default function AdminSeller() {
           <div><dt className="text-gray-500">Products</dt><dd>{d.products.live} live of {d.products.total} · <Link className="text-primary-700 hover:underline" href={`/sellers/${sid}`} target="_blank">public store</Link></dd></div>
         </dl>
       </Card>
+      {d.onboarding && (
+        <Card title="Onboarding answers">
+          <dl className="grid gap-2 text-sm sm:grid-cols-2">
+            {Object.entries(d.onboarding as Record<string, unknown>).map(([k, v]) => (
+              <div key={k}><dt className="text-gray-500">{k.replace(/_/g, ' ')}</dt><dd className="break-words">{typeof v === 'boolean' ? (v ? 'Yes' : 'No') : typeof v === 'string' && v.startsWith('/uploads/') ? <a className="text-primary-700 underline" href={v} target="_blank" rel="noopener noreferrer">View uploaded file</a> : String(v ?? '—')}</dd></div>
+            ))}
+          </dl>
+        </Card>
+      )}
+      {caps && (
+        <Card title="Capabilities">
+          <p className="mb-2 text-xs text-gray-500">What this shop may use. Turning one off takes effect immediately.</p>
+          <div className="grid gap-2 text-sm sm:grid-cols-2">
+            {caps.map(c => (
+              <label key={c.capability} className="flex items-center justify-between gap-2 rounded-md border border-gray-200 px-3 py-2">
+                <span className="font-mono text-xs">{c.capability}{!c.available && <span className="ml-2 text-[10px] uppercase tracking-wide text-gray-400">not built yet</span>}</span>
+                <input type="checkbox" checked={c.enabled} onChange={async e => {
+                  if (await run(setMsg, () => adminSetSellerCapability(sid, c.capability, e.target.checked), `${c.capability} ${e.target.checked ? 'enabled' : 'disabled'}`)) load();
+                }} />
+              </label>
+            ))}
+          </div>
+        </Card>
+      )}
       {!s.has_account ? <Notice kind="ok">This is a label-only seller without a login. It earns nothing and has no payouts.</Notice> : <>
         <Card title="Decision">
           <div className="space-y-3">
@@ -81,7 +107,12 @@ export default function AdminSeller() {
           <Stat label="Paid out" value={money(d.balance.paidOut)} />
           <Stat label="Earned in total" value={money(d.balance.lifetime)} hint="after refunds" />
         </div>
-        {d.balance.available < 0 && <Notice kind="error">This seller owes the store {money(-d.balance.available)} (refunds issued after a payout).</Notice>}
+        {d.balance.available < 0 && (
+          <Notice kind="error">
+            This seller owes the store {money(-d.balance.available)} (refunds issued after a payout).{' '}
+            <Button variant="ghost" onClick={() => { if (confirm(`Record a clawback of ${money(-d.balance.available)}?`)) act(() => adminRecordClawback(sid, { amount: -d.balance.available }), 'Clawback recorded'); }}>Record clawback</Button>
+          </Notice>
+        )}
         <Card title="Record a payout">
           <form className="grid gap-3 sm:grid-cols-4" onSubmit={e => { e.preventDefault(); act(() => adminRecordPayout(sid, { amount: Number(pay.amount), method: pay.viaStripe ? undefined : pay.method, viaStripe: pay.viaStripe || undefined, reference: pay.viaStripe ? undefined : pay.reference || undefined, note: pay.note || undefined }), pay.viaStripe ? 'Transferred through Stripe and the seller notified' : 'Payout recorded and the seller notified', () => setPay({ ...pay, amount: '', reference: '', note: '' })); }}>
             <label className="text-sm text-gray-700">Amount<input required type="number" min="0.01" step="0.01" max={Math.max(0.01, d.balance.available)} className={`${inputCls} mt-1 w-full`} value={pay.amount} onChange={e => setPay({ ...pay, amount: e.target.value })} /></label>

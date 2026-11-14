@@ -13,15 +13,35 @@ const FIELDS: { key: string; label: string; help: string; step?: string; blankMe
   { key: 'fxMarkupPercent', label: 'Currency conversion markup (%)', help: 'Added to the exchange rate when a customer pays in another currency, to cover the card network’s conversion cost. 0 charges the plain rate.', step: '0.1' },
   { key: 'commissionPercent', label: 'Seller commission (%)', help: 'The share of each seller item’s price the store keeps. A seller can have their own rate, and a change only affects new orders.', step: '0.01' },
   { key: 'lowStockThreshold', label: 'Low-stock warning at', help: 'Products at or below this many units show up under “Low stock”.', step: '1' },
+  { key: 'vendorRegistrationOpen', label: 'Seller applications open (1 = yes, 0 = no)', help: '0 closes the “Sell on this store” application form. Existing sellers keep working.', step: '1' },
+  { key: 'vendorRequirePlan', label: 'Require a vendor plan when applying (1 = yes, 0 = no)', help: 'When on, applicants must choose a plan before their application is accepted.', step: '1' },
+  { key: 'affiliateCommissionPercent', label: 'Affiliate commission (%)', help: 'The default share of a referred order’s goods value an affiliate earns. Each affiliate can have their own rate.', step: '0.01' },
+  { key: 'affiliateCookieDays', label: 'Affiliate referral window (days)', help: 'How long a referral link keeps credit if the visitor orders later.', step: '1' },
+  { key: 'referralRewardCredit', label: 'Referrer store credit', help: 'Credit the referrer earns when a friend’s first order reaches the minimum.', step: '0.01' },
+  { key: 'referralFriendCredit', label: 'Friend store credit', help: 'Credit the new customer gets after that same first order.', step: '0.01' },
+  { key: 'referralMinOrder', label: 'Referral minimum order', help: 'The friend’s first order (goods value) must reach this before rewards are given.', step: '0.01' },
+  { key: 'storeCreditMaxPercent', label: 'Store credit limit (% of order)', help: 'The most of an order that can be paid with store credit. 0 turns credit off at checkout.', step: '0.01' },
+  { key: 'settlementScheduleDays', label: 'Automatic settlement runs (days)', help: '0 keeps runs manual. A number creates a draft settlement run every N days for the previous N days.', step: '1' },
+  { key: 'maintenanceMode', label: 'Maintenance mode (1 = on, 0 = off)', help: 'When on, shoppers see a maintenance screen. The admin area and API keep working.', step: '1' },
 ];
 
 export default function AdminSettings() {
   const [data, setData] = useState<any>(null);
   const [f, setF] = useState<Record<string, string>>({});
+  const [text, setText] = useState({ announcementText: '', announcementLink: '', announcementActive: false, ga4Id: '', gtmId: '', metaPixelId: '', tiktokPixelId: '', plausibleDomain: '' });
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const applyText = (t: any) => {
+    if (!t) return;
+    const val = (k: string) => t[k]?.value ?? '';
+    const active = val('announcementActive');
+    setText({
+      announcementText: val('announcementText'), announcementLink: val('announcementLink'), announcementActive: active === '1' || active === 1 || active === true,
+      ga4Id: val('ga4Id'), gtmId: val('gtmId'), metaPixelId: val('metaPixelId'), tiktokPixelId: val('tiktokPixelId'), plausibleDomain: val('plausibleDomain'),
+    });
+  };
   const apply = (s: any) => { setData(s); setF(Object.fromEntries(FIELDS.map(x => [x.key, s[x.key].value === null ? '' : String(s[x.key].value)]))); };
-  useEffect(() => { adminSettings().then(r => r.status === 200 ? apply(r.data.settings) : setMsg({ kind: 'error', text: r.error ?? 'Could not load settings' })); }, []);
+  useEffect(() => { adminSettings().then(r => { if (r.status !== 200) return setMsg({ kind: 'error', text: r.error ?? 'Could not load settings' }); apply(r.data.settings); applyText(r.data.text); }); }, []);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,6 +62,19 @@ export default function AdminSettings() {
     let next: any = null;
     if (await run(setMsg, async () => { const r = await adminSaveSettings({ [key]: null }); if (r.status === 200) next = r.data.settings; return r; }, 'Back to the server default')) apply(next);
   };
+  const saveText = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const body = {
+      announcementText: text.announcementText,
+      announcementLink: text.announcementLink,
+      announcementActive: text.announcementActive ? '1' : '0',
+      ga4Id: text.ga4Id, gtmId: text.gtmId, metaPixelId: text.metaPixelId, tiktokPixelId: text.tiktokPixelId, plausibleDomain: text.plausibleDomain,
+    };
+    let next: any = null;
+    if (await run(setMsg, async () => { const r = await adminSaveSettings(body); if (r.status === 200) next = r.data.text; return r; }, 'Saved. Storefront changes apply on the next page load.')) applyText(next);
+    setBusy(false);
+  };
 
   return (
     <div className="max-w-3xl space-y-4">
@@ -61,6 +94,41 @@ export default function AdminSettings() {
         ))}
         <Button disabled={busy}>Save settings</Button>
       </form></Card>}
+      {data && <Card title="Announcement bar">
+        <form onSubmit={saveText} className="space-y-4">
+          <label className="flex items-center gap-2 text-sm text-gray-800">
+            <input type="checkbox" checked={text.announcementActive} onChange={e => setText({ ...text, announcementActive: e.target.checked })} /> Show the announcement bar above the navigation
+          </label>
+          <div>
+            <label className="block text-sm font-medium text-gray-800" htmlFor="announcementText">Message</label>
+            <input id="announcementText" maxLength={500} className={`${inputCls} mt-1 w-full`} value={text.announcementText} onChange={e => setText({ ...text, announcementText: e.target.value })} placeholder="Free shipping on orders over $50" />
+            <p className="mt-1 text-xs text-gray-500">Keep it short; it is shown on one line on phones.</p>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-800" htmlFor="announcementLink">Link (optional)</label>
+            <input id="announcementLink" maxLength={255} className={`${inputCls} mt-1 w-full`} value={text.announcementLink} onChange={e => setText({ ...text, announcementLink: e.target.value })} placeholder="/categories/phones" />
+            <p className="mt-1 text-xs text-gray-500">A path like <code className="rounded-sm bg-gray-100 px-1">/collections/sale</code> or a full https link. Leave blank for plain text.</p>
+          </div>
+          <Button disabled={busy}>Save announcement</Button>
+        </form>
+      </Card>}
+      {data && <Card title="Analytics & pixels">
+        <form onSubmit={saveText} className="space-y-3">
+          <p className="text-xs text-gray-500">Tags load only after a shopper accepts analytics. Leave a field blank to turn that tag off.</p>
+          {([
+            ['ga4Id', 'Google Analytics 4 measurement ID', 'G-XXXXXXXXXX'],
+            ['gtmId', 'Google Tag Manager container', 'GTM-XXXXXXX'],
+            ['metaPixelId', 'Meta pixel ID', '1234567890'],
+            ['tiktokPixelId', 'TikTok pixel ID', 'XXXXXXXXXXXX'],
+            ['plausibleDomain', 'Plausible domain', 'example.com'],
+          ] as [keyof typeof text, string, string][]).map(([k, label, placeholder]) => (
+            <label key={k} className="block text-sm font-medium text-gray-800">{label}
+              <input maxLength={120} className={`${inputCls} mt-1 w-full`} value={String(text[k] ?? '')} placeholder={placeholder} onChange={e => setText({ ...text, [k]: e.target.value })} />
+            </label>
+          ))}
+          <Button disabled={busy}>Save tags</Button>
+        </form>
+      </Card>}
     </div>
   );
 }

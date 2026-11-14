@@ -35,7 +35,16 @@ const Footer = () => {
             )}
         </div>
         <div className='flex justify-center py-10 border-b border-b-silver'><NewsletterForm/></div>
-        <div className='w-full h-50  gap-2 flex flex-col items-center mt-4 mb-16 lg:mb-0'>
+        <div className='w-full h-50 gap-2 flex flex-col items-center mt-4 mb-16 lg:mb-0'>
+            <div className='flex flex-wrap justify-center gap-6 pb-2 text-sm'>
+                <Link href='/track' className='text-silver hover:text-gray-300'>Track an order</Link>
+                <Link href='/contact' className='text-silver hover:text-gray-300'>Contact us</Link>
+                <Link href='/faq' className='text-silver hover:text-gray-300'>Help &amp; FAQ</Link>
+                <Link href='/affiliate' className='text-silver hover:text-gray-300'>Affiliates</Link>
+                <Link href='/referral' className='text-silver hover:text-gray-300'>Refer &amp; earn</Link>
+                <Link href='/loyalty' className='text-silver hover:text-gray-300'>Rewards</Link>
+                <Link href='/become-a-rider' className='text-silver hover:text-gray-300'>Deliver with us</Link>
+            </div>
             <img height={50} src='/assets/payment.png' alt='Accepted payment methods'/>
             <p className='text-silver font-semibold tracking-[2px] lg:pb-0'>Copyright &copy; Anon All Rights Reserved.</p>
         </div>

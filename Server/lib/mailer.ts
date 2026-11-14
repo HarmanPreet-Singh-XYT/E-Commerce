@@ -1,6 +1,7 @@
 import nodemailer, { Transporter } from 'nodemailer';
 import { Pool, PoolClient } from 'pg';
 import { client } from '../data/DB';
+import { notificationEnabled, notifyAdmins, sendOrderSms } from './notifications';
 import { signTrackToken } from './auth';
 import { formatMoney } from './money';
 import { trackingUrl } from './carriers';
@@ -215,8 +216,13 @@ export const loadOrderEmailData = async (db: Db, orderid: number): Promise<Order
 export const notifyOrder = (template: EmailTemplate, orderid: number, extra?: OrderEmailData['extra']): void => {
   const p = (async () => {
     const data = await loadOrderEmailData(client, orderid);
-    if (data) await sendTemplate(template, { ...data, extra });
-    if (template === 'order_confirmation') { await notifySellersOfOrder(orderid); await notifyLowStock(orderid); }
+    if (data && await notificationEnabled(template, 'email')) await sendTemplate(template, { ...data, extra });
+    if (template === 'order_confirmation') {
+      await notifySellersOfOrder(orderid);
+      await notifyLowStock(orderid);
+      await notifyAdmins({ title: `New order #${orderid}`, body: data ? `${data.username ?? 'A customer'} placed an order.` : undefined, link: `/admin/orders/${orderid}` });
+    }
+    await sendOrderSms(orderid, template);
   })()
     .catch(err => console.error(`notifyOrder(${template}, ${orderid}) failed`, err))
     .finally(() => pending.delete(p));

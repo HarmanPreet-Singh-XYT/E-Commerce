@@ -12,9 +12,12 @@ import { refreshConnectStatus, startOnboarding } from '../lib/connect';
 import { requireActiveSeller, requireSellerProfile } from '../middleware/sellerAuth';
 import { REFUND_SHARE } from '../lib/sql';
 import { sendCsv } from '../lib/csv';
-import { IMAGE_REF_MESSAGE, isImageRef, uploadHandlers } from '../lib/uploads';
+import { documentHandlers, IMAGE_REF_MESSAGE, UPLOAD_REF, isImageRef, uploadHandlers } from '../lib/uploads';
 import { productEditing } from './productEditing';
 import { assertAccess, listConversations, readConversation, reply, setClosed } from '../lib/conversations';
+import { requireCapability } from '../lib/capabilities';
+import { requireSellerOwner, requireSellerPermission, requireSellerSubscription } from '../lib/sellerPermissions';
+import { applySubscription } from '../lib/subscriptions';
 import { PHONE_RE } from '../validators/addressRules';
 
 /**
@@ -49,13 +52,70 @@ const storefrontFields = {
   free_shipping_over: { in: ['body' as const], optional: { options: { values: 'undefined' as const } }, custom: { options: (v: unknown) => v === '' || v === null || (Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 100000) }, errorMessage: 'Free shipping amount must be between 0 and 100000, or empty' },
 };
 
-router.post('/apply', botGuard, checkSchema({ ...profileFields, accept_terms: { in: ['body' as const], custom: { options: (v: unknown) => v === true }, errorMessage: 'Please accept the seller terms to apply' } }), async (req: Request, res: Response) => {
+router.post('/apply', botGuard, checkSchema({
+  ...profileFields,
+  accept_terms: { in: ['body' as const], custom: { options: (v: unknown) => v === true }, errorMessage: 'Please accept the seller terms to apply' },
+  answers: { in: ['body' as const], optional: { options: { values: 'undefined' as const } }, custom: { options: (v: unknown) => v === null || (typeof v === 'object' && !Array.isArray(v)) }, errorMessage: 'Onboarding answers must be an object' },
+  planid: { in: ['body' as const], optional: { options: { values: 'falsy' as const } }, isInt: { options: { min: 1 } }, toInt: true },
+}), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
   const d = matchedData(req);
+  const answers = (req.body?.answers && typeof req.body.answers === 'object' && !Array.isArray(req.body.answers)
+    ? req.body.answers : {}) as Record<string, unknown>;
   try {
-    res.status(201).json({ seller_id: await applyAsSeller(req.userId as number, d as never) });
+    const cfg = getConfig();
+    if (!cfg.vendorRegistrationOpen) return res.status(403).json({ error: 'Seller applications are currently closed.' });
+    let chosenPlan: { planid: number; monthly_fee: number; trial_days: number } | null = null;
+    if (cfg.vendorRequirePlan) {
+      const planid = Number(req.body?.planid);
+      chosenPlan = planid ? (await client.query(`SELECT planid, monthly_fee, trial_days FROM vendor_plans WHERE planid = $1 AND active`, [planid])).rows[0] ?? null : null;
+      if (!chosenPlan) return res.status(400).json({ error: 'Choose a vendor plan to apply', fields: ['planid'] });
+    }
+    // Required custom onboarding questions must be answered before the application is created.
+    const steps = (await client.query(`SELECT fields, required FROM onboarding_steps WHERE active ORDER BY sort_order, stepid`)).rows;
+    const missing: string[] = [];
+    for (const step of steps) {
+      if (step.required === false) continue;
+      for (const f of (step.fields as { key: string; type?: string; required?: boolean }[]) ?? []) {
+        if (f.required === false) continue;
+        const v = answers[f.key];
+        const empty = v === undefined || v === null || (typeof v === 'string' && v.trim() === '') || (f.type === 'checkbox' && !v);
+        if (empty) missing.push(f.key);
+      }
+    }
+    if (missing.length) return res.status(400).json({ error: 'Please answer the required onboarding questions', fields: missing });
+    // Answers are short values; a file answer must be one of our own uploads, never a pasted URL.
+    for (const [key, value] of Object.entries(answers)) {
+      if (!['string', 'number', 'boolean'].includes(typeof value) || (typeof value === 'string' && value.length > 2000)) {
+        return res.status(400).json({ error: 'One of the answers is not valid', fields: [key] });
+      }
+      const fileField = steps.some(step => ((step.fields as { key: string; type?: string }[]) ?? []).some(f => f.key === key && f.type === 'file'));
+      if (fileField && value !== '' && value !== false && !(typeof value === 'string' && UPLOAD_REF.test(value))) {
+        return res.status(400).json({ error: 'Upload that file through the form.', fields: [key] });
+      }
+    }
+    const seller_id = await applyAsSeller(req.userId as number, d as never);
+    if (chosenPlan) {
+      const start = new Date();
+      const trial = Number(chosenPlan.trial_days) > 0;
+      const end = new Date(start.getTime() + (trial ? Number(chosenPlan.trial_days) : 30) * 86_400_000).toISOString().slice(0, 10);
+      await applySubscription({
+        sellerId: seller_id, planid: chosenPlan.planid, status: trial ? 'trial' : 'active',
+        trialEnds: trial ? end : null, currentPeriodEnd: end,
+      });
+    }
+    if (Object.keys(answers).length) {
+      await client.query(
+        `INSERT INTO seller_application_answers (seller_id, answers) VALUES ($1,$2::jsonb)
+         ON CONFLICT (seller_id) DO UPDATE SET answers = EXCLUDED.answers, updatedat = now()`, [seller_id, JSON.stringify(answers)]);
+    }
+    res.status(201).json({ seller_id });
   } catch (err) { fail(res, err); }
 });
+
+// A signed-in applicant can attach an image or a PDF to an onboarding question, before the seller profile exists.
+router.post('/apply/upload', ...uploadHandlers);
+router.post('/apply/upload-document', ...documentHandlers);
 
 router.use(requireSellerProfile);
 
@@ -63,13 +123,18 @@ router.get('/me', async (req: Request, res: Response) => {
   try {
     const s = (await client.query(
       `SELECT seller_id, company_name, name, email, phone_number, store_url, business_description, payout_details, tagline, shipping_policy, return_policy, profile_image_url, banner_url, shipping_rate, free_shipping_over, status, applied_at, decided_at, decision_note,
-              COALESCE(commission_percent, $2) AS commission_percent, (commission_percent IS NOT NULL) AS custom_commission
+              COALESCE(commission_percent, $2) AS commission_percent, (commission_percent IS NOT NULL) AS custom_commission,
+              (SELECT status FROM seller_subscriptions x WHERE x.seller_id = sellers.seller_id) AS subscription_status
        FROM sellers WHERE seller_id = $1`, [req.sellerId, getConfig().commissionPercent])).rows[0];
-    res.json({ seller: s, balance: req.sellerStatus === 'approved' || req.sellerStatus === 'suspended' ? await sellerBalance(req.sellerId as number) : null });
+    res.json({
+      seller: { ...s, is_staff: !!req.sellerIsStaff, permissions: req.sellerPermissions ?? null },
+      // Staff see the work, not the shop's money.
+      balance: !req.sellerIsStaff && (req.sellerStatus === 'approved' || req.sellerStatus === 'suspended') ? await sellerBalance(req.sellerId as number) : null,
+    });
   } catch (err) { fail(res, err); }
 });
 
-router.patch('/me', checkSchema({ ...Object.fromEntries(Object.entries(profileFields).map(([k, v]) => [k, { ...v, optional: (v as { optional?: unknown }).optional ?? { options: { values: 'undefined' } } }])), ...storefrontFields } as never), async (req: Request, res: Response) => {
+router.patch('/me', requireCapability('storefront'), requireSellerSubscription, requireSellerPermission('profile'), checkSchema({ ...Object.fromEntries(Object.entries(profileFields).map(([k, v]) => [k, { ...v, optional: (v as { optional?: unknown }).optional ?? { options: { values: 'undefined' } } }])), ...storefrontFields } as never), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
   const d = matchedData(req);
   try {
@@ -85,10 +150,20 @@ router.patch('/me', checkSchema({ ...Object.fromEntries(Object.entries(profileFi
 });
 
 router.use(requireActiveSeller);
+/** Applies a guard to writes but leaves reads available (a past-due shop can still see and ship its orders). */
+const whenWriting = (mw: (req: Request, res: Response, next: express.NextFunction) => void) =>
+  (req: Request, res: Response, next: express.NextFunction) => (req.method === 'GET' || req.method === 'HEAD' ? next() : mw(req, res, next));
+// Staff only reach the sections the shop owner allowed.
+router.use('/orders', requireCapability('orders'), requireSellerPermission('orders'));
+router.use('/returns', requireCapability('orders'), requireSellerPermission('returns'));
+router.use('/earnings', requireCapability('payouts'), requireSellerPermission('earnings'));
+router.use('/payouts', requireCapability('payouts'), requireSellerPermission('earnings'));
+router.use('/stripe', requireCapability('payouts'));
 
 // Conversations with customers. Suspended and closed sellers can still read; only an approved seller can answer.
 const approvedOnly = (req: Request, res: Response, next: express.NextFunction) => (req.sellerStatus === 'approved' ? next() : res.status(403).json({ error: 'Your seller account is not active.' }));
 const mine = (req: Request) => ({ kind: 'seller' as const, sellerId: req.sellerId as number });
+router.use('/conversations', requireSellerPermission('messages'), requireCapability('inbox'));
 router.get('/conversations', checkSchema({ page: pageQ }), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
   try { res.json(await listConversations(mine(req), { page: matchedData(req).page })); } catch (err) { fail(res, err); }
@@ -109,10 +184,10 @@ router.post('/conversations/:id/close', approvedOnly, checkSchema({ id: idParam,
 });
 
 // Product photos. Only an active seller may upload.
-router.post('/uploads/image', (req: Request, res: Response, next) => (req.sellerStatus === 'approved' ? next() : res.status(403).json({ error: 'Your seller account is not active.' })), ...uploadHandlers);
+router.post('/uploads/image', requireSellerPermission('products'), (req: Request, res: Response, next) => (req.sellerStatus === 'approved' ? next() : res.status(403).json({ error: 'Your seller account is not active.' })), ...uploadHandlers);
 
 // ------------------------------------------------------- automatic payouts (Stripe)
-router.post('/stripe/onboard', async (req: Request, res: Response) => {
+router.post('/stripe/onboard', requireSellerOwner, async (req: Request, res: Response) => {
   if (req.sellerStatus !== 'approved') return res.status(403).json({ error: 'Your seller account is not active.' });
   try { res.json({ url: await startOnboarding(req.sellerId as number) }); } catch (err) { fail(res, err); }
 });
@@ -121,7 +196,7 @@ router.get('/stripe/status', async (req: Request, res: Response) => {
 });
 
 // Leaving: listings come off sale, history and earnings stay. Only possible with no orders left to fulfil.
-router.post('/close', async (req: Request, res: Response) => {
+router.post('/close', requireSellerOwner, async (req: Request, res: Response) => {
   try { await closeSellerAccount(req.sellerId as number); res.json({ ok: true }); } catch (err) { fail(res, err); }
 });
 
@@ -148,7 +223,14 @@ router.get('/stats', async (req: Request, res: Response) => {
       client.query(`SELECT productid, title, stock FROM products WHERE seller_id = $1 AND archived_at IS NULL AND stock <= $2 ORDER BY stock, productid LIMIT 10`, [sid, getConfig().lowStockThreshold]),
       sellerBalance(sid as number),
     ]);
-    res.json({ last30: month.rows[0], toShip: toShip.rows[0].n, openReturns: returns.rows[0].n, topProducts: top.rows, lowStock: low.rows, balance });
+    // Staff without the earnings permission see the work, but no money.
+    const hideMoney = !!req.sellerIsStaff && (req.sellerPermissions ?? {}).earnings !== true;
+    const last30 = hideMoney ? { ...month.rows[0], gross: 0, earned: 0 } : month.rows[0];
+    const topProducts = hideMoney ? top.rows.map(r => ({ ...r, earned: 0 })) : top.rows;
+    res.json({
+      last30, toShip: toShip.rows[0].n, openReturns: returns.rows[0].n, topProducts, lowStock: low.rows,
+      balance: hideMoney ? { pending: 0, available: 0, paidOut: 0, lifetime: 0 } : balance,
+    });
   } catch (err) { fail(res, err); }
 });
 
@@ -159,7 +241,7 @@ router.get('/categories', async (_req, res) => {
 });
 
 // ------------------------------------------------------------------- products
-router.get('/products', checkSchema({
+router.get('/products', requireCapability('catalog'), requireSellerPermission('products'), checkSchema({
   q: { in: ['query'], optional: true, isString: true, trim: true, isLength: { options: { max: 100 } } },
   archived: { in: ['query'], optional: true, isBoolean: true, toBoolean: true },
   lowStock: { in: ['query'], optional: true, isBoolean: true, toBoolean: true },
@@ -183,7 +265,11 @@ router.get('/products', checkSchema({
 
 // create / edit / stock / archive / images / colours / sizes: the same code the admin panel uses, limited to this seller's products.
 const editing = productEditing(true);
-router.use((req, res, next) => (/^\/(products|images|colors|sizes)(\/|$)/.test(req.path) ? editing(req, res, next) : next()));
+const productPath = (path: string) => /^\/(products|images|colors|sizes)(\/|$)/.test(path);
+router.use((req, res, next) => (productPath(req.path) ? requireCapability('catalog')(req, res, next) : next()));
+router.use((req, res, next) => (productPath(req.path) ? requireSellerPermission('products')(req, res, next) : next()));
+router.use((req, res, next) => (productPath(req.path) ? whenWriting(requireSellerSubscription)(req, res, next) : next()));
+router.use((req, res, next) => (productPath(req.path) ? editing(req, res, next) : next()));
 
 // --------------------------------------------------------------------- orders
 const SUMMARY = `CASE WHEN bool_and(oi.fulfilment_status = 'Cancelled') THEN 'Cancelled'
@@ -362,6 +448,7 @@ router.get('/earnings', checkSchema({ page: pageQ }), async (req: Request, res: 
 
 // Coupons a seller offers on their own products. Public (anyone with the code), percentage only, and paid for by the seller.
 const dateField = { in: ['body' as const], optional: { options: { values: 'falsy' as const } }, isISO8601: true as const, toDate: true as const };
+router.use('/coupons', requireSellerPermission('coupons'), requireCapability('discounts'), whenWriting(requireSellerSubscription));
 router.get('/coupons', async (req: Request, res: Response) => {
   try { res.json({ coupons: (await client.query(`SELECT couponid, code, description, discountpercentage, maxdiscountamount, minpurchaseamount, validfrom, validuntil, active, usage_limit, used_count, createdat FROM coupons WHERE seller_id = $1 ORDER BY couponid DESC`, [req.sellerId])).rows }); } catch (err) { fail(res, err); }
 });
@@ -422,6 +509,7 @@ const range = (q: { from?: string; to?: string }) => {
 const SALES = `FROM orderitems oi JOIN products p ON p.productid = oi.productid JOIN orders o ON o.orderid = oi.orderid
   WHERE oi.seller_id = $1 AND oi.fulfilment_status <> 'Cancelled' AND o.orderstatus NOT IN ('Cancelled', 'Failed', 'Pending')
     AND o.createdat >= $2::date AND o.createdat < $3::date + 1`;
+router.use('/report', requireSellerPermission('reports'), requireCapability('analytics'));
 router.get('/report', checkSchema(rangeQuery), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
   const r = range(matchedData(req));

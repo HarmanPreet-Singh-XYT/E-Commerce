@@ -12,7 +12,11 @@ export default function CookieConsent() {
   useEffect(() => {
     try { const v = localStorage.getItem(KEY); setChoice(v === 'accepted' || v === 'declined' ? v : null); } catch { setChoice(null); }
   }, []);
-  const pick = (c: Choice) => { setChoice(c); try { localStorage.setItem(KEY, c); } catch { /* the banner just returns next visit */ } };
+  const pick = (c: Choice) => {
+    setChoice(c);
+    try { localStorage.setItem(KEY, c); } catch { /* the banner just returns next visit */ }
+    window.dispatchEvent(new Event('consent-changed'));
+  };
   return (
     <>
       {choice === 'accepted' && <Analytics />}

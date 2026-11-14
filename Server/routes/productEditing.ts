@@ -4,6 +4,7 @@ import { client, withTransaction } from '../data/DB';
 import { CheckoutError, toHttp } from '../lib/errors';
 import { badRequest } from '../lib/http';
 import { parseCsv } from '../lib/csv';
+import { assertProductRoom, planForSeller, sellerProductCount } from '../lib/plans';
 import { IMAGE_REF_MESSAGE, isImageRef, removeUploadIfOrphan } from '../lib/uploads';
 import {
   adminArchive, adminProductCreate, adminProductUpdate, adminStockAdjust,
@@ -52,6 +53,8 @@ router.post('/products', adminProductCreate, async (req: Request, res: Response)
   const d = matchedData(req);
   try {
     const productid = await withTransaction(async conn => {
+      // A seller's plan caps how many live products they can list.
+      if (sellerScoped) await assertProductRoom(req.sellerId as number, conn);
       const cat = await conn.query(`SELECT 1 FROM categories WHERE categoryid = $1`, [d.categoryID]);
       if (!cat.rowCount) throw new CheckoutError('NOT_FOUND', 'Category not found');
       if (d.brandID && !(await conn.query(`SELECT 1 FROM brands WHERE brandid = $1`, [d.brandID])).rowCount) throw new CheckoutError('NOT_FOUND', 'Brand not found');
@@ -72,6 +75,12 @@ router.post('/products', adminProductCreate, async (req: Request, res: Response)
       await conn.query(
         `INSERT INTO productparams (productid, issale, isnew, isdiscount) VALUES ($1,$2,$3,$4)`,
         [id, d.isSale ?? false, d.isNew ?? true, Number(d.discount) < Number(d.price)]);
+      await conn.query(`INSERT INTO inventory_levels (productid, locationid, stock) SELECT $1, locationid, $2 FROM locations WHERE is_default ON CONFLICT DO NOTHING`, [id, d.stock]);
+      for (const [i, s] of ((d.specs ?? []) as { group?: string; label: string; value: string }[]).entries()) {
+        await conn.query(
+          `INSERT INTO product_specs (productid, group_name, label, value, sort_order) VALUES ($1,$2,$3,$4,$5)`,
+          [id, (s.group ?? '').trim() || null, s.label.trim(), s.value.trim(), i]);
+      }
       const colorIds: number[] = [];
       for (const c of (d.colors ?? []) as { name: string; class: string; stock?: number | null }[]) {
         colorIds.push((await conn.query(`INSERT INTO productcolors (productid, colorname, colorclass, stock) VALUES ($1,$2,$3,$4) RETURNING colorid`, [id, c.name, c.class, c.stock ?? null])).rows[0].colorid);
@@ -152,6 +161,15 @@ router.post('/products/import', checkSchema({ csv: { in: ['body'], isString: tru
       return { title, description: get('description') || title, categoryid: cat?.categoryid, price, selling, stock, link: get('image_link'), alt: (get('image_alt') || title).slice(0, 200), tags: get('tags') || null };
     });
     if (errors.length) return res.status(400).json({ error: `${errors.length} problem${errors.length > 1 ? 's' : ''} found. Nothing was imported.`, rows: errors.slice(0, 50) });
+    if (sellerScoped) {
+      const plan = await planForSeller(req.sellerId as number);
+      if (plan.productLimit !== null) {
+        const count = await sellerProductCount(req.sellerId as number);
+        if (count + items.length > plan.productLimit) {
+          return res.status(409).json({ error: `Your plan allows ${plan.productLimit} products; this import would add ${items.length} to ${count}.` });
+        }
+      }
+    }
     const ids = await withTransaction(async conn => {
       const out: number[] = [];
       for (const it of items) {
@@ -202,6 +220,9 @@ router.patch('/products/:id', adminProductUpdate, async (req: Request, res: Resp
     if (!r.rows[0]) return res.status(404).json({ error: 'Product not found' });
     // The "% off" badge follows the prices, so it can't go stale after an edit.
     await client.query(`UPDATE productparams SET isdiscount = $2 WHERE productid = $1`, [d.id, Number(r.rows[0].discount) < Number(r.rows[0].price)]);
+    if (d.stock !== undefined) {
+      await client.query(`UPDATE inventory_levels il SET stock = $2 FROM locations l WHERE il.productid = $1 AND il.locationid = l.locationid AND l.is_default`, [d.id, r.rows[0].stock]);
+    }
     res.json({ product: r.rows[0] });
   } catch (err) { fail(res, err); }
 });
@@ -219,6 +240,7 @@ router.post('/products/:id/stock', adminStockAdjust, async (req: Request, res: R
       if (!exists.rowCount) return res.status(404).json({ error: 'Product not found' });
       throw new CheckoutError('OUT_OF_STOCK', 'Stock cannot go below zero');
     }
+    await client.query(`UPDATE inventory_levels il SET stock = GREATEST(il.stock + $2, 0) FROM locations l WHERE il.productid = $1 AND il.locationid = l.locationid AND l.is_default`, [d.id, d.delta]);
     res.json({ product: r.rows[0] });
   } catch (err) { fail(res, err); }
 });
@@ -229,7 +251,10 @@ router.get('/products/:id', checkSchema({ id: id() }), async (req: Request, res:
   const pid = matchedData(req).id;
   try {
     const p = (await client.query(
-      `SELECT p.productid, p.title, p.description, p.categoryid, p.price, p.discount, p.stock, p.tags, p.archived_at, p.seller_id, p.brandid, p.return_window_days, p.final_sale, p.tax_class, pp.isnew, pp.issale, pp.isdiscount
+      `SELECT p.productid, p.title, p.description, p.categoryid, p.price, p.discount, p.stock, p.tags, p.archived_at, p.seller_id, p.brandid, p.return_window_days, p.final_sale, p.tax_class,
+              p.sku, p.barcode, p.cost_price, p.track_inventory, p.allow_backorder, p.weight_grams, p.length_mm, p.width_mm, p.height_mm,
+              p.country_of_origin, p.hs_code, p.customs_description, p.online_store, p.pos_channel,
+              p.preorder_enabled, to_char(p.preorder_release_date,'YYYY-MM-DD') AS preorder_release_date, p.preorder_deposit_percent, p.price_on_request, pp.isnew, pp.issale, pp.isdiscount
        FROM products p LEFT JOIN productparams pp ON pp.productid = p.productid WHERE p.productid = $1`, [pid])).rows[0];
     if (!p) return res.status(404).json({ error: 'Product not found' });
     const [images, colors, sizes] = await Promise.all([
@@ -238,7 +263,88 @@ router.get('/products/:id', checkSchema({ id: id() }), async (req: Request, res:
       client.query(`SELECT sizeid, sizename, instock, stock FROM productsizes WHERE productid = $1 ORDER BY sizeid`, [pid]),
     ]);
     const variants = (await client.query(`SELECT colorid, sizeid, stock, price FROM product_variants WHERE productid = $1`, [pid])).rows;
-    res.json({ product: p, images: images.rows, colors: colors.rows, sizes: sizes.rows, variants });
+    const specs = (await client.query(`SELECT specid, group_name, label, value, sort_order FROM product_specs WHERE productid = $1 ORDER BY sort_order, specid`, [pid])).rows;
+    res.json({ product: p, images: images.rows, colors: colors.rows, sizes: sizes.rows, variants, specs });
+  } catch (err) { fail(res, err); }
+});
+
+/** Identifiers, cost, shipping/customs data and sales channels. Nullable text/counts clear when sent as null/blank. */
+const nullableInt = (max: number) => ({ in: ['body' as const], optional: { options: { values: 'undefined' as const } }, custom: { options: (v: unknown) => v === null || (Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= max) }, errorMessage: 'Use a whole number, or leave it empty' });
+router.patch('/products/:id/inventory', checkSchema({
+  id: id(),
+  sku: { in: ['body'], optional: { options: { values: 'undefined' } }, custom: { options: (v: unknown) => v === null || (typeof v === 'string' && v.trim().length <= 64) }, errorMessage: 'SKU can be up to 64 characters' },
+  barcode: { in: ['body'], optional: { options: { values: 'undefined' } }, custom: { options: (v: unknown) => v === null || (typeof v === 'string' && v.trim().length <= 64) }, errorMessage: 'Barcode can be up to 64 characters' },
+  costPrice: { in: ['body'], optional: { options: { values: 'undefined' } }, custom: { options: (v: unknown) => v === null || (Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 99_999_999) }, errorMessage: 'Cost must be a number, or empty' },
+  trackInventory: bool(), allowBackorder: bool(), onlineStore: bool(), posChannel: bool(),
+  preorderEnabled: bool(), priceOnRequest: bool(),
+  preorderReleaseDate: { in: ['body'], optional: { options: { values: 'undefined' } }, custom: { options: (v: unknown) => v === null || (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) }, errorMessage: 'Use a date, or leave it empty' },
+  preorderDepositPercent: { in: ['body'], optional: { options: { values: 'undefined' } }, custom: { options: (v: unknown) => v === null || (Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 100) }, errorMessage: 'Deposit must be a whole number from 1 to 100' },
+  weightGrams: nullableInt(1_000_000), lengthMm: nullableInt(100_000), widthMm: nullableInt(100_000), heightMm: nullableInt(100_000),
+  countryOfOrigin: { in: ['body'], optional: { options: { values: 'undefined' } }, custom: { options: (v: unknown) => v === null || (typeof v === 'string' && v.trim().length <= 56) }, errorMessage: 'Country can be up to 56 characters' },
+  hsCode: { in: ['body'], optional: { options: { values: 'undefined' } }, custom: { options: (v: unknown) => v === null || (typeof v === 'string' && v.trim().length <= 20) }, errorMessage: 'HS code can be up to 20 characters' },
+  customsDescription: { in: ['body'], optional: { options: { values: 'undefined' } }, custom: { options: (v: unknown) => v === null || (typeof v === 'string' && v.trim().length <= 500) }, errorMessage: 'Customs description can be up to 500 characters' },
+}), async (req: Request, res: Response) => {
+  const v = validationResult(req);
+  if (!v.isEmpty()) return badRequest(res, v);
+  const pid = matchedData(req).id as number;
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  const sets: string[] = [];
+  const args: unknown[] = [pid];
+  const text = (field: string, column: string) => {
+    if (b[field] === undefined) return;
+    const raw = b[field] === null ? '' : String(b[field]).trim();
+    args.push(raw || null); sets.push(`${column} = $${args.length}`);
+  };
+  const num = (field: string, column: string) => {
+    if (b[field] === undefined) return;
+    args.push(b[field] === null || b[field] === '' ? null : Number(b[field])); sets.push(`${column} = $${args.length}`);
+  };
+  const flag = (field: string, column: string) => {
+    if (b[field] === undefined) return;
+    args.push(Boolean(b[field])); sets.push(`${column} = $${args.length}`);
+  };
+  text('sku', 'sku'); text('barcode', 'barcode');
+  num('costPrice', 'cost_price'); num('weightGrams', 'weight_grams'); num('lengthMm', 'length_mm'); num('widthMm', 'width_mm'); num('heightMm', 'height_mm');
+  text('countryOfOrigin', 'country_of_origin'); text('hsCode', 'hs_code'); text('customsDescription', 'customs_description');
+  flag('trackInventory', 'track_inventory'); flag('allowBackorder', 'allow_backorder'); flag('onlineStore', 'online_store'); flag('posChannel', 'pos_channel');
+  flag('preorderEnabled', 'preorder_enabled'); flag('priceOnRequest', 'price_on_request');
+  if (b.preorderReleaseDate !== undefined) { args.push(b.preorderReleaseDate || null); sets.push(`preorder_release_date = $${args.length}::date`); }
+  if (b.preorderDepositPercent !== undefined) { args.push(b.preorderDepositPercent === null ? null : Number(b.preorderDepositPercent)); sets.push(`preorder_deposit_percent = $${args.length}`); }
+  if (sets.length === 0) return res.status(400).json({ error: 'Nothing to update' });
+  try {
+    const r = await client.query(`UPDATE products SET ${sets.join(', ')} WHERE productid = $1 RETURNING productid, sku, barcode, cost_price, track_inventory, allow_backorder, online_store, pos_channel`, args);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Product not found' });
+    res.json({ product: r.rows[0] });
+  } catch (err: any) {
+    if (err.code === '23505') return res.status(409).json({ error: 'That SKU or barcode is already used by another product' });
+    fail(res, err);
+  }
+});
+
+// Replaces every specification row for a product in one go. The product page's Specifications tab reads these in order;
+// groups with an empty name are shown together. Labels/values are plain text and escaped by the UI.
+router.put('/products/:id/specs', checkSchema({
+  id: id(),
+  specs: { in: ['body'], isArray: { options: { max: 100 } }, errorMessage: 'Send a list of specifications' },
+  'specs.*.group': { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, isLength: { options: { max: 80 } } },
+  'specs.*.label': { in: ['body'], isString: true, trim: true, isLength: { options: { min: 1, max: 120 } }, errorMessage: 'Each row needs a label' },
+  'specs.*.value': { in: ['body'], isString: true, trim: true, isLength: { options: { min: 1, max: 1000 } }, errorMessage: 'Each row needs a value' },
+}), async (req: Request, res: Response) => {
+  const v = validationResult(req);
+  if (!v.isEmpty()) return badRequest(res, v);
+  const pid = matchedData(req).id as number;
+  const specs = Array.isArray(req.body?.specs) ? req.body.specs as { group?: string; label: string; value: string }[] : [];
+  try {
+    await withTransaction(async conn => {
+      if (!(await conn.query(`SELECT 1 FROM products WHERE productid = $1`, [pid])).rowCount) throw new CheckoutError('NOT_FOUND', 'Product not found');
+      await conn.query(`DELETE FROM product_specs WHERE productid = $1`, [pid]);
+      for (const [i, s] of specs.entries()) {
+        await conn.query(
+          `INSERT INTO product_specs (productid, group_name, label, value, sort_order) VALUES ($1,$2,$3,$4,$5)`,
+          [pid, (s.group ?? '').trim() || null, s.label.trim(), s.value.trim(), i]);
+      }
+    });
+    res.json({ message: 'Saved', specs: specs.length });
   } catch (err) { fail(res, err); }
 });
 
@@ -248,7 +354,7 @@ router.patch('/products/:id/details', checkSchema({
   sellerID: { in: ['body'], optional: { options: { values: 'undefined' } }, custom: { options: (v: unknown) => v === null || (Number.isInteger(Number(v)) && Number(v) > 0) } },
   brandID: { in: ['body'], optional: { options: { values: 'undefined' } }, custom: { options: (v: unknown) => v === null || (Number.isInteger(Number(v)) && Number(v) > 0) } },
   returnWindowDays: { in: ['body'], optional: { options: { values: 'undefined' } }, custom: { options: (v: unknown) => v === null || (Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 365) } },
-  finalSale: bool(), taxClass: { in: ['body'], optional: true, isIn: { options: [['standard', 'reduced', 'zero']] } },
+  finalSale: bool(), taxClass: { in: ['body'], optional: true, isIn: { options: [['standard', 'reduced', 'zero', 'exempt']] } },
 }), async (req: Request, res: Response) => {
   const v = validationResult(req);
   if (!v.isEmpty()) return badRequest(res, v);

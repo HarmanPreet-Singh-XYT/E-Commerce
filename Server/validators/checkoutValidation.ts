@@ -22,6 +22,10 @@ const couponCode: ParamSchema = {
 const currency: ParamSchema = { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, toUpperCase: true, matches: { options: /^[A-Z]{3}$/ }, errorMessage: 'Invalid currency' };
 const giftCardCode: ParamSchema = { ...couponCode, errorMessage: 'Invalid gift card code' };
 const giftOnly: ParamSchema = { in: ['body'], optional: true, isBoolean: true, toBoolean: true };
+/** Delivery service the shopper picked. The server still checks it serves their country before using its price. */
+const shippingServiceId: ParamSchema = { in: ['body'], optional: { options: { values: 'falsy' } }, isInt: { options: { min: 1, max: 2_147_483_647 } }, toInt: true, errorMessage: 'Invalid delivery option' };
+/** Referral code stored in the browser when someone followed an affiliate link. */
+const affiliateCode: ParamSchema = { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, toLowerCase: true, matches: { options: /^[a-z0-9_-]{3,32}$/ }, errorMessage: 'Invalid referral code' };
 
 const quantity: ParamSchema = {
   in: ['body'],
@@ -44,7 +48,7 @@ const paymentid: ParamSchema = {
 const optionId = (where: 'body' | 'params' | 'query'): ParamSchema => ({ in: [where], isInt: { options: { min: 0, max: 2_147_483_647 } }, toInt: true, errorMessage: 'Must be a non-negative integer' });
 
 export const codOrderSchema = checkSchema({
-  userid: int('body'), productid: int('body'), colorid: optionId('body'), sizeid: optionId('body'), quantity, couponCode, giftCardCode, giftOnly, currency,
+  userid: int('body'), productid: int('body'), colorid: optionId('body'), sizeid: optionId('body'), quantity, couponCode, giftCardCode, giftOnly, currency, shippingServiceId, affiliateCode,
 });
 
 export const cardOrderSchema = checkSchema({
@@ -52,10 +56,10 @@ export const cardOrderSchema = checkSchema({
 });
 
 export const productIntentSchema = checkSchema({
-  item: int('body'), userID: int('body'), colorID: optionId('body'), sizeID: optionId('body'), quantity, couponCode, giftCardCode, currency,
+  item: int('body'), userID: int('body'), colorID: optionId('body'), sizeID: optionId('body'), quantity, couponCode, giftCardCode, currency, shippingServiceId, affiliateCode,
 });
 
-export const cartUserSchema = checkSchema({ userID: int('body'), couponCode, giftCardCode, giftOnly, currency });
+export const cartUserSchema = checkSchema({ userID: int('body'), couponCode, giftCardCode, giftOnly, currency, shippingServiceId, affiliateCode });
 export const cartUserParamSchema = checkSchema({ userID: int('params') });
 export const cartCardOrderSchema = checkSchema({ userID: int('body'), paymentid });
 
@@ -63,7 +67,7 @@ export const quoteSchema = checkSchema({
   userid: int('body'),
   productid: int('body', true), colorid: { ...optionId('body'), optional: { options: { values: 'undefined' as const } } }, sizeid: { ...optionId('body'), optional: { options: { values: 'undefined' as const } } }, quantity,
   method: { in: ['body'], isIn: { options: [['cod', 'card', 'gift']] }, errorMessage: 'method must be cod, card or gift' },
-  couponCode, giftCardCode,
+  couponCode, giftCardCode, shippingServiceId, affiliateCode,
 });
 
 export const couponValidateSchema = checkSchema({

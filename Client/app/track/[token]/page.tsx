@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import backendClient from '@/Helpers/backendClient';
 import { moneyAt } from '@/components/Admin/format';
 import GuestOrderActions from './GuestOrderActions';
@@ -18,7 +19,8 @@ export default async function Track({ params }: { params: Promise<{ token: strin
       <main className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
         <div className="max-w-md rounded-xl bg-white p-8 text-center shadow">
           <h1 className="text-xl font-semibold text-gray-900">We couldn&rsquo;t find that order</h1>
-          <p className="mt-2 text-sm text-gray-600">The link may be incomplete or expired. Use the link in your confirmation email.</p>
+          <p className="mt-2 text-sm text-gray-600">The link may be incomplete or expired. Use the link in your confirmation email, or find it with your order number.</p>
+          <Link href="/track" className="mt-5 inline-block rounded-lg bg-primary-600 px-5 py-2 text-sm font-medium text-white hover:bg-primary-700">Find my order</Link>
         </div>
       </main>
     );

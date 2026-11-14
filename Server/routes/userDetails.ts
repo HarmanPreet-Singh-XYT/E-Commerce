@@ -466,6 +466,9 @@ router.get('/user/order-detail/:orderID',orderSchema,async (req:Request,res:Resp
         orders.tax_amount,
         orders.coupon_code,
         orders.gift_card_amount,
+        orders.credit_amount,
+        orders.points_discount,
+        orders.points_used,
         payments.currency,
         payments.fx_rate,
         payments.charge_minor

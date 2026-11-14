@@ -8,6 +8,7 @@ type Facts = {
   productid: number; title: string; description: string | null; price: string; stock: number; stars: number | null;
   category: string | null; image: string | null; image_alt: string | null; images: string[] | null; review_count: number;
   seller: string | null; seller_id: number | null;
+  specs?: { name: string; value: string }[] | null;
 };
 
 // One cheap, view-neutral lookup shared by the metadata and the JSON-LD block.
@@ -67,6 +68,7 @@ export default async function Page({ params }: { params: Promise<{ productID: st
       ...(p.seller ? { seller: { '@type': 'Organization', name: p.seller } } : {}),
     },
     ...(p.review_count > 0 && p.stars ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: Number(p.stars).toFixed(1), reviewCount: p.review_count } } : {}),
+    ...(p.specs?.length ? { additionalProperty: p.specs.map(s => ({ '@type': 'PropertyValue', name: s.name, value: s.value })) } : {}),
   };
   return (
     <>

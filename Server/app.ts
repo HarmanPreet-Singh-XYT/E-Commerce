@@ -21,7 +21,9 @@ export const createApp = (): Express => {
 
   app.use(rateLimiterMiddleware);
   // Product CSV imports are the one request that is legitimately larger than a form.
-  const small = bodyParser.json({ limit: '100kb' }), large = bodyParser.json({ limit: '1100kb' });
+  // Keep the raw bytes so social webhooks can verify their signatures.
+  const capture = (req: Request & { rawBody?: Buffer }, _res: unknown, buf: Buffer) => { req.rawBody = buf; };
+  const small = bodyParser.json({ limit: '100kb', verify: capture }), large = bodyParser.json({ limit: '1100kb', verify: capture });
   app.use((req, res, next) => (/\/(seller|admin)\/products\/import$/.test(req.path) ? large : small)(req, res, next));
   app.use(helmet());
   app.use(express.urlencoded({ extended: false }));

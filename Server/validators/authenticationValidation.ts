@@ -24,6 +24,16 @@ const signUpSchema = checkSchema({
         isString:true,
         trim:true
     },
+    referralCode: {
+        in: ['body'],
+        optional: { options: { values: 'falsy' } },
+        isString: true,
+        trim: true,
+        toLowerCase: true,
+        isLength: { options: { max: 16 } },
+        matches: { options: /^[a-z0-9_-]{3,16}$/ },
+        errorMessage: 'Invalid referral code'
+    },
     mobile_number: { in: ['body'], isString: true, trim: true, matches: { options: PHONE_RE }, errorMessage: 'Enter a valid phone number (7-15 digits, an optional leading +)' },
     dob: {
         errorMessage: 'The number must be at least 10 digit and max 10 digit',

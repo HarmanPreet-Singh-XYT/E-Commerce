@@ -17,6 +17,9 @@ import { store } from './store'
 import Session from '@/components/Session'
 import { STORE_NAME } from '@/Helpers/store'
 import VerifyBanner from '@/components/VerifyBanner'
+import AnnouncementBar from '@/components/AnnouncementBar'
+import CampaignStrip from '@/components/CampaignStrip'
+import { CompareBar, CompareProvider } from '@/components/Compare/CompareContext'
 const App = () => {
 
   return (
@@ -30,12 +33,17 @@ const App = () => {
               <Favourite/>
               <Menubar/>
               <VerifyBanner/>
-              <Navbar/>
-              <Banner/>
-              <Trends/>
-              <Status/>
-              <Details/>
-              <Tabs/>
+              <CompareProvider>
+                <CampaignStrip/>
+                <AnnouncementBar/>
+                <Navbar/>
+                <Banner/>
+                <Trends/>
+                <Status/>
+                <Details/>
+                <Tabs/>
+                <CompareBar/>
+              </CompareProvider>
               <Footer/>
           </main>
         </AppProvider>

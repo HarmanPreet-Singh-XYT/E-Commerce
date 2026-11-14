@@ -1,7 +1,7 @@
 import { money, moneyWithBase } from '@/components/Admin/format';
 import { useCallback, useRef, useState } from 'react';
 
-export interface Pricing { subtotal: number; discount: number; shipping: number; codFee: number; tax: number; total: number; giftCard: number; due: number }
+export interface Pricing { subtotal: number; discount: number; shipping: number; codFee: number; tax: number; total: number; giftCard: number; storeCredit: number; pointsDiscount: number; due: number }
 type Method = 'cod' | 'card';
 type QuoteFn = (couponCode: string | null, giftCardCode: string | null, method: Method | 'gift') => Promise<{ status: number; data?: any }>;
 type Note = { kind: 'error' | 'ok'; text: string } | null;

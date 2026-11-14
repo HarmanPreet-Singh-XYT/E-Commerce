@@ -7,6 +7,7 @@ import categoryDataHandler from '@/app/api/mainCategory';
 import Loading from '@/components/Loading';
 import SearchMSidebar from '../Mobile-Interface/SearchMSidebar';
 import searchProductHandler, { searchFilteredHandler } from '@/app/api/search';
+import { trackSearch } from '@/Helpers/analytics';
 interface categories{
     categoryid: number;
     name: string;
@@ -104,6 +105,8 @@ const Search = () => {
     }
     useLayoutEffect(() => {
       fetchData();
+      // What was searched for, for the pixels (the server logs its own copy for Search insights).
+      if (specificCategory) trackSearch(specificCategory.split('-').join(' '));
     }, [clear]);
     const formatedName = specificCategory.split('-').join(' ');
   return (

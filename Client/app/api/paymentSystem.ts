@@ -1,9 +1,15 @@
 'use server'
+import { cookies } from 'next/headers';
 import { userClient } from '../../Helpers/backendClient';
 
-export default async function paymentGatewayHandler(productID:string|string[],userID:number,colorID:string|string[],sizeID:string|string[],couponCode?:string|null,giftCardCode?:string|null,quantity?:number,currency?:string) {
+/** The referral code captured from an affiliate link, if the visitor followed one. */
+async function affiliateCode(): Promise<string | undefined> {
+  try { return (await cookies()).get('aff_ref')?.value?.slice(0, 32) || undefined; } catch { return undefined; }
+}
+
+export default async function paymentGatewayHandler(productID:string|string[],userID:number,colorID:string|string[],sizeID:string|string[],couponCode?:string|null,giftCardCode?:string|null,quantity?:number,currency?:string,shippingServiceId?:number|null) {
   try {
-    const response = await (await userClient()).post(`/api/create/payment/create-payment-intent`,{ item:productID,userID,colorID,sizeID,quantity,couponCode:couponCode||undefined,giftCardCode:giftCardCode||undefined,currency:currency||undefined });
+    const response = await (await userClient()).post(`/api/create/payment/create-payment-intent`,{ item:productID,userID,colorID,sizeID,quantity,couponCode:couponCode||undefined,giftCardCode:giftCardCode||undefined,currency:currency||undefined,shippingServiceId:shippingServiceId||undefined,affiliateCode: await affiliateCode() });
     return {status:response.status,clientSecret:response.data.clientSecret as string,customerSessionClientSecret:(response.data.customerSessionClientSecret as string|null) ?? undefined};
   } catch (error: any) {
     if (error.response) {
@@ -26,7 +32,7 @@ export async function checkoutProductDataHandler({productID,colorID,sizeID}:{pro
 export async function orderStatusDataHandler({orderID}:{orderID:string|string[]}) {
   try {
     const response = await (await userClient()).get(`/api/orders/status/${orderID}`);
-    return {status:response.status}
+    return {status:response.status, data:response.data}
   } catch (error: any) {
     if (error.response) {
       return { status: error.response.status, data: error.response.data };
@@ -34,9 +40,9 @@ export async function orderStatusDataHandler({orderID}:{orderID:string|string[]}
     return { status: 500, error: 'Internal Server Error' };
   }
 };
-export async function paymentOnDeliveryHandler({userid, productid, colorid, sizeid, couponCode, giftCardCode, giftOnly,quantity,currency}:{currency?:string,userid:number,productid:string|string[],colorid:string|string[],sizeid:string|string[],quantity?:number,couponCode?:string|null,giftCardCode?:string|null,giftOnly?:boolean}) {
+export async function paymentOnDeliveryHandler({userid, productid, colorid, sizeid, couponCode, giftCardCode, giftOnly,quantity,currency,shippingServiceId}:{currency?:string,userid:number,productid:string|string[],colorid:string|string[],sizeid:string|string[],quantity?:number,couponCode?:string|null,giftCardCode?:string|null,giftOnly?:boolean,shippingServiceId?:number|null}) {
   try {
-    const response = await (await userClient()).post(`/api/payment-on-delivery/create-order`,{ userid, productid, colorid, sizeid, quantity, couponCode: couponCode || undefined, giftCardCode: giftCardCode || undefined, giftOnly: giftOnly || undefined, currency: currency || undefined });
+    const response = await (await userClient()).post(`/api/payment-on-delivery/create-order`,{ userid, productid, colorid, sizeid, quantity, couponCode: couponCode || undefined, giftCardCode: giftCardCode || undefined, giftOnly: giftOnly || undefined, currency: currency || undefined, shippingServiceId: shippingServiceId || undefined, affiliateCode: await affiliateCode() });
     return {status:response.status,data:response.data};
   } catch (error: any) {
     if (error.response) {
@@ -78,9 +84,9 @@ export async function cartCardCheckoutHandler(userID:number,paymentid:string,pay
     return { status: 500, error: 'Internal Server Error' };
   }
 };
-export async function cartCashCheckoutHandler(userID:number,couponCode?:string|null,giftCardCode?:string|null,giftOnly?:boolean,currency?:string) {
+export async function cartCashCheckoutHandler(userID:number,couponCode?:string|null,giftCardCode?:string|null,giftOnly?:boolean,currency?:string,shippingServiceId?:number|null) {
   try {
-    const response = await (await userClient()).post(`/api/cart-payment-on-delivery/create-order`,{ userID, couponCode: couponCode || undefined, giftCardCode: giftCardCode || undefined, giftOnly: giftOnly || undefined, currency: currency || undefined });
+    const response = await (await userClient()).post(`/api/cart-payment-on-delivery/create-order`,{ userID, couponCode: couponCode || undefined, giftCardCode: giftCardCode || undefined, giftOnly: giftOnly || undefined, currency: currency || undefined, shippingServiceId: shippingServiceId || undefined, affiliateCode: await affiliateCode() });
     return {status:response.status,data:response.data};
   } catch (error: any) {
     if (error.response) {
@@ -89,9 +95,9 @@ export async function cartCashCheckoutHandler(userID:number,couponCode?:string|n
     return { status: 500, error: 'Internal Server Error' };
   }
 };
-export async function paymentGatewayCartHandler(userID:number,couponCode?:string|null,giftCardCode?:string|null,currency?:string) {
+export async function paymentGatewayCartHandler(userID:number,couponCode?:string|null,giftCardCode?:string|null,currency?:string,shippingServiceId?:number|null) {
   try {
-    const response = await (await userClient()).post(`/api/create/cart-payment/create-payment-intent`,{ userID, couponCode: couponCode || undefined, giftCardCode: giftCardCode || undefined, currency: currency || undefined });
+    const response = await (await userClient()).post(`/api/create/cart-payment/create-payment-intent`,{ userID, couponCode: couponCode || undefined, giftCardCode: giftCardCode || undefined, currency: currency || undefined, shippingServiceId: shippingServiceId || undefined, affiliateCode: await affiliateCode() });
     return {status:response.status,clientSecret:response.data.clientSecret as string,customerSessionClientSecret:(response.data.customerSessionClientSecret as string|null) ?? undefined};
   } catch (error: any) {
     if (error.response) {
@@ -101,9 +107,9 @@ export async function paymentGatewayCartHandler(userID:number,couponCode?:string
   }
 };
 
-export async function quoteHandler(p:{userid:number,quantity?:number,productid?:string|string[],colorid?:string|string[],sizeid?:string|string[],method:'cod'|'card'|'gift',couponCode?:string|null,giftCardCode?:string|null}) {
+export async function quoteHandler(p:{userid:number,quantity?:number,productid?:string|string[],colorid?:string|string[],sizeid?:string|string[],method:'cod'|'card'|'gift',couponCode?:string|null,giftCardCode?:string|null,shippingServiceId?:number|null}) {
   try {
-    const response = await (await userClient()).post(`/api/checkout/quote`,{ ...p, couponCode: p.couponCode || undefined, giftCardCode: p.giftCardCode || undefined });
+    const response = await (await userClient()).post(`/api/checkout/quote`,{ ...p, couponCode: p.couponCode || undefined, giftCardCode: p.giftCardCode || undefined, affiliateCode: await affiliateCode() });
     return {status:response.status,data:response.data};
   } catch (error: any) {
     if (error.response) {

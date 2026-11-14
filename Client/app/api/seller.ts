@@ -34,6 +34,45 @@ export async function publicSeller(id: number) {
 
 export async function sellerCancelItems(id: number, reason: string) { return sellerRequest('post', `/orders/${id}/cancel-items`, { reason }); }
 export async function sellerReturnNote(id: number, decision: 'Agree' | 'Disagree', note?: string) { return sellerRequest('put', `/returns/${id}/note`, { decision, note }); }
+export async function sellerPlan() { return sellerRequest('get', '/plan'); }
+export async function sellerChoosePlan(planid: number) { return sellerRequest('put', '/plan', { planid }); }
+export async function sellerPlanCheckout(planid: number) { return sellerRequest('post', '/plan/checkout', { planid }); }
+export async function sellerCancelPlan() { return sellerRequest('post', '/plan/cancel'); }
+export async function sellerBillingPortal() { return sellerRequest('post', '/plan/portal'); }
+export async function sellerBoosts() { return sellerRequest('get', '/boosts'); }
+export async function sellerCreateBoost(body: { productid: number; daily_rate: number; days: number }) { return sellerRequest('post', '/boosts', body); }
+export async function sellerCancelBoost(id: number) { return sellerRequest('delete', `/boosts/${id}`); }
+export async function sellerAi() { return sellerRequest('get', '/ai'); }
+export async function sellerAiGenerate(prompt: string, kind: string) { return sellerRequest('post', '/ai/generate', { prompt, kind }); }
+export async function sellerTeam() { return sellerRequest('get', '/team'); }
+export async function sellerTeamActivity(id: number) { return sellerRequest('get', `/team/${id}/activity`); }
+export async function sellerAddStaff(body: { email: string; position?: string; permissions?: Record<string, boolean> }) { return sellerRequest('post', '/team', body); }
+export async function sellerUpdateStaff(id: number, body: { position?: string | null; permissions?: Record<string, boolean>; active?: boolean }) { return sellerRequest('patch', `/team/${id}`, body); }
+export async function sellerDeleteStaff(id: number) { return sellerRequest('delete', `/team/${id}`); }
+
+/** Public vendor signup configuration and plan list. */
+export async function vendorConfig() {
+  try {
+    const r = await backendClient.get('/api/vendor-config');
+    return { status: r.status, data: r.data };
+  } catch (error: any) {
+    if (error.response) return { status: error.response.status, data: error.response.data };
+    return { status: 500, data: { registrationOpen: true, requirePlan: false, plans: [] } };
+  }
+}
+export async function sellerCapabilities() { return sellerRequest('get', '/capabilities'); }
+export async function sellerRequestAccess(capability: string, reason?: string) { return sellerRequest('post', '/access-requests', { capability, reason }); }
+
+/** Public onboarding questionnaire for the seller application form. */
+export async function onboardingSteps() {
+  try {
+    const r = await backendClient.get('/api/onboarding/steps');
+    return { status: r.status, data: r.data };
+  } catch (error: any) {
+    if (error.response) return { status: error.response.status, data: error.response.data };
+    return { status: 500, data: { steps: [] } };
+  }
+}
 export async function sellerStripeOnboard() { return sellerRequest('post', '/stripe/onboard', {}); }
 export async function sellerStripeStatus() { return sellerRequest('get', '/stripe/status'); }
 export async function sellerFixTracking(id: number, trackingnumber: string, carrier?: string) { return sellerRequest('patch', `/orders/${id}/tracking`, { trackingnumber, carrier }); }

@@ -1,8 +1,9 @@
 import express, { Request, Response } from 'express';
 import { client } from '../data/DB';
-import { fulfillIntent, failIntent, syncRefundFromStripe } from '../lib/orders';
+import { fulfillIntent, failIntent, syncRefundFromStripe, settlePreorderBalance } from '../lib/orders';
 import { CheckoutError } from '../lib/errors';
 import { getStripe, StripeEvent } from '../lib/stripeClient';
+import { activateSubscriptionCheckout, notifySubscriptionIssue, syncSubscription } from '../lib/subscriptions';
 
 const router = express.Router();
 
@@ -23,6 +24,11 @@ const handle = async (event: StripeEvent): Promise<void> => {
         if (err?.statusCode === 404 || err?.code === 'resource_missing') return;
         throw err;
       }
+      // A pre-order balance is a separate charge with no new checkout snapshot.
+      if (intent.metadata?.purpose === 'balance') {
+        await settlePreorderBalance(intent);
+        return;
+      }
       try {
         await fulfillIntent(intent);
       } catch (err) {
@@ -41,6 +47,37 @@ const handle = async (event: StripeEvent): Promise<void> => {
     case 'charge.refunded': {
       const charge = event.data.object as any;
       if (charge.payment_intent) await syncRefundFromStripe(String(charge.payment_intent), charge.amount_refunded);
+      return;
+    }
+    case 'checkout.session.completed': {
+      const session = event.data.object as any;
+      if (session.mode === 'subscription') await activateSubscriptionCheckout(session);
+      return;
+    }
+    case 'customer.subscription.created':
+    case 'customer.subscription.updated':
+    case 'customer.subscription.deleted': {
+      const sub = event.data.object as any;
+      await syncSubscription(sub);
+      const sellerId = Number(sub.metadata?.seller_id);
+      if (event.type === 'customer.subscription.deleted' && Number.isInteger(sellerId)) await notifySubscriptionIssue(sellerId, 'cancelled');
+      return;
+    }
+    case 'invoice.paid':
+    case 'invoice.payment_failed': {
+      const invoice = event.data.object as any;
+      const metadata = invoice.subscription_details?.metadata ?? invoice.metadata;
+      if (metadata?.seller_id) {
+        await syncSubscription({
+          id: invoice.subscription ?? null,
+          status: event.type === 'invoice.paid' ? 'active' : 'past_due',
+          current_period_end: invoice.period_end ?? null,
+          metadata,
+        });
+        if (event.type === 'invoice.payment_failed' && Number.isInteger(Number(metadata.seller_id))) {
+          await notifySubscriptionIssue(Number(metadata.seller_id), 'past_due');
+        }
+      }
       return;
     }
     default:

@@ -103,6 +103,19 @@ export const signUnsubscribeToken = (userid: number): string =>
 export const signNewsletterToken = (email: string): string =>
   jwt.sign({ email: email.toLowerCase(), purpose: 'newsletter' }, secret(), { expiresIn: '1825d' });
 
+/** A signed link to accept or decline one quote offer, sent to the address on the quote. */
+export const signQuoteToken = (quoteid: number): string =>
+  jwt.sign({ qid: quoteid, purpose: 'quote' }, secret(), { expiresIn: '60d' });
+
+export const verifyQuoteToken = (token: string): number | null => {
+  try {
+    const p = jwt.verify(token, secret(), { algorithms: ['HS256'] }) as { qid?: number; purpose?: string };
+    return p.purpose === 'quote' && Number.isInteger(p.qid) ? (p.qid as number) : null;
+  } catch {
+    return null;
+  }
+};
+
 export const verifyNewsletterToken = (token: string): string | null => {
   try {
     const p = jwt.verify(token, secret(), { algorithms: ['HS256'] }) as { email?: string; purpose?: string };

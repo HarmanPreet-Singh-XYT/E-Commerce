@@ -1,5 +1,5 @@
 import express from 'express';
-import { getConfig } from './lib/config';
+import { getConfig, getStoreText, getTextSetting } from './lib/config';
 import userUpdate from './routes/userUpdate'
 import authentication from './routes/authentication';
 import userOTP from './routes/userOTP';
@@ -24,11 +24,26 @@ import wishlistShare from './routes/wishlistShare'
 import catalog from './routes/catalog';
 import newsletter from './routes/newsletter';
 import twoFactor from './routes/twoFactor'
+import preorder from './routes/preorder'
+import quotes from './routes/quotes'
+import onboarding from './routes/onboarding'
+import sellerExtras from './routes/sellerExtras'
+import affiliates from './routes/affiliates'
+import referrals from './routes/referrals'
+import loyalty from './routes/loyalty'
+import boosts from './routes/boosts'
+import campaigns from './routes/campaigns'
+import analytics from './routes/analytics'
+import feed from './routes/feed'
+import riders from './routes/riders'
+import channels from './routes/channels'
+import aiChat from './routes/aiChat'
 import savedCards from './routes/savedCards'
 import { issueFormToken } from './lib/botguard';
 import { baseCode, enabledCurrencies } from './lib/currency';
 import { authRateLimiterMiddleware, clientIp, keyedLimiter, contactLimiter, couponLimiter, otpSendLimiter, signinLimiter } from './middleware/rateLimit';
 import { requireUser } from './lib/auth';
+import { client } from './data/DB';
 import { serveUpload, uploadSettings } from './lib/uploads';
 import requireAdmin, { auditAdmin } from './middleware/adminAuth';
 const router = express.Router();
@@ -41,7 +56,16 @@ router.use('/contact', contactLimiter);
 // Store-wide facts the shop front shows (e.g. the free-shipping banner), so the text can never disagree with the real rules.
 router.get('/store-info', (_req, res) => {
   const t = getConfig().freeShippingThreshold;
-  res.set('Cache-Control', 'public, max-age=60').json({ freeShippingThreshold: Number.isFinite(t) ? t : null });
+  res.set('Cache-Control', 'public, max-age=60').json({
+    freeShippingThreshold: Number.isFinite(t) ? t : null,
+    announcement: getStoreText(),
+    maintenance: getConfig().maintenanceMode,
+    analytics: {
+      ga4: getTextSetting('ga4Id'), gtm: getTextSetting('gtmId'), meta: getTextSetting('metaPixelId'),
+      tiktok: getTextSetting('tiktokPixelId'), plausible: getTextSetting('plausibleDomain'),
+    },
+    aiConfigured: !!process.env.OPENAI_API_KEY,
+  });
 });
 // The currencies a shopper can see prices and pay in (rates already include the store's conversion markup).
 router.get('/currencies', async (_req, res) => {
@@ -78,12 +102,26 @@ router.use('/',support);
 router.use('/',customerOrders);
 router.use('/admin',admin);
 router.use('/seller',seller);
+router.use('/seller',sellerExtras);
+router.use('/affiliate', affiliates);
+router.use('/referral', referrals);
+router.use('/loyalty', loyalty);
+router.use('/boost', boosts);
+router.use('/', campaigns);
+router.use('/analytics', analytics);
+router.use('/rider', riders);
+router.use('/', feed);
+router.use('/channels', channels);
+router.use('/ai', aiChat);
+router.use('/',onboarding);
 router.use('/messages',messages);
 router.use('/user/2fa',twoFactor);
+router.use('/',preorder);
 router.use('/user/saved-cards',savedCards);
 router.use('/',wishlistShare);
 router.use('/',sellersPublic);
 router.use('/',catalog);
+router.use('/',quotes);
 router.use('/',newsletter);
 router.get('/upload-settings', uploadSettings);
 router.get('/uploads/:name', serveUpload);

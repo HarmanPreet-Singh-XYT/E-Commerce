@@ -4,7 +4,7 @@ import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
   adminAddColor, adminAddImage, adminAddSize, adminCategories, adminDeleteColor, adminDeleteImage, adminDeleteSize, adminProduct, adminSaveDetails,
-  adminList, adminDeleteProduct, adminUpdateImage, adminSetPrimaryImage, adminUpdateColor, adminUpdateProduct, adminUpdateSize, adminSetVariant, adminAdjustStock, adminArchiveProduct,
+  adminList, adminDeleteProduct, adminUpdateImage, adminSetPrimaryImage, adminUpdateColor, adminUpdateProduct, adminUpdateSize, adminSetVariant, adminAdjustStock, adminArchiveProduct, adminSaveSpecs, adminSaveInventory,
 } from '@/app/api/admin';
 import { Badge, Button, Card, Notice, inputCls, run } from '@/components/Admin/ui';
 import ImageUpload from '@/components/Admin/ImageUpload';
@@ -26,12 +26,26 @@ export default function EditProduct() {
   const [img, setImg] = useState({ link: '', alt: '' });
   const [color, setColor] = useState({ name: '', cls: '' });
   const [size, setSize] = useState({ name: '', inStock: true });
+  const [specs, setSpecs] = useState<{ group: string; label: string; value: string }[]>([]);
+  const [inv, setInv] = useState({ sku: '', barcode: '', costPrice: '', weightGrams: '', lengthMm: '', widthMm: '', heightMm: '', countryOfOrigin: '', hsCode: '', customsDescription: '', trackInventory: true, allowBackorder: false, onlineStore: true, posChannel: true, preorderEnabled: false, preorderReleaseDate: '', preorderDepositPercent: '', priceOnRequest: false });
 
   const load = useCallback(async () => {
     const r = await adminProduct(pid);
     if (r.status !== 200) { setLoadError(r.status === 404 ? 'Product not found' : r.error ?? 'Could not load the product'); return; }
     setD(r.data);
     const p = r.data.product;
+    setSpecs((r.data.specs ?? []).map((s: any) => ({ group: s.group_name ?? '', label: s.label, value: s.value })));
+    const n = (v: any) => v === null || v === undefined ? '' : String(v);
+    setInv({
+      sku: p.sku ?? '', barcode: p.barcode ?? '', costPrice: n(p.cost_price), weightGrams: n(p.weight_grams),
+      lengthMm: n(p.length_mm), widthMm: n(p.width_mm), heightMm: n(p.height_mm),
+      countryOfOrigin: p.country_of_origin ?? '', hsCode: p.hs_code ?? '', customsDescription: p.customs_description ?? '',
+      trackInventory: p.track_inventory !== false, allowBackorder: !!p.allow_backorder,
+      onlineStore: p.online_store !== false, posChannel: p.pos_channel !== false,
+      preorderEnabled: !!p.preorder_enabled, preorderReleaseDate: p.preorder_release_date ? String(p.preorder_release_date).slice(0, 10) : '',
+      preorderDepositPercent: p.preorder_deposit_percent === null || p.preorder_deposit_percent === undefined ? '' : String(p.preorder_deposit_percent),
+      priceOnRequest: !!p.price_on_request,
+    });
     setRules(rulesOf(p));
     setF(x => ({ ...x, title: p.title, description: p.description ?? '', tags: p.tags ?? '', categoryID: String(p.categoryid ?? ''), price: String(p.price), discount: String(p.discount), isNew: !!p.isnew, isSale: !!p.issale, isDiscount: !!p.isdiscount, sellerID: p.seller_id ? String(p.seller_id) : '' }));
   }, [pid]);
@@ -95,6 +109,76 @@ export default function EditProduct() {
       <Card title="Delete product">
         <p className="text-sm text-gray-600">Deleting removes the product, its images, colours, sizes and reviews for good. It is only possible while nobody has ever ordered it; otherwise use Archive above.</p>
         <div className="mt-3"><Button variant="danger" disabled={busy} onClick={async () => { if (!confirm(`Permanently delete "${p.title}"? This cannot be undone.`)) return; setBusy(true); if (await run(setMsg, () => adminDeleteProduct(pid), 'Product deleted')) { window.location.href = '/admin/products'; return; } setBusy(false); }}>Delete product permanently</Button></div>
+      </Card>
+
+      <Card title="Inventory &amp; cost">
+        <p className="mb-3 text-sm text-gray-600">Identifiers, what the item costs you, shipping data for customs, and where it is sold. Cost drives profit reporting; it is copied onto each order at the time of sale.</p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="text-sm text-gray-700">SKU<input maxLength={64} className={`${inputCls} mt-1 w-full`} value={inv.sku} onChange={e => setInv({ ...inv, sku: e.target.value })} placeholder="Unique code" /></label>
+          <label className="text-sm text-gray-700">Barcode<input maxLength={64} className={`${inputCls} mt-1 w-full`} value={inv.barcode} onChange={e => setInv({ ...inv, barcode: e.target.value })} placeholder="EAN / UPC" /></label>
+          <label className="text-sm text-gray-700">Cost per item<input type="number" min="0" step="0.01" className={`${inputCls} mt-1 w-full`} value={inv.costPrice} onChange={e => setInv({ ...inv, costPrice: e.target.value })} placeholder="What you pay" /></label>
+          <label className="text-sm text-gray-700">Weight (g)<input type="number" min="0" step="1" className={`${inputCls} mt-1 w-full`} value={inv.weightGrams} onChange={e => setInv({ ...inv, weightGrams: e.target.value })} /></label>
+          <label className="text-sm text-gray-700">Length (mm)<input type="number" min="0" step="1" className={`${inputCls} mt-1 w-full`} value={inv.lengthMm} onChange={e => setInv({ ...inv, lengthMm: e.target.value })} /></label>
+          <label className="text-sm text-gray-700">Width (mm)<input type="number" min="0" step="1" className={`${inputCls} mt-1 w-full`} value={inv.widthMm} onChange={e => setInv({ ...inv, widthMm: e.target.value })} /></label>
+          <label className="text-sm text-gray-700">Height (mm)<input type="number" min="0" step="1" className={`${inputCls} mt-1 w-full`} value={inv.heightMm} onChange={e => setInv({ ...inv, heightMm: e.target.value })} /></label>
+          <label className="text-sm text-gray-700">Country of origin<input maxLength={56} className={`${inputCls} mt-1 w-full`} value={inv.countryOfOrigin} onChange={e => setInv({ ...inv, countryOfOrigin: e.target.value })} /></label>
+          <label className="text-sm text-gray-700">HS code<input maxLength={20} className={`${inputCls} mt-1 w-full`} value={inv.hsCode} onChange={e => setInv({ ...inv, hsCode: e.target.value })} /></label>
+          <label className="text-sm text-gray-700 sm:col-span-3">Customs description<input maxLength={500} className={`${inputCls} mt-1 w-full`} value={inv.customsDescription} onChange={e => setInv({ ...inv, customsDescription: e.target.value })} /></label>
+        </div>
+        <div className="mt-4 space-y-3 border-t border-gray-100 pt-3">
+          <h3 className="text-sm font-medium text-gray-900">Pre-orders &amp; quoting</h3>
+          <div className="flex flex-wrap gap-4 text-sm text-gray-700">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={inv.preorderEnabled} onChange={e => setInv({ ...inv, preorderEnabled: e.target.checked })} /> Allow pre-orders</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={inv.priceOnRequest} onChange={e => setInv({ ...inv, priceOnRequest: e.target.checked })} /> Price on request (quote)</label>
+          </div>
+          {inv.preorderEnabled && <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-sm text-gray-700">Release date<input type="date" className={`${inputCls} mt-1 w-full`} value={inv.preorderReleaseDate} onChange={e => setInv({ ...inv, preorderReleaseDate: e.target.value })} /></label>
+            <label className="text-sm text-gray-700">Deposit %<input type="number" min={1} max={100} step={1} className={`${inputCls} mt-1 w-full`} value={inv.preorderDepositPercent} onChange={e => setInv({ ...inv, preorderDepositPercent: e.target.value })} placeholder="100 (pay in full)" /></label>
+          </div>}
+          <p className="text-xs text-gray-500">A deposit below 100% is paid by card now; the balance is collected on the release date. “Price on request” hides the price and shows a quote form.</p>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-4 text-sm text-gray-700">
+          <label className="flex items-center gap-2"><input type="checkbox" checked={inv.trackInventory} onChange={e => setInv({ ...inv, trackInventory: e.target.checked })} /> Track quantity</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={inv.allowBackorder} onChange={e => setInv({ ...inv, allowBackorder: e.target.checked })} /> Continue selling when out of stock</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={inv.onlineStore} onChange={e => setInv({ ...inv, onlineStore: e.target.checked })} /> Sell online</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={inv.posChannel} onChange={e => setInv({ ...inv, posChannel: e.target.checked })} /> Sell at POS</label>
+        </div>
+        <div className="mt-3">
+          <Button disabled={busy} onClick={() => act(() => adminSaveInventory(pid, {
+            sku: inv.sku.trim() || null, barcode: inv.barcode.trim() || null,
+            costPrice: inv.costPrice === '' ? null : Number(inv.costPrice),
+            weightGrams: inv.weightGrams === '' ? null : Number(inv.weightGrams),
+            lengthMm: inv.lengthMm === '' ? null : Number(inv.lengthMm),
+            widthMm: inv.widthMm === '' ? null : Number(inv.widthMm),
+            heightMm: inv.heightMm === '' ? null : Number(inv.heightMm),
+            countryOfOrigin: inv.countryOfOrigin.trim() || null, hsCode: inv.hsCode.trim() || null,
+            customsDescription: inv.customsDescription.trim() || null,
+            trackInventory: inv.trackInventory, allowBackorder: inv.allowBackorder, onlineStore: inv.onlineStore, posChannel: inv.posChannel,
+            preorderEnabled: inv.preorderEnabled, priceOnRequest: inv.priceOnRequest,
+            preorderReleaseDate: inv.preorderReleaseDate || null,
+            preorderDepositPercent: inv.preorderDepositPercent === '' ? null : Number(inv.preorderDepositPercent),
+          }), 'Inventory and cost saved')}>Save inventory &amp; cost</Button>
+          <a href={`/admin/products/${pid}/labels?count=12`} target="_blank" rel="noreferrer" className="ml-3 text-sm font-medium text-primary-700 hover:underline">Print 12 labels (PDF)</a>
+        </div>
+      </Card>
+
+      <Card title="Specifications">
+        <p className="mb-3 text-sm text-gray-600">Shown in the product page&rsquo;s <strong>Specifications</strong> tab. Group related rows (for example Display, Camera) to keep the table tidy; rows with the same group are shown together.</p>
+        <div className="space-y-2">
+          {specs.length === 0 && <p className="text-sm text-gray-500">No specifications yet.</p>}
+          {specs.map((s, i) => (
+            <div key={i} className="flex flex-wrap gap-2">
+              <input aria-label={`Group for row ${i + 1}`} placeholder="Group (optional)" maxLength={80} className={`${inputCls} w-40`} value={s.group} onChange={e => setSpecs(list => list.map((x, j) => j === i ? { ...x, group: e.target.value } : x))} />
+              <input aria-label={`Label for row ${i + 1}`} placeholder="Label (e.g. Battery)" maxLength={120} className={`${inputCls} w-48`} value={s.label} onChange={e => setSpecs(list => list.map((x, j) => j === i ? { ...x, label: e.target.value } : x))} />
+              <input aria-label={`Value for row ${i + 1}`} placeholder="Value (e.g. 5000 mAh)" maxLength={1000} className={`${inputCls} min-w-0 flex-1`} value={s.value} onChange={e => setSpecs(list => list.map((x, j) => j === i ? { ...x, value: e.target.value } : x))} />
+              <Button variant="ghost" disabled={busy} onClick={() => setSpecs(list => list.filter((_, j) => j !== i))}>Remove</Button>
+            </div>
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button variant="ghost" disabled={busy} onClick={() => setSpecs(list => [...list, { group: '', label: '', value: '' }])}>Add row</Button>
+          <Button disabled={busy} onClick={() => act(() => adminSaveSpecs(pid, specs.filter(s => s.label.trim() && s.value.trim())), 'Specifications saved')}>Save specifications</Button>
+        </div>
       </Card>
 
       <Card title="Images">

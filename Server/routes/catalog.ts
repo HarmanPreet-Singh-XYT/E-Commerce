@@ -2,7 +2,10 @@ import express, { Request, Response } from 'express';
 import { checkSchema, matchedData, validationResult } from 'express-validator';
 import { client } from '../data/DB';
 import { toHttp } from '../lib/errors';
+import { getConfig } from '../lib/config';
+import { servicesForCountry } from '../lib/shipping';
 import { enrichProducts } from './siteData';
+import { clientIp, keyedLimiter } from '../middleware/rateLimit';
 
 /** Brands and collections as the shop shows them. */
 const router = express.Router();
@@ -20,7 +23,7 @@ router.get('/brands', async (_req: Request, res: Response) => {
   try {
     const rows = (await client.query(
       `SELECT b.brandid, b.name, b.slug, b.description, b.featured, COUNT(p.productid)::int AS products
-       FROM brands b LEFT JOIN products p ON p.brandid = b.brandid AND p.archived_at IS NULL
+       FROM brands b LEFT JOIN products p ON p.brandid = b.brandid AND p.archived_at IS NULL AND p.online_store
        GROUP BY b.brandid ORDER BY b.featured DESC, b.name`)).rows;
     res.set('Cache-Control', 'public, max-age=60').json({ brands: rows });
   } catch (err) { fail(res, err); }
@@ -31,7 +34,7 @@ router.get('/brands/:slug/products', slugParam, async (req: Request, res: Respon
   try {
     const brand = (await client.query(`SELECT brandid, name, slug, description FROM brands WHERE lower(slug) = $1`, [matchedData(req).slug])).rows[0];
     if (!brand) return res.status(404).json({ error: 'Brand not found' });
-    const rows = (await client.query(`${LIST} WHERE products.archived_at IS NULL AND products.brandid = $1 ORDER BY products.productid DESC`, [brand.brandid])).rows;
+    const rows = (await client.query(`${LIST} WHERE products.archived_at IS NULL AND products.online_store AND products.brandid = $1 ORDER BY products.productid DESC`, [brand.brandid])).rows;
     res.json({ brand, products: await enrichProducts(rows) });
   } catch (err) { fail(res, err); }
 });
@@ -41,7 +44,7 @@ router.get('/collections', async (_req: Request, res: Response) => {
     const rows = (await client.query(
       `SELECT c.collectionid, c.name, c.slug, c.description, COUNT(p.productid)::int AS products
        FROM collections c LEFT JOIN collection_products cp ON cp.collectionid = c.collectionid
-       LEFT JOIN products p ON p.productid = cp.productid AND p.archived_at IS NULL
+       LEFT JOIN products p ON p.productid = cp.productid AND p.archived_at IS NULL AND p.online_store
        WHERE c.active GROUP BY c.collectionid ORDER BY c.name`)).rows;
     res.set('Cache-Control', 'public, max-age=60').json({ collections: rows });
   } catch (err) { fail(res, err); }
@@ -54,8 +57,69 @@ router.get('/collections/:slug/products', slugParam, async (req: Request, res: R
     if (!col) return res.status(404).json({ error: 'Collection not found' });
     const rows = (await client.query(
       `${LIST} JOIN collection_products cp ON cp.productid = products.productid
-       WHERE products.archived_at IS NULL AND cp.collectionid = $1 ORDER BY products.productid DESC`, [col.collectionid])).rows;
+       WHERE products.archived_at IS NULL AND products.online_store AND cp.collectionid = $1 ORDER BY products.productid DESC`, [col.collectionid])).rows;
     res.json({ collection: col, products: await enrichProducts(rows) });
+  } catch (err) { fail(res, err); }
+});
+
+/**
+ * Compare up to four products side by side. Ids come from the shopper's browser, so they are parsed strictly and
+ * every product is re-read from the catalogue (archived/removed ones simply drop out).
+ */
+router.get('/compare', keyedLimiter(120, 60, req => clientIp(req), 'Please slow down.'), async (req: Request, res: Response) => {
+  const raw = typeof req.query.ids === 'string' ? req.query.ids : '';
+  // Accept a few extra ids (the browser caps at four) so an archived one does not shrink the table: take the first
+  // four products that still exist. The upper bound keeps the query cheap.
+  const ids = [...new Set(raw.split(',').map(s => Number(s.trim())).filter(n => Number.isInteger(n) && n > 0))].slice(0, 20);
+  if (ids.length === 0) return res.status(400).json({ error: 'Choose at least one product to compare' });
+  try {
+    const { rows } = await client.query(
+      `SELECT p.productid, p.title, p.price, p.discount, p.stock, COALESCE(pp.stars, 0) AS stars,
+              b.name AS brand, c.name AS category, i.imglink, i.imgalt,
+              (SELECT COUNT(*)::int FROM reviews r WHERE r.productid = p.productid) AS reviews,
+              (SELECT json_agg(json_build_object('group', s.group_name, 'label', s.label, 'value', s.value) ORDER BY s.sort_order, s.specid)
+                 FROM product_specs s WHERE s.productid = p.productid) AS specs
+       FROM products p
+       LEFT JOIN productparams pp ON pp.productid = p.productid
+       LEFT JOIN brands b ON b.brandid = p.brandid
+       LEFT JOIN categories c ON c.categoryid = p.categoryid
+       LEFT JOIN productimages i ON i.productid = p.productid AND i.isprimary
+       WHERE p.productid = ANY($1::int[]) AND p.archived_at IS NULL AND p.online_store`, [ids]);
+    // Keep the order the shopper chose, and fill the table with the first four that are still available.
+    const byId = new Map(rows.map((r: any) => [r.productid, r]));
+    const products = ids.map(id => byId.get(id)).filter(Boolean).slice(0, 4);
+    const kept = new Set(products.map((p: any) => p.productid));
+    res.set('Cache-Control', 'no-store').json({ products, dropped: ids.filter(id => !kept.has(id)) });
+  } catch (err) { fail(res, err); }
+});
+
+/**
+ * Delivery services for a destination country, priced for this basket. Public (no account needed) and cheap to call;
+ * the checkout re-resolves the chosen service server-side, so the client price is only ever a preview.
+ */
+router.get('/shipping/options', keyedLimiter(120, 60, req => clientIp(req), 'Please slow down.'), async (req: Request, res: Response) => {
+  const country = typeof req.query.country === 'string' ? req.query.country.trim().slice(0, 56) : '';
+  const subtotal = Number(req.query.subtotal ?? 0);
+  if (country.length < 2) return res.status(400).json({ error: 'A destination country is required' });
+  if (!Number.isFinite(subtotal) || subtotal < 0) return res.status(400).json({ error: 'Invalid subtotal' });
+  try {
+    const services = await servicesForCountry(client, country, subtotal);
+    let fallback: { rate: number; freeOver: number | null; price: number; name: string } | null = null;
+    if (services.length === 0) {
+      // No services configured: keep the old single-rate behaviour so transport is never silently free.
+      const { rows } = await client.query(
+        `SELECT rate, free_over, label FROM shipping_rates WHERE active AND lower(country) IN (lower($1), '*')
+         ORDER BY (country = '*') ASC LIMIT 1`, [country]);
+      if (rows[0]) {
+        const freeOver = rows[0].free_over === null ? null : Number(rows[0].free_over);
+        fallback = { rate: Number(rows[0].rate), freeOver, price: freeOver !== null && subtotal >= freeOver ? 0 : Number(rows[0].rate), name: rows[0].label ?? 'Standard delivery' };
+      } else {
+        const cfg = getConfig();
+        const freeOver = Number.isFinite(cfg.freeShippingThreshold) ? cfg.freeShippingThreshold : null;
+        fallback = { rate: cfg.shippingFlat, freeOver, price: freeOver !== null && subtotal >= freeOver ? 0 : cfg.shippingFlat, name: 'Standard delivery' };
+      }
+    }
+    res.set('Cache-Control', 'no-store').json({ country, subtotal, services, fallback });
   } catch (err) { fail(res, err); }
 });
 

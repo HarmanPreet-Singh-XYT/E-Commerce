@@ -6,14 +6,18 @@ import { AppliedCoupon, redeemCoupon, releaseCoupon, validateCoupon } from './co
 import { findGiftCard, restoreGiftCard, takeGiftCard } from './giftcards';
 import { CheckoutError } from './errors';
 import { notifyOrder } from './mailer';
-import { computePricing, Pricing, toCents } from './pricing';
-import { shippingRuleFor } from './shipping';
+import { computePricing, MIN_CARD_CHARGE_CENTS, Pricing, toCents } from './pricing';
+import { shippingRuleFor, shippingServiceById } from './shipping';
 import { requireVerified } from './account';
 import { round2 } from './sellers';
 import { reserveStock, restoreStockForOrder } from './stock';
 import { getStripe, PaymentIntent } from './stripeClient';
 import { savedCardSession } from './savedCards';
 import { chargeMinor, resolveCurrency } from './currency';
+import { approveAffiliateConversion, cancelAffiliateConversion, recordAffiliateConversion } from './affiliates';
+import { creditBalance, restoreOrderCredit, spendCredit } from './credits';
+import { awardReferral } from './referrals';
+import { awardLoyalty, loyaltyBalance, loyaltyLifetime, loyaltySettings, loyaltyTier, redeemLoyalty, restoreOrderLoyalty } from './loyalty';
 
 type Db = Pool | PoolClient;
 
@@ -35,6 +39,11 @@ export interface Quote {
   pricing: Pricing;
   coupon?: AppliedCoupon;
   gift?: { cardid: number; code: string; amount: number };
+  /** The delivery service the customer picked, with its ETA, when the country has services configured. */
+  shippingService?: { serviceid: number; name: string; minDays: number; maxDays: number };
+  loyalty?: { balance: number; pointsUsed: number; discount: number; tier: string };
+  /** Set when the basket contains a pre-order. `pricing.due` is then the deposit, not the full total. */
+  preorder?: { depositPercent: number; balanceDue: number; releaseDate: string | null };
 }
 
 // ---------------------------------------------------------------- quoting
@@ -55,17 +64,20 @@ export const loadCartItems = async (db: Db, userid: number): Promise<CheckoutIte
  */
 export const quote = async (
   db: Db,
-  p: { userid: number; items: CheckoutItem[]; couponCode?: string | null; giftCardCode?: string | null; method: PaymentMethod },
+  p: { userid: number; items: CheckoutItem[]; couponCode?: string | null; giftCardCode?: string | null; method: PaymentMethod; shippingServiceId?: number | null },
 ): Promise<Quote> => {
   const lines: Quote['lines'] = [];
   const wanted = new Map<number, number>();
   const wantedSize = new Map<number, number>();
   const wantedColor = new Map<number, number>();
   const wantedCombo = new Map<string, number>();
+  let preorderInfo: { percent: number; release: string | null } | null = null;
   for (const it of p.items) {
     if (!Number.isInteger(it.quantity) || it.quantity < 1 || it.quantity > MAX_LINE_QUANTITY) throw new CheckoutError('PRODUCT_NOT_FOUND', 'Invalid quantity');
     const { rows } = await db.query(
-      `SELECT p.title, p.tax_class, COALESCE((SELECT price FROM product_variants WHERE productid = p.productid AND colorid = $2 AND sizeid = $3), p.discount) AS unit_price, p.stock, p.seller_id, sl.shipping_rate AS s_rate, sl.free_shipping_over AS s_free,
+      `SELECT p.title, p.tax_class, COALESCE((SELECT price FROM product_variants WHERE productid = p.productid AND colorid = $2 AND sizeid = $3), p.discount) AS unit_price,
+              p.stock, p.track_inventory, p.allow_backorder, p.preorder_enabled, to_char(p.preorder_release_date,'YYYY-MM-DD') AS preorder_release_date, p.preorder_deposit_percent, p.price_on_request,
+              p.seller_id, sl.shipping_rate AS s_rate, sl.free_shipping_over AS s_free,
               (SELECT COUNT(*) FROM productcolors WHERE productid = p.productid)::int AS ncolors,
               (SELECT COUNT(*) FROM productsizes  WHERE productid = p.productid)::int AS nsizes,
               EXISTS (SELECT 1 FROM productcolors WHERE productid = p.productid AND colorid = $2) AS color_ok,
@@ -74,29 +86,39 @@ export const quote = async (
               (SELECT stock FROM productcolors WHERE productid = p.productid AND colorid = $2) AS color_stock,
               (SELECT stock FROM product_variants WHERE productid = p.productid AND colorid = $2 AND sizeid = $3) AS combo_stock
        FROM products p LEFT JOIN sellers sl ON sl.seller_id = p.seller_id
-       WHERE p.productid = $1 AND p.archived_at IS NULL`, [it.productid, it.colorid ?? 0, it.sizeid ?? 0]);
+       WHERE p.productid = $1 AND p.archived_at IS NULL AND p.online_store`, [it.productid, it.colorid ?? 0, it.sizeid ?? 0]);
     const r = rows[0];
     // A product with options needs a valid choice; one without must not be given a made-up one.
     if (!r || (r.ncolors > 0 ? !r.color_ok : !!it.colorid) || (r.nsizes > 0 ? r.instock === null : !!it.sizeid)) {
       throw new CheckoutError('PRODUCT_NOT_FOUND', 'Product not found');
     }
-    if (r.nsizes > 0 && !r.instock) throw new CheckoutError('OUT_OF_STOCK', 'Selected size is out of stock', { productid: it.productid });
+    if (r.price_on_request) throw new CheckoutError('INVALID', 'This product is priced on request. Ask the store for a quote instead.');
+    // Pre-orders are sold before release; a pre-order is also a promise to oversell until stock arrives.
+    if (r.preorder_enabled) {
+      const pct = r.preorder_deposit_percent === null || r.preorder_deposit_percent === undefined ? 100 : Number(r.preorder_deposit_percent);
+      const release = r.preorder_release_date ? String(r.preorder_release_date).slice(0, 10) : null;
+      if (!preorderInfo) preorderInfo = { percent: pct, release };
+      else preorderInfo = { percent: Math.max(preorderInfo.percent, pct), release: [preorderInfo.release, release].filter(Boolean).sort().pop() ?? null };
+    }
+    // "Continue selling when out of stock" (or not tracking quantity at all) means stock never blocks a sale.
+    const mayOversell = r.allow_backorder === true || r.track_inventory === false || r.preorder_enabled === true;
+    if (!mayOversell && r.nsizes > 0 && !r.instock) throw new CheckoutError('OUT_OF_STOCK', 'Selected size is out of stock', { productid: it.productid });
     wanted.set(it.productid, (wanted.get(it.productid) ?? 0) + it.quantity);
-    if (rows[0].stock < wanted.get(it.productid)!) {
+    if (!mayOversell && rows[0].stock < wanted.get(it.productid)!) {
       throw new CheckoutError('OUT_OF_STOCK', 'Insufficient stock', { productid: it.productid, available: rows[0].stock });
     }
     // Sizes and colours may carry their own count on top of the product's.
-    if (r.nsizes > 0 && r.size_stock !== null) {
+    if (!mayOversell && r.nsizes > 0 && r.size_stock !== null) {
       const want = (wantedSize.get(it.sizeid!) ?? 0) + it.quantity;
       wantedSize.set(it.sizeid!, want);
       if (r.size_stock < want) throw new CheckoutError('OUT_OF_STOCK', 'Selected size is out of stock', { productid: it.productid, available: r.size_stock });
     }
-    if (r.ncolors > 0 && r.color_stock !== null) {
+    if (!mayOversell && r.ncolors > 0 && r.color_stock !== null) {
       const want = (wantedColor.get(it.colorid!) ?? 0) + it.quantity;
       wantedColor.set(it.colorid!, want);
       if (r.color_stock < want) throw new CheckoutError('OUT_OF_STOCK', 'Selected colour is out of stock', { productid: it.productid, available: r.color_stock });
     }
-    if (r.combo_stock !== null && r.combo_stock !== undefined) {
+    if (!mayOversell && r.combo_stock !== null && r.combo_stock !== undefined) {
       const key = `${it.colorid}:${it.sizeid}`;
       const want = (wantedCombo.get(key) ?? 0) + it.quantity;
       wantedCombo.set(key, want);
@@ -122,20 +144,63 @@ export const quote = async (
     } else rest += cost;
   }
   const parcels = own.size ? [...(rest > 0 ? [{ subtotal: rest }] : []), ...own.values()] : undefined;
+  // A chosen delivery service replaces the country's single rule, but is still re-resolved server-side for this
+  // customer's address: a client can never name a service that does not serve the destination.
+  let shippingService: Quote['shippingService'] | undefined;
+  let shippingRule = await shippingRuleFor(db, p.userid);
+  if (p.shippingServiceId) {
+    const addr = await db.query(`SELECT country FROM addresses WHERE userid = $1 AND is_default = true AND deleted_at IS NULL LIMIT 1`, [p.userid]);
+    const svc = await shippingServiceById(db, p.shippingServiceId, addr.rows[0]?.country ?? '');
+    if (!svc) throw new CheckoutError('SHIPPING_UNAVAILABLE', 'That delivery option is no longer available. Choose another.');
+    shippingService = { serviceid: svc.serviceid, name: svc.name, minDays: svc.minDays, maxDays: svc.maxDays };
+    shippingRule = { rate: svc.rate, freeOver: svc.freeOver ?? Infinity };
+  }
+  const giftBalance = card?.balance;
+  const storeCredit = await creditBalance(db, p.userid);
+  const loyaltyCfg = await loyaltySettings(db);
+  const pointsBalance = await loyaltyBalance(db, p.userid);
+  const lifetimePoints = await loyaltyLifetime(db, p.userid);
+  const cfg = getConfig();
+  const goodsAfterCoupon = Math.max(0, subtotal - (coupon?.discount ?? 0));
+  // Leave a little to collect, so points can never make a cash/card order impossible to pay.
+  const pointsCap = Math.max(0, goodsAfterCoupon - (p.method === 'cod' ? 1 : MIN_CARD_CHARGE_CENTS / 100));
+  const pointsUsed = pointsBalance >= loyaltyCfg.min_redeem && loyaltyCfg.point_value > 0
+    ? Math.min(pointsBalance, Math.floor(pointsCap / loyaltyCfg.point_value)) : 0;
+  const pointsDiscount = round2(pointsUsed * loyaltyCfg.point_value);
   const pricing = computePricing({
     parcels, subtotal, discount: coupon?.discount, taxLines: taxLinesOf(lines), freeShipping: coupon?.freeShipping, cod: p.method === 'cod',
-    shippingRule: await shippingRuleFor(db, p.userid), giftBalance: card?.balance, giftOnly: p.method === 'gift',
+    shippingRule, giftBalance, giftOnly: p.method === 'gift', creditBalance: storeCredit, creditMaxPercent: cfg.storeCreditMaxPercent, pointsDiscount,
   });
+  const loyalty = pointsUsed > 0
+    ? { balance: pointsBalance, pointsUsed, discount: pricing.pointsDiscount, tier: loyaltyTier(lifetimePoints, loyaltyCfg).name }
+    : undefined;
   if (p.method === 'gift' && pricing.due > 0) {
     throw new CheckoutError('GIFT_CARD_INVALID', 'Your gift card balance does not cover the whole order. Choose how to pay the rest.');
   }
-  return { lines, pricing, coupon, gift: card && pricing.giftCard > 0 ? { cardid: card.cardid, code: card.code, amount: pricing.giftCard } : undefined };
+  // A pre-order may take a deposit now and the rest on release. Card only: a deposit cannot be collected on delivery.
+  let preorder: Quote['preorder'];
+  if (preorderInfo) {
+    if (preorderInfo.percent < 100) {
+      if (preorderInfo.percent < 1) throw new CheckoutError('INVALID', 'This pre-order has no deposit set.');
+      if (p.method !== 'card') throw new CheckoutError('INVALID', 'A pre-order deposit must be paid by card. Choose card to continue.');
+      if (p.giftCardCode) throw new CheckoutError('GIFT_CARD_INVALID', 'Gift cards cannot be used for a pre-order deposit.');
+      const deposit = round2(pricing.total * preorderInfo.percent / 100);
+      const balanceDue = round2(pricing.total - deposit);
+      pricing.due = deposit;
+      pricing.giftCard = 0;
+      pricing.storeCredit = 0;
+      preorder = { depositPercent: preorderInfo.percent, balanceDue, releaseDate: preorderInfo.release };
+    } else {
+      preorder = { depositPercent: 100, balanceDue: 0, releaseDate: preorderInfo.release };
+    }
+  }
+  return { lines, pricing, coupon, loyalty, gift: card && pricing.giftCard > 0 ? { cardid: card.cardid, code: card.code, amount: pricing.giftCard } : undefined, shippingService, preorder };
 };
 
 const taxLinesOf = (lines: Quote['lines']) => {
   const by = new Map<string, number>();
   for (const l of lines) by.set(l.tax_class ?? 'standard', (by.get(l.tax_class ?? 'standard') ?? 0) + toCents(l.unit_price) * l.quantity / 100);
-  return [...by].map(([taxClass, subtotal]) => ({ taxClass: taxClass as 'standard' | 'reduced' | 'zero', subtotal }));
+  return [...by].map(([taxClass, subtotal]) => ({ taxClass: taxClass as 'standard' | 'reduced' | 'zero' | 'exempt', subtotal }));
 };
 
 // --------------------------------------------------------------- creation
@@ -162,6 +227,10 @@ export interface CreateOrderParams {
   /** Currency the customer chose to see and pay in (blank = the store's own). Card orders carry the rate fixed when they paid. */
   currency?: string | null;
   fx?: { code: string; rate: number; decimals: 0 | 2; chargeMinor: number };
+  /** Delivery service the customer chose (re-checked against their address when the order is priced). */
+  shippingServiceId?: number | null;
+  /** Referral code captured from an affiliate link. */
+  affiliateCode?: string | null;
 }
 
 /** Creates the order, shipping, payment and items atomically, reserving stock and consuming the coupon. */
@@ -190,15 +259,24 @@ export const createOrder = async (conn: PoolClient, p: CreateOrderParams): Promi
 
   const contact = (await conn.query(`SELECT guest_contact_email FROM users WHERE userid = $1`, [p.userid])).rows[0]?.guest_contact_email ?? null;
   const order = await conn.query(
-    `INSERT INTO orders (userid, totalamount, orderstatus, order_code, subtotal, discount_amount, tax_amount, coupon_code, contact_email, gift_card_id, gift_card_amount)
-     VALUES ($1, $2, 'Confirmed', 'IN', $3, $4, $5, $6, $7, $8, $9) RETURNING orderid`,
-    [p.userid, q.pricing.total, q.pricing.subtotal, q.pricing.discount, q.pricing.tax, q.coupon?.code ?? null, contact, q.gift?.cardid ?? null, q.gift?.amount ?? 0]);
+    `INSERT INTO orders (userid, totalamount, orderstatus, order_code, subtotal, discount_amount, tax_amount, coupon_code, contact_email, gift_card_id, gift_card_amount,
+                        is_preorder, balance_due, preorder_release_date, credit_amount, points_used, points_discount)
+     VALUES ($1, $2, 'Confirmed', 'IN', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING orderid`,
+    [p.userid, q.pricing.total, q.pricing.subtotal, q.pricing.discount, q.pricing.tax, q.coupon?.code ?? null, contact, q.gift?.cardid ?? null, q.gift?.amount ?? 0,
+      !!q.preorder, q.preorder?.balanceDue ?? 0, q.preorder?.releaseDate ?? null, q.pricing.storeCredit,
+      q.loyalty?.pointsUsed ?? 0, q.pricing.pointsDiscount]);
   const orderid: number = order.rows[0].orderid;
+  await spendCredit(conn, p.userid, q.pricing.storeCredit, orderid);
+  await redeemLoyalty(conn, p.userid, q.loyalty?.pointsUsed ?? 0, orderid);
+  // The checkout is no longer abandoned.
+  await conn.query(`UPDATE abandoned_checkouts SET status = 'recovered', recovered_at = now() WHERE userid = $1 AND status = 'open'`, [p.userid]);
 
+  // The chosen service's name and promised window are recorded on the shipment.
+  const eta = q.shippingService ? (() => { const d = new Date(); d.setDate(d.getDate() + q.shippingService.maxDays); return d; })() : estimatedDelivery();
   const shipping = await conn.query(
     `INSERT INTO shipping (orderid, addressid, shippingmethod, shippingcost, trackingnumber, deliveredat)
-     VALUES ($1, $2, 'Express', $3, $4, $5) RETURNING shippingid`,
-    [orderid, addressid, q.pricing.shipping, `IN-${orderid}`, estimatedDelivery()]);
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING shippingid`,
+    [orderid, addressid, q.shippingService?.name ?? 'Standard', q.pricing.shipping, `IN-${orderid}`, eta]);
   const payment = await conn.query(
     `INSERT INTO payments (orderid, paymentmethod, paymentstatus, amount, transactionid, billingaddress, paymentgateway_id, currency, fx_rate, charge_minor)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING paymentid`,
@@ -206,25 +284,71 @@ export const createOrder = async (conn: PoolClient, p: CreateOrderParams): Promi
       q.pricing.due, `TS-${randomUUID()}`, addressid, p.gatewayId ?? null, cur.code, cur.rate, chargedMinor]);
 
   const sellerBase = q.coupon?.sellerId ? q.lines.filter(x => x.seller_id === q.coupon?.sellerId).reduce((n, x) => n + x.unit_price * x.quantity, 0) : 1;
+  const consignmentItems = new Map<number | null, number[]>();
   for (const l of q.lines) {
     // Items from a seller with an account are fulfilled and paid out by that seller; the rate is frozen on the item.
-    const sell = (await conn.query(
-      `SELECT s.seller_id, s.commission_percent FROM products p JOIN sellers s ON s.seller_id = p.seller_id WHERE p.productid = $1 AND s.userid IS NOT NULL`, [l.productid])).rows[0];
-    const pct = sell ? Number(sell.commission_percent ?? getConfig().commissionPercent) : null;
+    // Cost is frozen on the item so a later price change never rewrites this order's profit.
+    const meta = (await conn.query(
+      `SELECT p.cost_price, s.seller_id, s.commission_percent, vp.commission_percent AS plan_commission
+       FROM products p
+       LEFT JOIN sellers s ON s.seller_id = p.seller_id AND s.userid IS NOT NULL
+       LEFT JOIN seller_subscriptions ss ON ss.seller_id = s.seller_id AND ss.status IN ('trial','active','past_due')
+       LEFT JOIN vendor_plans vp ON vp.planid = ss.planid AND vp.active
+       WHERE p.productid = $1`, [l.productid])).rows[0];
+    // A seller's own override wins, then their plan, then the store default.
+    const pct = meta?.seller_id ? Number(meta.commission_percent ?? meta.plan_commission ?? getConfig().commissionPercent) : null;
     // A seller's own coupon comes off what they earn (the commission is taken on the reduced amount).
-    const kept = q.coupon?.sellerId && sell?.seller_id === q.coupon.sellerId ? 1 - q.coupon.discount / sellerBase : 1;
-    const earning = sell ? round2(l.unit_price * l.quantity * kept * (1 - (pct as number) / 100)) : 0;
-    await conn.query(
-      `INSERT INTO orderitems (orderid, productid, quantity, shippingid, paymentid, colorid, sizeid, unit_price, seller_id, commission_percent, seller_earning)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-      [orderid, l.productid, l.quantity, shipping.rows[0].shippingid, payment.rows[0].paymentid, l.colorid, l.sizeid, l.unit_price, sell?.seller_id ?? null, pct, earning]);
+    const kept = q.coupon?.sellerId && meta?.seller_id === q.coupon.sellerId ? 1 - q.coupon.discount / sellerBase : 1;
+    const earning = meta?.seller_id ? round2(l.unit_price * l.quantity * kept * (1 - (pct as number) / 100)) : 0;
+    const inserted = await conn.query(
+      `INSERT INTO orderitems (orderid, productid, quantity, shippingid, paymentid, colorid, sizeid, unit_price, seller_id, commission_percent, seller_earning, cost_price)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING orderitemid`,
+      [orderid, l.productid, l.quantity, shipping.rows[0].shippingid, payment.rows[0].paymentid, l.colorid, l.sizeid, l.unit_price, meta?.seller_id ?? null, pct, earning, meta?.cost_price ?? null]);
+    const key = meta?.seller_id ?? null;
+    consignmentItems.set(key, [...(consignmentItems.get(key) ?? []), inserted.rows[0].orderitemid]);
+  }
+  // One parcel per seller (or the store). They can be tracked and labelled separately.
+  for (const [sellerID, ids] of consignmentItems) {
+    const c = await conn.query(`INSERT INTO consignments (orderid, seller_id, status) VALUES ($1,$2,'pending') RETURNING consignmentid`, [orderid, sellerID]);
+    await conn.query(`INSERT INTO consignment_items (consignmentid, orderitemid) SELECT $1, UNNEST($2::int[])`, [c.rows[0].consignmentid, ids]);
   }
   await conn.query(`INSERT INTO order_status_history (orderid, status, note) VALUES ($1, 'Confirmed', 'Order placed')`, [orderid]);
+  const conversion = await recordAffiliateConversion(conn, {
+    orderid, userid: p.userid, code: p.affiliateCode, goodsTotal: q.pricing.subtotal - q.pricing.discount,
+  });
+  // A paid order (card or gift card) is payable to the affiliate straight away; cash on delivery waits for delivery.
+  if (p.paid || p.method === 'gift') {
+    if (conversion) await approveAffiliateConversion(orderid, conn);
+    await awardReferral(conn, orderid);
+    await awardLoyalty(conn, orderid);
+  }
   if (p.clearCart) await conn.query(`DELETE FROM cartitems WHERE userid = $1`, [p.userid]);
   return { orderid, pricing: q.pricing };
 };
 
 /** Cash-on-delivery checkout. */
+/**
+ * Marks a pre-order's outstanding balance as paid. Idempotent and amount-checked, so a repeated webhook or a
+ * stale browser callback can never book the balance twice.
+ */
+export const settlePreorderBalance = async (intent: { id: string; amount: number; metadata?: Record<string, string> | null }): Promise<boolean> => {
+  const orderid = Number(intent.metadata?.orderid);
+  if (!Number.isInteger(orderid) || orderid < 1 || intent.metadata?.purpose !== 'balance') return false;
+  const o = (await client.query(`SELECT balance_due, balance_paid_at, is_preorder FROM orders WHERE orderid = $1`, [orderid])).rows[0];
+  if (!o || !o.is_preorder || o.balance_paid_at) return false;
+  if (toCents(Number(o.balance_due)) !== intent.amount) {
+    console.error(`pre-order balance ${intent.id} does not match order ${orderid} balance`);
+    return false;
+  }
+  await withTransaction(async conn => {
+    const r = await conn.query(`UPDATE orders SET balance_due = 0, balance_paid_at = now(), balance_payment_intent = $2 WHERE orderid = $1 AND balance_paid_at IS NULL`, [orderid, intent.id]);
+    if (r.rowCount) {
+      await conn.query(`INSERT INTO order_status_history (orderid, status, note, internal) SELECT orderid, orderstatus, 'Pre-order balance paid', false FROM orders WHERE orderid = $1`, [orderid]);
+    }
+  });
+  return true;
+};
+
 export const placeCodOrder = async (p: Omit<CreateOrderParams, 'method' | 'gatewayId' | 'paid'> & { method?: 'cod' | 'gift' }): Promise<{ orderid: number }> => {
   const { orderid } = await withTransaction(conn => createOrder(conn, { ...p, method: p.method ?? 'cod' }));
   notifyOrder('order_confirmation', orderid);
@@ -239,6 +363,8 @@ export interface CheckoutSession {
   couponCode?: string | null;
   giftCardCode?: string | null;
   source: 'product' | 'cart';
+  shippingServiceId?: number | null;
+  affiliateCode?: string | null;
 }
 
 /**
@@ -261,8 +387,24 @@ export const createCardIntent = async (s: CheckoutSession & { currency?: string 
     metadata: { userID: String(s.userid), source: s.source, couponCode: q.coupon?.code ?? '', giftCard: q.gift ? 'yes' : '', baseDue: String(q.pricing.due), fxRate: String(cur.rate) },
   });
   await client.query(
-    `INSERT INTO checkout_sessions (intent_id, userid, items, coupon_code, pricing, source, gift_code, currency, fx_rate, charge_minor) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-    [intent.id, s.userid, JSON.stringify(s.items), q.coupon?.code ?? null, JSON.stringify(q.pricing), s.source, q.gift?.code ?? null, cur.code, cur.rate, charge]);
+    `INSERT INTO checkout_sessions (intent_id, userid, items, coupon_code, pricing, source, gift_code, currency, fx_rate, charge_minor, shipping_service_id, affiliate_code) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    [intent.id, s.userid, JSON.stringify(s.items), q.coupon?.code ?? null, JSON.stringify(q.pricing), s.source, q.gift?.code ?? null, cur.code, cur.rate, charge, s.shippingServiceId ?? null, s.affiliateCode ?? null]);
+  // Reaching payment is the signal that a checkout was started. One open row per customer is updated in place;
+  // placing the order (or an admin dismissing it) closes it.
+  try {
+    const updated = await client.query(
+      `UPDATE abandoned_checkouts SET subtotal = $2, items = $3::jsonb,
+              email = COALESCE((SELECT email FROM users WHERE userid = $1), email), last_activity = now()
+       WHERE userid = $1 AND status = 'open'`,
+      [s.userid, q.pricing.subtotal, JSON.stringify(s.items)]);
+    if (!updated.rowCount) {
+      await client.query(
+        `INSERT INTO abandoned_checkouts (userid, email, subtotal, items, status, last_activity)
+         SELECT $1, u.email, $2, $3::jsonb, 'open', now() FROM users u WHERE u.userid = $1
+         ON CONFLICT DO NOTHING`,
+        [s.userid, q.pricing.subtotal, JSON.stringify(s.items)]);
+    }
+  } catch (err) { console.error('could not record abandoned checkout', err); }
   return { clientSecret: intent.client_secret, customerSessionClientSecret: saved?.customerSessionClientSecret ?? null, pricing: q.pricing, charge: { currency: cur.code, amount: charge, decimals: cur.decimals } };
 };
 
@@ -326,6 +468,7 @@ export const fulfillIntent = async (
       const { orderid } = await createOrder(conn, {
         userid: snap.userid, items: snap.items, couponCode: snap.coupon_code, giftCardCode: snap.gift_code,
         method: 'card', gatewayId: intent.id, paid, clearCart: snap.source === 'cart', expectDueCents: baseDueCents,
+        shippingServiceId: snap.shipping_service_id ?? null, affiliateCode: snap.affiliate_code ?? null,
         ...(snap.currency ? { fx: { code: String(snap.currency).trim(), rate: Number(snap.fx_rate), decimals: (String(snap.currency).trim() === 'JPY' ? 0 : 2) as 0 | 2, chargeMinor: askedMinor } } : {}),
       });
       return { orderid, created: true };
@@ -365,6 +508,9 @@ export const failIntent = async (intentId: string): Promise<{ orderid: number | 
     await restoreStockForOrder(conn, p.orderid);
     if (p.coupon_code) await releaseCoupon(conn, p.userid, p.coupon_code);
     await restoreGiftCard(conn, p.orderid);
+    await restoreOrderCredit(conn, p.orderid);
+    await restoreOrderLoyalty(conn, p.orderid);
+    await cancelAffiliateConversion(p.orderid, conn);
     return { orderid: p.orderid as number, changed: true };
   });
   if (out.changed && out.orderid) notifyOrder('payment_failed', out.orderid);
@@ -425,6 +571,11 @@ export const advanceOrder = async (
     }
     await conn.query(`UPDATE orders SET orderstatus = $2 WHERE orderid = $1`, [orderid, to]);
     await record(conn, orderid, to, opts.note, opts.by);
+    if (to === 'Delivered') {
+      await approveAffiliateConversion(orderid, conn);
+      await awardReferral(conn, orderid);
+      await awardLoyalty(conn, orderid);
+    }
   });
   if (to === 'Shipped') notifyOrder('order_shipped', orderid);
   if (to === 'Delivered') notifyOrder('order_delivered', orderid);
@@ -484,6 +635,9 @@ export const cancelOrder = async (
     await restoreStockForOrder(conn, orderid);
     if (o.coupon_code) await releaseCoupon(conn, o.userid, o.coupon_code);
     await restoreGiftCard(conn, orderid);
+    await restoreOrderCredit(conn, orderid);
+    await restoreOrderLoyalty(conn, orderid);
+    await cancelAffiliateConversion(orderid, conn);
     await record(conn, orderid, 'Cancelled', opts.note, opts.by);
   });
   notifyOrder('order_cancelled', orderid);
@@ -513,7 +667,10 @@ export const refundOrder = async (
       await conn.query(`UPDATE payments SET paymentstatus = 'Refunded' WHERE orderid = $1`, [orderid]);
       await conn.query(`UPDATE orders SET orderstatus = 'Refunded' WHERE orderid = $1`, [orderid]);
       const back = await restoreGiftCard(conn, orderid);
+      await restoreOrderCredit(conn, orderid);
+      await restoreOrderLoyalty(conn, orderid);
       if (opts.restock) await restoreStockForOrder(conn, orderid);
+      await cancelAffiliateConversion(orderid, conn);
       await record(conn, orderid, 'Refunded', opts.note ?? `Returned ${back.toFixed(2)} to the gift card`, opts.by);
       result = { refunded: back, full: true };
       return;
@@ -532,7 +689,10 @@ export const refundOrder = async (
     if (full) {
       await conn.query(`UPDATE orders SET orderstatus = 'Refunded' WHERE orderid = $1`, [orderid]);
       await restoreGiftCard(conn, orderid);
+      await restoreOrderCredit(conn, orderid);
+      await restoreOrderLoyalty(conn, orderid);
       if (opts.restock) await restoreStockForOrder(conn, orderid);
+      await cancelAffiliateConversion(orderid, conn);
     }
     await record(conn, orderid, full ? 'Refunded' : o.orderstatus, opts.note ?? `Refunded ${(want / 100).toFixed(2)}`, opts.by);
     result = { refunded: want / 100, full };
@@ -564,6 +724,9 @@ export const syncRefundFromStripe = async (intentId: string, amountRefundedMinor
     if (full && !['Cancelled', 'Refunded'].includes(o.orderstatus)) {
       await conn.query(`UPDATE orders SET orderstatus = 'Refunded' WHERE orderid = $1`, [row.orderid]);
       await restoreGiftCard(conn, row.orderid);
+      await restoreOrderCredit(conn, row.orderid);
+      await restoreOrderLoyalty(conn, row.orderid);
+      await cancelAffiliateConversion(row.orderid, conn);
       await record(conn, row.orderid, 'Refunded', 'Refunded via Stripe');
     }
     notified = row.orderid;

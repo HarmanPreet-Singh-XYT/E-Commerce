@@ -6,7 +6,7 @@ import {
 } from "@stripe/react-stripe-js";
 import { useRouter } from "next/navigation";
 import { cartCardCheckoutHandler } from "@/app/api/paymentSystem";
-export default function CartCheckoutForm({orderID,userID}:{orderID:number,userID:number}) {
+export default function CartCheckoutForm({orderID,userID,onPaymentInfo}:{orderID:number,userID:number,onPaymentInfo?:()=>void}) {
   const stripe = useStripe();
   const elements = useElements();
   const router = useRouter();
@@ -108,6 +108,8 @@ export default function CartCheckoutForm({orderID,userID}:{orderID:number,userID
       return;
     }
     setIsLoading(true);
+    // The customer has committed to paying: that is the moment to tell the pixels, before the redirect.
+    onPaymentInfo?.();
 
     const { error, paymentIntent } = await stripe.confirmPayment({
       elements,

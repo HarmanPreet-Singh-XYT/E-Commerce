@@ -85,6 +85,8 @@ export interface Balance {
   paidOut: number;
   /** Everything earned so far, after refunds. */
   lifetime: number;
+  /** Spent on sponsored placements. */
+  charges: number;
 }
 
 /**
@@ -103,11 +105,35 @@ export const sellerBalance = async (sellerId: number, db: Db = client): Promise<
      SELECT COALESCE(SUM(earn) FILTER (WHERE fulfilment_status <> 'Delivered' OR delivered_at > now() - make_interval(days => win)), 0) AS pending,
             COALESCE(SUM(earn) FILTER (WHERE fulfilment_status = 'Delivered' AND delivered_at <= now() - make_interval(days => win)), 0) AS matured,
             COALESCE(SUM(earn), 0) AS lifetime,
-            (SELECT COALESCE(SUM(amount), 0) FROM seller_payouts WHERE seller_id = $1) AS paid
+            (SELECT COALESCE(SUM(amount), 0) FROM seller_payouts WHERE seller_id = $1) AS paid,
+            (SELECT COALESCE(SUM(amount), 0) FROM boost_charges WHERE seller_id = $1) AS charges
      FROM lines`,
     [sellerId, getConfig().returnWindowDays]);
   const r = rows[0];
-  return { pending: round2(Number(r.pending)), available: round2(Number(r.matured) - Number(r.paid)), paidOut: round2(Number(r.paid)), lifetime: round2(Number(r.lifetime)) };
+  return {
+    pending: round2(Number(r.pending)), available: round2(Number(r.matured) - Number(r.paid) - Number(r.charges)),
+    paidOut: round2(Number(r.paid)), lifetime: round2(Number(r.lifetime)), charges: round2(Number(r.charges)),
+  };
+};
+
+/** Records money a seller owes after a refund that landed following a payout. Never creates store credit. */
+export const recordClawback = async (sellerId: number, p: { amount: number; note?: string; by: number }): Promise<{ payoutid: number }> => {
+  const amount = round2(p.amount);
+  if (amount <= 0) throw new CheckoutError('INVALID_STATE', 'Enter an amount above zero.');
+  const out = await withTransaction(async conn => {
+    const s = (await conn.query(`SELECT seller_id FROM sellers WHERE seller_id = $1 FOR UPDATE`, [sellerId])).rows[0];
+    if (!s) throw new CheckoutError('NOT_FOUND', 'Seller not found');
+    const bal = await sellerBalance(sellerId, conn);
+    const owed = round2(Math.max(0, -bal.available));
+    if (owed <= 0) throw new CheckoutError('INVALID_STATE', 'This seller does not owe the store anything.');
+    if (amount > owed) throw new CheckoutError('INVALID_STATE', `This seller owes ${owed.toFixed(2)}; a clawback cannot be larger.`);
+    const r = await conn.query(
+      `INSERT INTO seller_payouts (seller_id, amount, method, reference, note, created_by)
+       VALUES ($1,$2,'Adjustment','CLAWBACK',$3,$4) RETURNING payoutid`,
+      [sellerId, -amount, p.note ?? 'Refund after payout', p.by]);
+    return { payoutid: r.rows[0].payoutid as number };
+  });
+  return out;
 };
 
 /** Admin records money sent to a seller (bank transfer, PayPal, ...). Cannot exceed what is available. */

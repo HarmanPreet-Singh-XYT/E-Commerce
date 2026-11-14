@@ -13,7 +13,11 @@ export interface Pricing {
   total: number;
   /** Paid by gift card. */
   giftCard: number;
-  /** What is left to pay by card / on delivery (equals total when no gift card is used). */
+  /** Paid by store credit. */
+  storeCredit: number;
+  /** Discount from loyalty points (already inside total). */
+  pointsDiscount: number;
+  /** What is left to pay by card / on delivery (equals total when no gift card or credit is used). */
   due: number;
 }
 
@@ -22,7 +26,7 @@ export const MIN_CARD_CHARGE_CENTS = 50;
 
 const taxOf = (taxable: number, subtotal: number, lines: { taxClass: string; subtotal: number }[] | undefined, cfg: ReturnType<typeof getConfig>): number => {
   if (!lines?.length || subtotal <= 0) return Math.round((taxable * cfg.taxRatePercent) / 100);
-  const rate = (c: string) => (c === 'zero' ? 0 : c === 'reduced' ? cfg.taxReducedPercent : cfg.taxRatePercent);
+  const rate = (c: string) => (c === 'zero' || c === 'exempt' ? 0 : c === 'reduced' ? cfg.taxReducedPercent : cfg.taxRatePercent);
   const byClass = new Map<string, number>();
   for (const l of lines) byClass.set(l.taxClass, (byClass.get(l.taxClass) ?? 0) + toCents(l.subtotal));
   return Math.round([...byClass].reduce((sum, [c, cents]) => sum + (cents * taxable / subtotal) * rate(c) / 100, 0));
@@ -50,16 +54,23 @@ export const computePricing = (opts: {
    * What the basket is made of by tax class (currency units, adding up to `subtotal`). Absent, everything is "standard".
    * The discount is shared out in proportion, so a coupon lowers each class's tax by its share.
    */
-  taxLines?: { taxClass: 'standard' | 'reduced' | 'zero'; subtotal: number }[];
+  taxLines?: { taxClass: 'standard' | 'reduced' | 'zero' | 'exempt'; subtotal: number }[];
   /** Balance of a gift card being applied. */
   giftBalance?: number;
   /** The gift card is the whole payment (no card or cash). */
   giftOnly?: boolean;
+  /** Store credit available to this customer. */
+  creditBalance?: number;
+  /** The most of the order (percent) that store credit may cover. */
+  creditMaxPercent?: number;
+  /** Value of loyalty points applied as a discount (currency units). */
+  pointsDiscount?: number;
 }): Pricing => {
   const cfg = getConfig();
   const subtotal = toCents(opts.subtotal);
   const discount = Math.min(toCents(opts.discount ?? 0), subtotal);
-  const taxable = subtotal - discount;
+  const pointsDiscount = Math.min(toCents(opts.pointsDiscount ?? 0), subtotal - discount);
+  const taxable = subtotal - discount - pointsDiscount;
   const flat = opts.shippingRule?.rate ?? cfg.shippingFlat;
   const freeOver = opts.shippingRule?.freeOver ?? cfg.freeShippingThreshold;
   const parcels = opts.parcels?.length ? opts.parcels : [{ subtotal: opts.subtotal }];
@@ -79,9 +90,20 @@ export const computePricing = (opts: {
   let gift = opts.giftBalance && opts.giftBalance > 0 ? Math.min(toCents(opts.giftBalance), total) : 0;
   const left = total - gift;
   if (!opts.giftOnly && !opts.cod && left > 0 && left < MIN_CARD_CHARGE_CENTS) gift = Math.max(0, total - MIN_CARD_CHARGE_CENTS);
+  // Store credit is a payment, not a discount: tax and seller earnings stay based on the full price.
+  let credit = 0;
+  if (!opts.giftOnly && opts.creditBalance && opts.creditBalance > 0) {
+    const maxPercent = Math.max(0, Math.min(100, opts.creditMaxPercent ?? 0));
+    const cap = Math.floor((total * maxPercent) / 100);
+    // Leave something to collect: at least the card minimum, or $1 on a cash order.
+    const minLeft = opts.cod ? 100 : MIN_CARD_CHARGE_CENTS;
+    credit = Math.min(toCents(opts.creditBalance), cap, Math.max(0, total - gift - minLeft));
+  }
   return {
     giftCard: fromCents(gift),
-    due: fromCents(total - gift),
+    storeCredit: fromCents(credit),
+    pointsDiscount: fromCents(pointsDiscount),
+    due: fromCents(total - gift - credit),
     subtotal: fromCents(subtotal),
     discount: fromCents(discount),
     shipping: fromCents(shipping),

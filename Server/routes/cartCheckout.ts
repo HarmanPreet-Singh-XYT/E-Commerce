@@ -36,7 +36,7 @@ router.post('/cart-payment-on-delivery/create-order', cartUserSchema, async (req
   const d = matchedData(req);
   try {
     const items = await loadCartItems(client, d.userID);
-    const { orderid } = await placeCodOrder({ userid: d.userID, items, couponCode: d.couponCode, giftCardCode: d.giftCardCode, method: d.giftOnly ? 'gift' : 'cod', clearCart: true, currency: d.currency });
+    const { orderid } = await placeCodOrder({ userid: d.userID, items, couponCode: d.couponCode, giftCardCode: d.giftCardCode, method: d.giftOnly ? 'gift' : 'cod', clearCart: true, currency: d.currency, shippingServiceId: d.shippingServiceId ?? null, affiliateCode: d.affiliateCode ?? null });
     res.status(200).json({ message: 'Successfully created orders', orderid });
   } catch (err) {
     const { status, body } = toHttp(err);
@@ -62,7 +62,7 @@ router.post('/create/cart-payment/create-payment-intent', cartUserSchema, async 
   const d = matchedData(req);
   try {
     const items = await loadCartItems(client, d.userID);
-    const { clientSecret, customerSessionClientSecret, pricing, charge } = await createCardIntent({ userid: d.userID, source: 'cart', items, couponCode: d.couponCode, giftCardCode: d.giftCardCode, currency: d.currency });
+    const { clientSecret, customerSessionClientSecret, pricing, charge } = await createCardIntent({ userid: d.userID, source: 'cart', items, couponCode: d.couponCode, giftCardCode: d.giftCardCode, currency: d.currency, shippingServiceId: d.shippingServiceId ?? null, affiliateCode: d.affiliateCode ?? null });
     res.send({ clientSecret, customerSessionClientSecret, pricing, charge });
   } catch (err) {
     const { status, body } = toHttp(err);

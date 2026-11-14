@@ -1,5 +1,5 @@
 import express, { Request, Response } from 'express';
-import { matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from 'express-validator';
 import { client, withTransaction } from '../data/DB';
 import { getConfig } from '../lib/config';
 import { CheckoutError, toHttp } from '../lib/errors';
@@ -10,6 +10,23 @@ import adminExtra from './adminExtra';
 import adminContent from './adminContent';
 import adminMarketplace from './adminMarketplace';
 import adminCatalog from './adminCatalog';
+import adminFinance from './adminFinance';
+import adminConsignments from './adminConsignments';
+import adminInventory from './adminInventory';
+import adminQuotes from './adminQuotes';
+import adminInvoices from './adminInvoices';
+import adminVendors from './adminVendors';
+import adminSettlements from './adminSettlements';
+import adminStaff from './adminStaff';
+import adminAffiliates from './adminAffiliates';
+import adminLoyalty from './adminLoyalty';
+import adminCampaigns from './adminCampaigns';
+import adminAnalytics from './adminAnalytics';
+import adminRiders from './adminRiders';
+import adminPos from './adminPos';
+import adminNotifications from './adminNotifications';
+import adminAi from './adminAi';
+import adminChannels from './adminChannels';
 import { productEditing } from './productEditing';
 import {
   adminArchive, adminCategoryCreate, adminCategoryUpdate, adminAssignCoupon, adminProductCreate, adminShippingRate, adminCouponActive, adminCouponCreate, adminIdParam, adminOrderStatus, adminOrdersQuery,
@@ -25,6 +42,23 @@ router.use(productEditing(false));
 router.use(adminMarketplace);
 router.use(adminContent);
 router.use(adminCatalog);
+router.use(adminFinance);
+router.use(adminConsignments);
+router.use(adminInventory);
+router.use(adminQuotes);
+router.use(adminInvoices);
+router.use(adminVendors);
+router.use(adminSettlements);
+router.use(adminStaff);
+router.use(adminAffiliates);
+router.use(adminLoyalty);
+router.use(adminCampaigns);
+router.use(adminAnalytics);
+router.use(adminRiders);
+router.use(adminPos);
+router.use(adminNotifications);
+router.use(adminAi);
+router.use(adminChannels);
 
 const bad = (res: Response) => res.status(400).json({ error: 'Validation error' });
 const ok = (req: Request) => validationResult(req).isEmpty();
@@ -121,13 +155,23 @@ router.get('/orders/:id', adminIdParam, async (req: Request, res: Response) => {
        JOIN payments p ON p.orderid = o.orderid LEFT JOIN shipping s ON s.orderid = o.orderid
        LEFT JOIN addresses a ON a.addressid = s.addressid WHERE o.orderid = $1`, [id]);
     if (!order.rows[0]) return res.status(404).json({ error: 'Order not found' });
-    const [items, history, returns] = await Promise.all([
+    const [items, history, returns, consignments] = await Promise.all([
       client.query(`SELECT oi.productid, pr.title, oi.quantity, COALESCE(oi.unit_price, pr.discount) AS unit_price
                     FROM orderitems oi JOIN products pr ON pr.productid = oi.productid WHERE oi.orderid = $1`, [id]),
       client.query(`SELECT historyid, status, note, changed_by, internal, createdat FROM order_status_history WHERE orderid = $1 ORDER BY historyid`, [id]),
       client.query(`SELECT returnid, reason, status, admin_note, createdat FROM return_requests WHERE orderid = $1 ORDER BY returnid`, [id]),
+      client.query(
+        `SELECT c.consignmentid, c.seller_id, s.company_name AS seller, c.carrier, c.trackingnumber, c.status, c.createdat,
+                COALESCE(json_agg(json_build_object('orderitemid', ci.orderitemid, 'title', pr.title, 'quantity', oi.quantity) ORDER BY ci.orderitemid)
+                         FILTER (WHERE ci.orderitemid IS NOT NULL), '[]') AS items
+         FROM consignments c
+         LEFT JOIN sellers s ON s.seller_id = c.seller_id
+         LEFT JOIN consignment_items ci ON ci.consignmentid = c.consignmentid
+         LEFT JOIN orderitems oi ON oi.orderitemid = ci.orderitemid
+         LEFT JOIN products pr ON pr.productid = oi.productid
+         WHERE c.orderid = $1 GROUP BY c.consignmentid, s.company_name ORDER BY c.consignmentid`, [id]),
     ]);
-    res.json({ order: order.rows[0], items: items.rows, shipments: await orderShipments(id), history: history.rows, returns: returns.rows });
+    res.json({ order: order.rows[0], items: items.rows, shipments: await orderShipments(id), history: history.rows, returns: returns.rows, consignments: consignments.rows });
   } catch (err) { fail(res, err); }
 });
 
@@ -266,12 +310,15 @@ router.post('/coupons', adminCouponCreate, async (req: Request, res: Response) =
   if (!ok(req)) return bad(res);
   const d = matchedData(req);
   try {
+    const type = (d.discounttype as string | undefined) ?? 'percentage';
+    const freeShip = d.free_shipping ?? (type === 'free_shipping');
     const r = await client.query(
       `INSERT INTO coupons (code, description, discountpercentage, maxdiscountamount, minpurchaseamount,
-                            validfrom, validuntil, usage_limit, is_public, free_shipping)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [d.code, d.description ?? null, d.discountpercentage, d.maxdiscountamount ?? null, d.minpurchaseamount ?? null,
-        d.validfrom ?? null, d.validuntil ?? null, d.usage_limit ?? null, d.is_public ?? false, d.free_shipping ?? false]);
+                            validfrom, validuntil, usage_limit, is_public, free_shipping, discounttype, discountamount, label)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+      [d.code, d.description ?? null, d.discountpercentage ?? 0, d.maxdiscountamount ?? null, d.minpurchaseamount ?? null,
+        d.validfrom ?? null, d.validuntil ?? null, d.usage_limit ?? null, d.is_public ?? false, freeShip,
+        type, d.discountamount ?? null, d.label ?? null]);
     res.status(201).json({ coupon: r.rows[0] });
   } catch (err: any) {
     if (err.code === '23505') return res.status(409).json({ error: 'Coupon code already exists' });
@@ -339,6 +386,72 @@ router.delete('/shipping-rates/:id', adminIdParam, async (req: Request, res: Res
     const r = await client.query(`DELETE FROM shipping_rates WHERE rateid = $1`, [id]);
     if (!r.rowCount) return res.status(404).json({ error: 'Rate not found' });
     res.json({ message: 'Rate deleted' });
+  } catch (err) { fail(res, err); }
+});
+
+// ---------------------------------------------------------- delivery services (tiers)
+// A country with services uses these instead of the single shipping_rates row. Countries without services keep the
+// old single-rate behaviour, so adding this never changes an existing zone's prices.
+const serviceBody = {
+  country: { in: ['body' as const], isString: true as const, trim: true as const, isLength: { options: { min: 2, max: 56 } } },
+  name: { in: ['body' as const], isString: true as const, trim: true as const, isLength: { options: { min: 2, max: 60 } } },
+  rate: { in: ['body' as const], isFloat: { options: { min: 0, max: 100_000 } }, toFloat: true as const },
+  minDays: { in: ['body' as const], optional: true as const, isInt: { options: { min: 0, max: 365 } }, toInt: true as const },
+  maxDays: { in: ['body' as const], optional: true as const, isInt: { options: { min: 0, max: 365 } }, toInt: true as const },
+  freeOver: { in: ['body' as const], optional: { options: { values: 'null' as const } }, isFloat: { options: { min: 0, max: 10_000_000 } }, toFloat: true as const },
+  active: { in: ['body' as const], optional: true as const, isBoolean: true as const, toBoolean: true as const },
+  sortOrder: { in: ['body' as const], optional: true as const, isInt: { options: { min: -1000, max: 1000 } }, toInt: true as const },
+};
+router.get('/shipping-services', async (_req, res) => {
+  try {
+    res.json({ services: (await client.query(`SELECT serviceid, country, name, rate, min_days, max_days, free_over, active, sort_order FROM shipping_services ORDER BY lower(country), sort_order, serviceid`)).rows });
+  } catch (err) { fail(res, err); }
+});
+router.post('/shipping-services', checkSchema(serviceBody), async (req: Request, res: Response) => {
+  if (!ok(req)) return bad(res);
+  const d = matchedData(req);
+  const maxDays = d.maxDays ?? d.minDays ?? 1;
+  const minDays = Math.min(d.minDays ?? 1, maxDays);
+  try {
+    const r = await client.query(
+      `INSERT INTO shipping_services (country, name, rate, min_days, max_days, free_over, active, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [d.country.toUpperCase(), d.name, d.rate, minDays, maxDays, d.freeOver ?? null, d.active ?? true, d.sortOrder ?? 0]);
+    res.status(201).json({ service: r.rows[0] });
+  } catch (err: any) {
+    if (err.code === '23505') return res.status(409).json({ error: 'That country already has a service with this name' });
+    fail(res, err);
+  }
+});
+router.patch('/shipping-services/:id', checkSchema({
+  id: { in: ['params'], isInt: { options: { min: 1, max: 2_147_483_647 } }, toInt: true },
+  ...Object.fromEntries(Object.entries(serviceBody).map(([k, v]) => [k, { ...v, optional: true as const }])),
+}), async (req: Request, res: Response) => {
+  if (!ok(req)) return bad(res);
+  const d = matchedData(req);
+  try {
+    const r = await client.query(
+      `UPDATE shipping_services SET country = COALESCE($2, country), name = COALESCE($3, name), rate = COALESCE($4, rate),
+              min_days = COALESCE($5, min_days), max_days = COALESCE($6, max_days),
+              free_over = CASE WHEN $7 THEN $8::numeric ELSE free_over END,
+              active = COALESCE($9, active), sort_order = COALESCE($10, sort_order)
+       WHERE serviceid = $1 RETURNING *`,
+      [d.id, d.country?.toUpperCase() ?? null, d.name ?? null, d.rate ?? null, d.minDays ?? null, d.maxDays ?? null,
+        'freeOver' in req.body, d.freeOver ?? null, d.active ?? null, d.sortOrder ?? null]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Service not found' });
+    res.json({ service: r.rows[0] });
+  } catch (err: any) {
+    if (err.code === '23505') return res.status(409).json({ error: 'That country already has a service with this name' });
+    fail(res, err);
+  }
+});
+router.delete('/shipping-services/:id', adminIdParam, async (req: Request, res: Response) => {
+  if (!ok(req)) return bad(res);
+  const { id } = matchedData(req);
+  try {
+    const r = await client.query(`DELETE FROM shipping_services WHERE serviceid = $1`, [id]);
+    if (!r.rowCount) return res.status(404).json({ error: 'Service not found' });
+    res.json({ message: 'Service deleted' });
   } catch (err) { fail(res, err); }
 });
 

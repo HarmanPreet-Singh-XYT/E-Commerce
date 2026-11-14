@@ -10,6 +10,7 @@ import { sendSignupAttempt } from '../lib/mailer';
 import { randomInt } from 'crypto';
 import { googleProfile } from '../controller/auth-controller'
 import { signInSchema,signUpSchema,tokenSchema,googleAuthSchema,googleCompleteSchema } from '../validators/authenticationValidation';
+import { attributeReferral } from '../lib/referrals';
 import { matchedData, validationResult } from 'express-validator';
 const saltRounds = 10;
 const router = express.Router();
@@ -32,7 +33,7 @@ router.post('/user/signup/:promotional',botGuard,signUpSchema, async (req: Reque
     if(!result.isEmpty()){
         return res.status(400).json({ message: 'Validation error', fields: [...new Set(result.array().map(e => (e as any).path))] });
     }
-    const {promotional, userName, email, password, mobile_number, dob} = matchedData(req);
+    const {promotional, userName, email, password, mobile_number, dob, referralCode} = matchedData(req);
     const dbPromotional = promotional != 'false';
     const creationIP = req.ip;
     // The same answer whether or not the email/phone is already registered: this endpoint must not reveal who has an account.
@@ -63,6 +64,7 @@ router.post('/user/signup/:promotional',botGuard,signUpSchema, async (req: Reque
                 throw err;
             }
         }
+        await attributeReferral(userID, referralCode);
         // Fire and forget: a mail hiccup must not fail signup (the customer can ask for another link).
         void issueEmailVerification(userID).catch(err => console.error('verification email failed', err));
         return accepted();

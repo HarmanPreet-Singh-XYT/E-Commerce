@@ -6,13 +6,14 @@ export const metadata = { title: 'Admin | H-Commerce', robots: { index: false, f
 export const dynamic = 'force-dynamic';
 
 const NAV = [
-  ['/admin', 'Dashboard'], ['/admin/orders', 'Orders'], ['/admin/customers', 'Customers'], ['/admin/messages', 'Messages'], ['/admin/products', 'Products & stock'],
-  ['/admin/products/new', 'Add product'], ['/admin/categories', 'Categories'], ['/admin/brands', 'Brands'], ['/admin/collections', 'Collections'], ['/admin/returns', 'Returns'], ['/admin/coupons', 'Coupons'], ['/admin/gift-cards', 'Gift cards'], ['/admin/shipping', 'Shipping'], ['/admin/currencies', 'Currencies'],
-  ['/admin/banners', 'Banners'], ['/admin/deals', 'Deals'], ['/admin/articles', 'Blog'], ['/admin/reviews', 'Reviews'], ['/admin/search', 'Search insights'], ['/admin/newsletter', 'Newsletter'], ['/admin/sellers', 'Sellers'], ['/admin/conversations', 'Seller chats'], ['/admin/settings', 'Settings'], ['/admin/activity', 'Activity'],
+  ['/admin', 'Dashboard'], ['/admin/finance', 'Finance'], ['/admin/expenses', 'Expenses'], ['/admin/payments', 'Payments'],
+  ['/admin/orders', 'Orders'], ['/admin/pos', 'POS'], ['/admin/dispatch', 'Dispatch'], ['/admin/riders', 'Riders'], ['/admin/preorders', 'Pre-orders'], ['/admin/quotes', 'Quotes'], ['/admin/abandoned-checkouts', 'Abandoned checkouts'], ['/admin/customers', 'Customers'], ['/admin/messages', 'Messages'], ['/admin/products', 'Products & stock'],
+  ['/admin/products/new', 'Add product'], ['/admin/inventory', 'Inventory'], ['/admin/variants', 'Variant presets'], ['/admin/categories', 'Categories'], ['/admin/brands', 'Brands'], ['/admin/collections', 'Collections'], ['/admin/returns', 'Returns'], ['/admin/coupons', 'Coupons'], ['/admin/gift-cards', 'Gift cards'], ['/admin/shipping', 'Shipping'], ['/admin/currencies', 'Currencies'],
+  ['/admin/banners', 'Banners'], ['/admin/campaigns', 'Campaigns'], ['/admin/deals', 'Deals'], ['/admin/articles', 'Blog'], ['/admin/reviews', 'Reviews'], ['/admin/search', 'Search insights'], ['/admin/newsletter', 'Newsletter'], ['/admin/sellers', 'Sellers'], ['/admin/vendor-plans', 'Vendor plans'], ['/admin/affiliates', 'Affiliates'], ['/admin/loyalty', 'Loyalty'], ['/admin/onboarding', 'Seller onboarding'], ['/admin/access-requests', 'Access requests'], ['/admin/settlements', 'Settlements'], ['/admin/staff', 'Team'], ['/admin/conversations', 'Seller chats'], ['/admin/invoices', 'Invoices'], ['/admin/settings', 'Settings'], ['/admin/analytics', 'Traffic'], ['/admin/channels', 'Social inbox'], ['/admin/notifications', 'Notifications'], ['/admin/ai', 'AI Studio'], ['/admin/activity', 'Activity'],
 ] as const;
 
 /** What support staff can use; the server enforces the same list. */
-const SUPPORT_NAV = new Set(['/admin', '/admin/orders', '/admin/customers', '/admin/messages', '/admin/returns', '/admin/conversations', '/admin/reviews']);
+const SUPPORT_NAV = new Set(['/admin', '/admin/orders', '/admin/customers', '/admin/messages', '/admin/returns', '/admin/conversations', '/admin/reviews', '/admin/pos']);
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const me = await adminMe();

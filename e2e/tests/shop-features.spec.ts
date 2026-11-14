@@ -82,7 +82,8 @@ test.describe('newsletter and dark mode', () => {
     const form = page.getByRole('form', { name: 'Newsletter' });
     await form.getByLabel('Email address').fill(email);
     await form.getByRole('button', { name: 'Subscribe' }).click();
-    await expect(form.getByText('Thanks for subscribing!')).toBeVisible();
+    // New subscribers confirm by email (double opt-in), so the message points at their inbox.
+    await expect(form.getByText(/check your inbox|thanks for subscribing/i)).toBeVisible();
     expect((await db.query(`SELECT COUNT(*)::int AS n FROM newsletter_subscribers WHERE email = $1`, [email])).rows[0].n).toBe(1);
   });
 

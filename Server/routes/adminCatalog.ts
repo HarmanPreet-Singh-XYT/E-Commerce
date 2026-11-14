@@ -144,8 +144,8 @@ router.get('/search-insights', checkSchema({ days: { in: ['query'], optional: tr
 // ---------------------------------------------------------------- newsletter
 router.get('/newsletter', async (_req, res) => {
   try {
-    const rows = (await client.query(`SELECT subscriberid, email, subscribed_at, unsubscribed_at FROM newsletter_subscribers ORDER BY subscriberid DESC LIMIT 1000`)).rows;
-    res.json({ active: rows.filter(r => !r.unsubscribed_at).length, subscribers: rows });
+    const rows = (await client.query(`SELECT subscriberid, email, subscribed_at, unsubscribed_at, status, confirmed_at FROM newsletter_subscribers ORDER BY subscriberid DESC LIMIT 1000`)).rows;
+    res.json({ active: rows.filter(r => !r.unsubscribed_at && r.status === 'confirmed').length, subscribers: rows });
   } catch (err) { fail(res, err); }
 });
 

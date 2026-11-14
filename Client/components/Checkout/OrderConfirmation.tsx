@@ -6,6 +6,7 @@ import PaymentFailed from './PaymentFailed';
 import PaymentPending from './PaymentPending';
 import Loading from '../Loading';
 import { orderStatusDataHandler } from '@/app/api/paymentSystem';
+import { trackPurchase } from '@/Helpers/analytics';
 
 const OrderConfirmation = () => {
     const router = useRouter();
@@ -21,6 +22,8 @@ const OrderConfirmation = () => {
             case 200:
                 found.current = true;
                 setloading(false);
+                // Report the sale to the pixels. A pending card payment lands here later, from the poll below.
+                if (orderCheck.data) trackPurchase(orderCheck.data as any);
                 break;
             case 402:
             case 205:
@@ -51,7 +54,7 @@ const OrderConfirmation = () => {
         const timer = setInterval(async () => {
             if (!paymentPending.current || ++tries > 45) return;
             const r = await orderStatusDataHandler({orderID:params.orderID});
-            if (r.status === 200) { paymentPending.current = false; setTick(t => t + 1); }
+            if (r.status === 200) { paymentPending.current = false; if (r.data) trackPurchase(r.data as any); setTick(t => t + 1); }
             else if (r.status === 400 || r.status === 210) { paymentPending.current = false; found.current = false; error.current = true; setTick(t => t + 1); }
         }, 4000);
         return () => clearInterval(timer);

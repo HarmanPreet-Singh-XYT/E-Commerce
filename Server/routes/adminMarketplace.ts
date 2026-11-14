@@ -5,7 +5,7 @@ import { toHttp } from '../lib/errors';
 import { badRequest } from '../lib/http';
 import { getConfig } from '../lib/config';
 import { listConversations, readConversation, reply, setClosed } from '../lib/conversations';
-import { recordPayout, sellerBalance, setSellerStatus } from '../lib/sellers';
+import { recordClawback, recordPayout, sellerBalance, setSellerStatus } from '../lib/sellers';
 
 /** Seller approvals, commission and payouts. Mounted inside the admin router (already behind requireAdmin + audit log). */
 const router = express.Router();
@@ -43,15 +43,19 @@ router.get('/sellers/:id', checkSchema({ id }), async (req: Request, res: Respon
               s.commission_percent, (s.userid IS NOT NULL) AS has_account, s.userid, (s.stripe_account_id IS NOT NULL) AS stripe_connected, s.stripe_ready
        FROM sellers s WHERE s.seller_id = $1`, [sid])).rows[0];
     if (!seller) return res.status(404).json({ error: 'Seller not found' });
-    const [balance, payouts, products, recent] = await Promise.all([
+    const [balance, payouts, products, recent, onboarding] = await Promise.all([
       sellerBalance(sid),
       client.query(`SELECT payoutid, amount, method, reference, note, createdat FROM seller_payouts WHERE seller_id = $1 ORDER BY payoutid DESC LIMIT 100`, [sid]),
       client.query(`SELECT COUNT(*) FILTER (WHERE archived_at IS NULL)::int AS live, COUNT(*)::int AS total FROM products WHERE seller_id = $1`, [sid]),
       client.query(
         `SELECT oi.orderid, p.title, oi.quantity, oi.unit_price, oi.seller_earning, oi.fulfilment_status FROM orderitems oi JOIN products p ON p.productid = oi.productid
          WHERE oi.seller_id = $1 ORDER BY oi.orderitemid DESC LIMIT 15`, [sid]),
+      client.query(`SELECT answers FROM seller_application_answers WHERE seller_id = $1`, [sid]),
     ]);
-    res.json({ seller, balance, defaultCommission: getConfig().commissionPercent, payouts: payouts.rows, products: products.rows[0], recent: recent.rows });
+    res.json({
+      seller, balance, defaultCommission: getConfig().commissionPercent, payouts: payouts.rows, products: products.rows[0],
+      recent: recent.rows, onboarding: onboarding.rows[0]?.answers ?? null,
+    });
   } catch (err) { fail(res, err); }
 });
 
@@ -88,6 +92,15 @@ router.post('/sellers/:id/payouts', checkSchema({
   const d = matchedData(req);
   if (!d.viaStripe && !d.method) return res.status(400).json({ error: 'Say how it was paid (bank transfer, PayPal, ...)', fields: ['method'] });
   try { res.status(201).json(await recordPayout(d.id, { amount: d.amount, method: d.method ?? 'Stripe', reference: d.reference, note: d.note, by: req.adminId as number, viaStripe: d.viaStripe })); } catch (err) { fail(res, err); }
+});
+
+router.post('/sellers/:id/clawbacks', checkSchema({
+  id, amount: { in: ['body'], isFloat: { options: { min: 0.01, max: 10_000_000 } }, toFloat: true },
+  note: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, isLength: { options: { max: 500 } } },
+}), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const d = matchedData(req);
+  try { res.status(201).json(await recordClawback(d.id, { amount: d.amount, note: d.note, by: req.adminId as number })); } catch (err) { fail(res, err); }
 });
 
 export default router;

@@ -3,13 +3,49 @@ import Link from 'next/link';
 import { useStaffRole } from '@/components/Admin/useStaffRole';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { adminAddOrderNote, adminDeleteOrderNote, adminFixTracking, adminOrder, adminRefund, adminSetOrderStatus } from '@/app/api/admin';
+import { adminAddOrderNote, adminDeleteOrderNote, adminFixTracking, adminOrder, adminRefund, adminSetOrderStatus, adminUpdateConsignment } from '@/app/api/admin';
 import { Badge, Button, Card, Notice, inputCls, money, run, when } from '@/components/Admin/ui';
 
 const NEXT: Record<string, string[]> = {
   Pending: ['Cancelled'], Confirmed: ['Processing', 'Shipped', 'Cancelled'], Processing: ['Shipped', 'Cancelled'],
   Shipped: ['Delivered'], Delivered: [], Cancelled: [], Failed: [], Refunded: [],
 };
+
+/** One parcel: status, courier, tracking and a printable label. */
+function ConsignmentRow({ c, onSaved, setMsg }: { c: any; onSaved: () => void; setMsg: (m: { kind: 'error' | 'ok'; text: string } | null) => void }) {
+  const [status, setStatus] = useState(c.status ?? 'pending');
+  const [carrier, setCarrier] = useState(c.carrier ?? '');
+  const [tracking, setTracking] = useState(c.trackingnumber ?? '');
+  const [busy, setBusy] = useState(false);
+  return (
+    <li className="rounded-md border border-gray-200 p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span className="font-medium text-gray-900">{c.seller ?? 'The store'}</span> <Badge value={c.status} />
+          <p className="mt-1 text-xs text-gray-500">{(c.items ?? []).map((i: any) => `${i.quantity}× ${i.title}`).join(', ')}</p>
+        </div>
+        <a href={`/admin/consignments/${c.consignmentid}/label`} className="text-sm font-medium text-primary-700 hover:underline">Shipping label (PDF)</a>
+      </div>
+      <div className="mt-2 flex flex-wrap items-end gap-2">
+        <label className="text-xs text-gray-600">Status
+          <select className={`${inputCls} mt-1 block`} value={status} onChange={e => setStatus(e.target.value)}>
+            {['pending', 'ready', 'shipped', 'delivered', 'cancelled'].map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
+          </select></label>
+        <label className="text-xs text-gray-600">Parcel courier
+          <select className={`${inputCls} mt-1 block`} value={carrier} onChange={e => setCarrier(e.target.value)}>
+            <option value="">None</option>{['UPS', 'FedEx', 'USPS', 'DHL', 'Royal Mail', 'Other'].map(x => <option key={x} value={x}>{x}</option>)}
+          </select></label>
+        <label className="min-w-40 flex-1 text-xs text-gray-600">Parcel code
+          <input className={`${inputCls} mt-1 block w-full`} value={tracking} onChange={e => setTracking(e.target.value)} /></label>
+        <Button disabled={busy} onClick={async () => {
+          setBusy(true);
+          if (await run(setMsg, () => adminUpdateConsignment(c.consignmentid, { status, carrier: carrier || null, trackingnumber: tracking.trim() || null }), 'Consignment saved')) onSaved();
+          setBusy(false);
+        }}>Save parcel</Button>
+      </div>
+    </li>
+  );
+}
 
 export default function AdminOrderDetail() {
   const support = useStaffRole() === 'support';
@@ -53,7 +89,9 @@ export default function AdminOrderDetail() {
       <Link className="text-sm text-primary-700 hover:underline" href="/admin/orders">&larr; Orders</Link>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-semibold text-gray-900">Order #{o.orderid}</h1><Badge value={o.orderstatus} /><Badge value={o.paymentstatus} />
-        <a href={`/invoice/${o.orderid}`} className="text-sm text-primary-700 hover:underline">Download invoice (PDF)</a>
+        <a href={`/invoice/${o.orderid}`} className="text-sm text-primary-700 hover:underline">Invoice (PDF)</a>
+        <a href={`/admin/orders/${o.orderid}/invoice/pos`} className="text-sm text-primary-700 hover:underline">POS receipt</a>
+        <a href={`/admin/orders/${o.orderid}/invoice/sticker`} className="text-sm text-primary-700 hover:underline">Sticker</a>
       </div>
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
 
@@ -71,6 +109,12 @@ export default function AdminOrderDetail() {
                   </li>
                 ))}
               </ul>
+            </Card>
+          )}
+          {(d.consignments ?? []).length > 0 && (
+            <Card title="Consignments">
+              <p className="mb-3 text-xs text-gray-500">One parcel per seller. Update the courier and tracking, then print the label.</p>
+              <ul className="space-y-2">{d.consignments.map((c: any) => <ConsignmentRow key={c.consignmentid} c={c} onSaved={load} setMsg={setMsg} />)}</ul>
             </Card>
           )}
           <Card title="Items">

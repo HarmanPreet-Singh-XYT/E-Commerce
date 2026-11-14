@@ -200,7 +200,7 @@ describe('quote endpoint', () => {
     const p = await makeProduct({ price: 100 });
     const res = await api.post('/api/checkout/quote', { userid: u.userid, ...p, method: 'cod' });
     expect(res.status).toBe(200);
-    expect(res.body.pricing).toEqual({ subtotal: 100, discount: 0, shipping: 0, codFee: 15, tax: 10, total: 125, giftCard: 0, due: 125 });
+    expect(res.body.pricing).toEqual({ storeCredit: 0, pointsDiscount: 0, subtotal: 100, discount: 0, shipping: 0, codFee: 15, tax: 10, total: 125, giftCard: 0, due: 125 });
     const placed = await cod(u, p);
     expect(Number((await orderRow(placed.body.orderid)).order.totalamount)).toBe(125);
   });

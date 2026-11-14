@@ -1,4 +1,5 @@
 import { imgProps } from '@/Helpers/images';
+import { trackAddToCart, trackViewItem } from '@/Helpers/analytics';
 import React,{ useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Stars from './Stars'
 import { ShoppingCartIcon, ReceiptRefundIcon, HeartIcon, BanknotesIcon, GlobeAltIcon } from '@heroicons/react/24/outline'
@@ -18,6 +19,9 @@ import { useApp } from '@/Helpers/AccountDialog'
 import ProductDialogs from './ProductDialogs'
 import Link from 'next/link'
 import { money } from '@/components/Admin/format'
+import { Tab } from '@headlessui/react'
+import { CompareButton } from '../Compare/CompareContext'
+import RequestQuote from './Product/RequestQuote'
 // Interface for individual reviews
 interface Review {
   reviewid: number;
@@ -28,6 +32,15 @@ interface Review {
   username: string;
   createdat: string;
   productstars:number;
+  reply_text?: string | null;
+  replied_at?: string | null;
+}
+
+// A grouped specification row from the admin product editor.
+interface Spec {
+  group: string | null;
+  label: string;
+  value: string;
 }
 
 // Interface for images in imgcollection
@@ -69,6 +82,13 @@ interface Product {
   stars: number;
   seller: string;
   sellerid?: number | null;
+  sellerrating?: number | null;
+  sellerreviews?: number;
+  specs?: Spec[];
+  preorder?: boolean;
+  preorderrelease?: string | null;
+  preorderdeposit?: number | null;
+  priceonrequest?: boolean;
   brand?: string | null;
   brandslug?: string | null;
   finalsale?: boolean;
@@ -146,6 +166,26 @@ const ProductPage = () => {
     }, [sizeOut, selectedColor.colorid]);
     const [selectedImage, setselectedImage] = useState({imgLink:'',imgAlt:''});
     const [quantity, setQuantity] = useState<number>(1);
+    const [tabIndex, setTabIndex] = useState(0);
+    const priceOnRequest = data.priceonrequest === true;
+    const preorder = data.preorder === true;
+    const buyable = data.stock > 0 || preorder;
+    // #specs / #reviews from another page opens the matching tab; the rest of the page behaves as before.
+    useEffect(() => {
+      const h = typeof window !== 'undefined' ? window.location.hash : '';
+      if (h === '#specs') setTabIndex(1); else if (h === '#reviews') setTabIndex(2);
+    }, []);
+    // Specifications grouped by their heading (the product editor lets admins group rows).
+    const specGroups = (() => {
+      const m = new Map<string, Spec[]>();
+      for (const s of data.specs ?? []) {
+        const key = s.group?.trim() || 'Details';
+        const list = m.get(key) ?? [];
+        list.push(s);
+        m.set(key, list);
+      }
+      return [...m.entries()];
+    })();
     const [wishPrompt, setWishPrompt] = useState(false);
     const [notice, setNotice] = useState<{kind:'ok'|'error',text:string}|null>(null);
     const params = useParams<{ productID: string }>()
@@ -183,7 +223,7 @@ const ProductPage = () => {
       switch (response.status) {
         case 200:
         dataVar.current = response.data.data;
-        if(response.data.data != undefined) totalQuantity.current=response.data.data.stock;
+        if(response.data.data != undefined) totalQuantity.current = response.data.data.stock > 0 ? response.data.data.stock : MAX_PER_ORDER;
         setdataChecked(true);
         break;
         default:
@@ -252,6 +292,7 @@ const ProductPage = () => {
           dispatch(addItemToCart({...cartItemData,productColor:selectedColor.colorname,productSize:selectedSize.sizename}));
         }
         setNotice({kind:'ok',text:`Added ${quantity > 1 ? quantity + ' x ' : ''}${data.title} to your cart.`});
+        trackAddToCart({ productid: data.productid, title: data.title, price: shownPrice, quantity, colorid: selectedColor.colorid || null, sizeid: selectedSize.sizeid || null });
         setbtnLoading(false)
           break;
         case 'wishlist':
@@ -307,7 +348,9 @@ const ProductPage = () => {
                 <div className='border-b pb-5 mb-2'>
                     {data.brand && data.brandslug && <p className='text-sm uppercase tracking-wide'><Link href={`/brands/${data.brandslug}`} className='text-primary-700 hover:underline'>{data.brand}</Link></p>}
                     <h1 className='text-3xl max-w-[600px] font-medium'>{data.title}</h1>
-                    {data.seller && (data.sellerid ? <p className='text-silver'>By <Link href={`/sellers/${data.sellerid}`} className='hover:underline'>{data.seller}</Link></p> : <p className='text-silver'>By {data.seller}</p>)}
+                    {data.seller && (data.sellerid ? <p className='text-silver'>Sold by <Link href={`/sellers/${data.sellerid}`} className='hover:underline'>{data.seller}</Link>
+                      {data.sellerrating != null && <span className='ml-2 text-amber-600'><span aria-hidden>&#9733;</span> {Number(data.sellerrating).toFixed(1)} <span className='text-gray-400'>({data.sellerreviews ?? 0})</span></span>}
+                    </p> : <p className='text-silver'>Sold by {data.seller}</p>)}
                     {data.sellerid && <ContactSeller sellerId={data.sellerid} productId={data.productid} subject={`Question about ${data.title}`.slice(0, 200)} />}
                     <div className="flex items-center">
                         <p className='mr-1 text-sm'>{data.stars}</p>
@@ -317,16 +360,22 @@ const ProductPage = () => {
                         </button>
                     </div>
                 </div>
-                <div className='flex gap-5 items-center'>
-                    <p className='font-bold text-3xl'>{money(shownPrice)}</p>
-                    <p className='line-through'>{money(data.price)}</p>
-                    <p className='text-yellow-500'>{percentageDifference(shownPrice,parseFloat(data.price))}% off</p>
-                </div>
-                {data.stock <= 0
-                  ? <p role='status' className='text-red-600'><span className='font-semibold'>Out of stock</span>: this item is currently unavailable.</p>
-                  : data.stock <= 5
-                    ? <p role='status' className='text-amber-600'><span className='font-semibold'>Only {data.stock} left</span>: order soon. Dispatch in {DELIVERY_DAYS} working days</p>
-                    : <p><span className='font-semibold'>In stock</span>: Dispatch in {DELIVERY_DAYS} working days</p>}
+                {priceOnRequest
+                  ? <p className='text-2xl font-semibold'>Price on request</p>
+                  : <div className='flex gap-5 items-center'>
+                      <p className='font-bold text-3xl'>{money(shownPrice)}</p>
+                      <p className='line-through'>{money(data.price)}</p>
+                      <p className='text-yellow-500'>{percentageDifference(shownPrice,parseFloat(data.price))}% off</p>
+                    </div>}
+                {priceOnRequest
+                  ? <p role='status' className='text-gray-600'>Ask us for a price below and we will email you an offer.</p>
+                  : data.stock <= 0
+                    ? preorder
+                      ? <p role='status' className='text-primary-700'><span className='font-semibold'>Available to pre-order</span>{data.preorderrelease ? ` · releases ${new Date(data.preorderrelease).toLocaleDateString()}` : ''}{data.preorderdeposit != null && data.preorderdeposit < 100 ? ` · ${data.preorderdeposit}% deposit today` : ''}</p>
+                      : <p role='status' className='text-red-600'><span className='font-semibold'>Out of stock</span>: this item is currently unavailable.</p>
+                    : data.stock <= 5
+                      ? <p role='status' className='text-amber-600'><span className='font-semibold'>Only {data.stock} left</span>: order soon. Dispatch in {DELIVERY_DAYS} working days</p>
+                      : <p><span className='font-semibold'>In stock</span>: Dispatch in {DELIVERY_DAYS} working days</p>}
                 <div className='flex gap-10 items-center'>
                     <p>Quantity</p>
                     <div className='flex items-center justify-center rounded-xl bg-gray-100'>
@@ -339,23 +388,26 @@ const ProductPage = () => {
                 {/*  */}
                   <Options sizes={sizesView} colors={colorsView} selectedColor={selectedColor} setSelectedColor={setSelectedColor} selectedSize={selectedSize} setSelectedSize={setSelectedSize} colRef={colRef} sizeRef={sizeRef} cartItemData={cartItemData}/>
                 {/*  */}
-                <div className='flex gap-5'>
-                    <button disabled={btnLoading || data.stock <= 0} onClick={()=>itemStateUpdate('cart')} className='w-[200px] h-[50px] bg-yellow-400 rounded-lg hover:border-yellow-400 hover:border-2 hover:bg-white transition-colors duration-300 font-semibold'>
-                    {btnLoading ? <div className="relative"><div className=''>
-        <div className='shadow-sm rounded-xl w-[120px] mx-auto'>
-            <div className="border-gray-300 my-auto mx-auto h-8 w-8 animate-spin rounded-full border-8 border-t-primary-600" />
-        </div>
-        
-    </div></div> : data.stock <= 0 ? "SOLD OUT" : "ADD TO CART"}
-                      </button>
-                    <button disabled={data.stock <= 0 || sizeOut || colorOut} onClick={()=>router.push(`/checkout/${data.productid}/${selectedSize.sizeid}/${selectedColor.colorid}?qty=${quantity}`)} className='w-[200px] h-[50px] rounded-lg font-semibold border-yellow-400 hover:bg-yellow-400 transition-colors duration-300 border-2'>BUY NOW</button>
-                </div>
+                {priceOnRequest
+                  ? <RequestQuote productId={data.productid} suggestedQty={quantity} />
+                  : <div className='flex gap-5'>
+                      <button disabled={btnLoading || !buyable} onClick={()=>itemStateUpdate('cart')} className='w-[200px] h-[50px] bg-yellow-400 rounded-lg hover:border-yellow-400 hover:border-2 hover:bg-white transition-colors duration-300 font-semibold'>
+                      {btnLoading ? <div className="relative"><div className=''>
+          <div className='shadow-sm rounded-xl w-[120px] mx-auto'>
+              <div className="border-gray-300 my-auto mx-auto h-8 w-8 animate-spin rounded-full border-8 border-t-primary-600" />
+          </div>
+          
+      </div></div> : !buyable ? "SOLD OUT" : preorder && data.stock <= 0 ? "PRE-ORDER" : "ADD TO CART"}
+                        </button>
+                      <button disabled={!buyable || sizeOut || colorOut} onClick={()=>router.push(`/checkout/${data.productid}/${selectedSize.sizeid}/${selectedColor.colorid}?qty=${quantity}`)} className='w-[200px] h-[50px] rounded-lg font-semibold border-yellow-400 hover:bg-yellow-400 transition-colors duration-300 border-2'>{preorder && data.stock <= 0 ? 'PRE-ORDER NOW' : 'BUY NOW'}</button>
+                  </div>}
                 {notice && <p role={notice.kind==='error'?'alert':'status'} className={`text-sm ${notice.kind==='error'?'text-red-600':'text-green-600'}`}>{notice.text}</p>}
                 <div className='flex gap-10 text-silver text-sm border-b pb-10'>
                     <button disabled={wishLoading} onClick={()=>itemStateUpdate('wishlist')} className='flex hover:text-yellow-400 transition-colors duration-300 items-center gap-1 cursor-pointer'>
                         <HeartIcon width={25}/>
                         <div>{wishLoading ? 'Saving…' : "Add to wishlist"}</div>
                     </button>
+                    <CompareButton productId={data.productid} className='h-fit' />
                     {wishPrompt && <p role='status' className='text-sm text-gray-700'>Sign in to save favourites. <Link href='/sign-in' className='font-semibold text-primary-700 underline'>Sign in</Link></p>}
                     <Link href={categoryLink(data.categories.maincategory,data.categories.subcategory)} className='flex hover:text-yellow-400 transition-colors duration-300 items-center gap-1 cursor-pointer'>
                         <GlobeAltIcon width={25}/>
@@ -387,16 +439,46 @@ const ProductPage = () => {
                         <p className='w-[135px]'>Cash on delivery available</p>
                     </div>
                 </div>
-                <div className='flex flex-col gap-5'>
-                    <p className='font-semibold'>Description:</p>
-                    <p className='max-w-[600px] w-full'>{data.description}</p>
-                </div>
-                
             </div>
         </div>
-        <div ref={ref}>
-        <ReviewSection data={data.reviews} setdialogType={setdialogType} setloading={setloading} reviewCount={data.reviewcount} setselectedReview={setselectedReview}  setselectedRating={setselectedRating} allReview={false} productID={data.productid} ratingCounts={data.ratingcounts}/>
-        <RelatedProducts items={data.related} />
+        <div ref={ref} className='w-full px-2 md:px-6'>
+          <Tab.Group selectedIndex={tabIndex} onChange={(i) => { setTabIndex(i); const h = ['#description', '#specs', '#reviews'][i]; if (typeof window !== 'undefined') window.history.replaceState(null, '', h); }}>
+            <Tab.List className='flex flex-wrap gap-1 border-b' aria-label='Product information'>
+              {['Description', 'Specifications', `Reviews (${data.reviewcount})`].map((label, i) => (
+                <Tab key={label} className={({ selected }) => `rounded-t-lg px-4 py-2 text-sm font-medium outline-hidden ${selected ? 'border-b-2 border-primary-600 text-primary-700' : 'text-gray-600 hover:text-gray-900'}`}>
+                  {label}{i === 1 && (data.specs?.length ?? 0) === 0 ? '' : ''}
+                </Tab>
+              ))}
+            </Tab.List>
+            <Tab.Panels className='py-6'>
+              <Tab.Panel>
+                <p className='max-w-3xl whitespace-pre-line leading-7 text-gray-700'>{data.description || 'No description provided.'}</p>
+              </Tab.Panel>
+              <Tab.Panel>
+                {(data.specs?.length ?? 0) === 0
+                  ? <p className='text-sm text-gray-500'>No specifications have been added for this product yet.</p>
+                  : <div className='max-w-3xl space-y-6'>
+                      {specGroups.map(([group, rows]) => (
+                        <section key={group}>
+                          <h3 className='mb-2 text-sm font-semibold uppercase tracking-wide text-gray-500'>{group}</h3>
+                          <dl className='divide-y divide-gray-100 rounded-lg border'>
+                            {rows.map((s, i) => (
+                              <div key={`${s.label}-${i}`} className='grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-3'>
+                                <dt className='text-sm text-gray-500'>{s.label}</dt>
+                                <dd className='break-words text-sm text-gray-900 sm:col-span-2'>{s.value}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </section>
+                      ))}
+                    </div>}
+              </Tab.Panel>
+              <Tab.Panel>
+                <ReviewSection data={data.reviews} setdialogType={setdialogType} setloading={setloading} reviewCount={data.reviewcount} setselectedReview={setselectedReview} setselectedRating={setselectedRating} allReview={false} productID={data.productid} ratingCounts={data.ratingcounts}/>
+              </Tab.Panel>
+            </Tab.Panels>
+          </Tab.Group>
+          <RelatedProducts items={data.related} />
         </div></>
         }</>}
         {(dataChecked && !found.current) && <ProductNotFound/>}

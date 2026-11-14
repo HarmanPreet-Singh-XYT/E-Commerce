@@ -11,6 +11,8 @@ export interface AppliedCoupon {
   freeShipping: boolean;
   /** Set when a seller made the coupon: it applies to (and is paid for by) that seller's items only. */
   sellerId?: number;
+  /** Shown next to the code in the shop (for example "Flash sale"). */
+  label?: string | null;
 }
 
 /**
@@ -46,11 +48,20 @@ export const validateCoupon = async (db: Db, userid: number, rawCode: string, su
   if (uc.rows[0]?.usedat) throw fail('Coupon already used');
   if (!c.is_public && uc.rows.length === 0) throw fail('Coupon not found');
 
-  let discountCents = Math.round((toCents(base) * Number(c.discountpercentage || 0)) / 100);
+  // Percentage, a fixed amount, or free shipping. The old free_shipping flag still counts for legacy rows.
+  const type = (c.discounttype as string) || (c.free_shipping ? 'free_shipping' : 'percentage');
+  let discountCents = 0;
+  if (type === 'fixed') discountCents = toCents(Number(c.discountamount ?? 0));
+  else if (type === 'percentage') discountCents = Math.round((toCents(base) * Number(c.discountpercentage || 0)) / 100);
   if (c.maxdiscountamount) discountCents = Math.min(discountCents, toCents(c.maxdiscountamount));
   discountCents = Math.min(discountCents, toCents(base));
 
-  return { couponid: c.couponid, code: c.code, discount: fromCents(discountCents), freeShipping: !!c.free_shipping, ...(c.seller_id ? { sellerId: c.seller_id as number } : {}) };
+  return {
+    couponid: c.couponid, code: c.code, discount: fromCents(discountCents),
+    freeShipping: type === 'free_shipping' || !!c.free_shipping,
+    label: c.label ?? null,
+    ...(c.seller_id ? { sellerId: c.seller_id as number } : {}),
+  };
 };
 
 /**

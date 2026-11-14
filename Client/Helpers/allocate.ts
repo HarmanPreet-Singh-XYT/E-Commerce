@@ -8,7 +8,7 @@
  * changes.
  */
 export interface Ctx { code: string; rate: number; decimals: 0 | 2; /** The exact amount charged, in minor units, when known (an order's saved charge). */ targetMinor?: number }
-export interface Pricing { subtotal: number; shipping: number; codFee: number; tax: number; discount: number; giftCard: number; total: number; due: number }
+export interface Pricing { subtotal: number; shipping: number; codFee: number; tax: number; discount: number; giftCard: number; storeCredit: number; pointsDiscount: number; total: number; due: number }
 
 const cents = (n: number) => Math.round(Number(n) * 100);
 const exactMinor = (baseCents: number, c: Ctx) => (c.decimals === 2 ? baseCents * c.rate : (baseCents * c.rate) / 100);
@@ -40,9 +40,11 @@ export const allocate = (parts: number[], targetMinor: number, c: Ctx): number[]
 export const presentPricing = (p: Pricing, c: Ctx | null): Pricing => {
   if (!c) return p;
   const target = c.targetMinor ?? Math.round(exactMinor(cents(p.due), c));
-  const [subtotal, shipping, codFee, tax, discount, gift] = allocate([p.subtotal, p.shipping, p.codFee, p.tax, -p.discount, -p.giftCard], target, c);
-  const total = subtotal + shipping + codFee + tax + discount;
-  return { subtotal: unitsOf(subtotal, c), shipping: unitsOf(shipping, c), codFee: unitsOf(codFee, c), tax: unitsOf(tax, c), discount: unitsOf(-discount, c), giftCard: unitsOf(-gift, c), total: unitsOf(total, c), due: unitsOf(total + gift, c) };
+  const creditIn = Number(p.storeCredit ?? 0);
+  const pointsIn = Number(p.pointsDiscount ?? 0);
+  const [subtotal, shipping, codFee, tax, discount, points, gift, credit] = allocate([p.subtotal, p.shipping, p.codFee, p.tax, -p.discount, -pointsIn, -p.giftCard, -creditIn], target, c);
+  const total = subtotal + shipping + codFee + tax + discount + points;
+  return { subtotal: unitsOf(subtotal, c), shipping: unitsOf(shipping, c), codFee: unitsOf(codFee, c), tax: unitsOf(tax, c), discount: unitsOf(-discount, c), pointsDiscount: unitsOf(-points, c), giftCard: unitsOf(-gift, c), storeCredit: unitsOf(-credit, c), total: unitsOf(total, c), due: unitsOf(total + gift + credit, c) };
 };
 
 /** Line totals that add up to a subtotal already shown (in the context's units). */

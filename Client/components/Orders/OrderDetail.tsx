@@ -57,6 +57,8 @@ interface Order {
   tax_amount?: string | null;
   coupon_code?: string | null;
   gift_card_amount?: string | null;
+  credit_amount?: string | null;
+  points_discount?: string | null;
   items?: { productid: number; title: string; quantity: number; unit_price: string }[];
 }
 const emptyOrder: Order = {
@@ -135,7 +137,9 @@ const OrderDetail = () => {
     // Shown in the currency the order was paid in, with the rows adding up exactly to what was charged.
     const orderCurrency = stored ? orderCtx(data.currency, data.fx_rate, data.charge_minor) : null;
     const giftPaid = parseFloat(data.gift_card_amount ?? '0');
-    const view = stored ? presentPricing({ subtotal: parseFloat(formattedSubTotal), shipping, codFee: storedCodFee, tax: storedTax, discount: storedDiscount, giftCard: giftPaid, total: parseFloat(formattedTotalAmount), due: parseFloat(formattedTotalAmount) - giftPaid }, orderCurrency) : null;
+    const creditPaid = parseFloat(data.credit_amount ?? '0');
+    const pointsPaid = parseFloat(data.points_discount ?? '0');
+    const view = stored ? presentPricing({ subtotal: parseFloat(formattedSubTotal), shipping, codFee: storedCodFee, tax: storedTax, discount: storedDiscount, giftCard: giftPaid, storeCredit: creditPaid, pointsDiscount: pointsPaid, total: parseFloat(formattedTotalAmount), due: parseFloat(formattedTotalAmount) - giftPaid - creditPaid }, orderCurrency) : null;
     const shown = (n: number) => formatCtx(n, orderCurrency);
     const itemTotals = view && data.items ? presentLines(data.items.map(it => parseFloat(it.unit_price) * it.quantity), view.subtotal, orderCurrency) : null;
     const params = useParams<{ orderid: string }>()

@@ -1,7 +1,7 @@
 "use client"
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { adminCategories, adminCreateProduct } from '@/app/api/admin';
+import { adminCategories, adminCreateProduct, adminVariantPresets } from '@/app/api/admin';
 import { Button, Card, Notice, inputCls } from '@/components/Admin/ui';
 import ProductRules, { NO_RULES, rulesBody, type Rules } from '@/components/Admin/ProductRules';
 import ImageUpload from '@/components/Admin/ImageUpload';
@@ -31,12 +31,17 @@ export default function NewProduct() {
   const [sizes, setSizes] = useState<Size[]>([]);
   const [combos, setCombos] = useState<Combos>({});
   const [comboPrices, setComboPrices] = useState<Combos>({});
+  const [specs, setSpecs] = useState<{ group: string; label: string; value: string }[]>([]);
   const [categories, setCategories] = useState<{ categoryid: number; name: string; maincategory: string }[]>([]);
+  const [presets, setPresets] = useState<{ kind: string; name: string; value: string | null }[]>([]);
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<number | null>(null);
 
-  useEffect(() => { adminCategories().then(r => r.status === 200 && setCategories(r.data.categories)); }, []);
+  useEffect(() => {
+    adminCategories().then(r => r.status === 200 && setCategories(r.data.categories));
+    adminVariantPresets().then(r => r.status === 200 && setPresets(r.data.presets));
+  }, []);
 
   const grouped = categories.reduce<Record<string, typeof categories>>((acc, c) => { (acc[c.maincategory ?? 'Other'] ??= []).push(c); return acc; }, {});
   const savings = Number(f.price) > Number(f.discount) && f.discount !== '' ? Math.round((1 - Number(f.discount) / Number(f.price)) * 100) : 0;
@@ -55,8 +60,9 @@ export default function NewProduct() {
     const r = await adminCreateProduct({
       title: f.title, description: f.description, categoryID: Number(f.categoryID), price: Number(f.price), discount: Number(f.discount),
       stock: Number(f.stock), tags: f.tags || undefined, isNew: f.isNew, ...rulesBody(rules, true), images, colors, sizes, variants,
+      specs: specs.filter(s => s.label.trim() && s.value.trim()),
     });
-    if (r.status === 201) { setCreated(r.data.productid); setMsg({ kind: 'ok', text: `Product #${r.data.productid} created.` }); setF(blank); setRules(NO_RULES); setImages([{ link: '', alt: '' }]); setColors([]); setSizes([]); setCombos({}); setComboPrices({}); }
+    if (r.status === 201) { setCreated(r.data.productid); setMsg({ kind: 'ok', text: `Product #${r.data.productid} created.` }); setF(blank); setRules(NO_RULES); setImages([{ link: '', alt: '' }]); setColors([]); setSizes([]); setCombos({}); setComboPrices({}); setSpecs([]); }
     else setMsg({ kind: 'error', text: r.error ?? r.data?.errors?.[0]?.msg ?? 'Could not create the product. Check the fields and try again.' });
     setBusy(false);
   };
@@ -108,6 +114,22 @@ export default function NewProduct() {
         </div>
       </Card>
 
+      <Card title="Specifications (optional)">
+        <p className="mb-3 text-sm text-gray-600">Shown in the product page&rsquo;s Specifications tab. Group related rows (for example Display, Camera); rows with the same group appear together.</p>
+        <div className="space-y-2">
+          {specs.length === 0 && <p className="text-sm text-gray-500">No specifications yet.</p>}
+          {specs.map((s, i) => (
+            <div key={i} className="flex flex-wrap gap-2">
+              <input aria-label={`Group for row ${i + 1}`} placeholder="Group (optional)" maxLength={80} className={`${inputCls} w-40`} value={s.group} onChange={e => setSpecs(list => list.map((x, j) => j === i ? { ...x, group: e.target.value } : x))} />
+              <input aria-label={`Label for row ${i + 1}`} placeholder="Label (e.g. Battery)" maxLength={120} className={`${inputCls} w-48`} value={s.label} onChange={e => setSpecs(list => list.map((x, j) => j === i ? { ...x, label: e.target.value } : x))} />
+              <input aria-label={`Value for row ${i + 1}`} placeholder="Value (e.g. 5000 mAh)" maxLength={1000} className={`${inputCls} min-w-0 flex-1`} value={s.value} onChange={e => setSpecs(list => list.map((x, j) => j === i ? { ...x, value: e.target.value } : x))} />
+              <Button type="button" variant="ghost" onClick={() => setSpecs(list => list.filter((_, j) => j !== i))}>Remove</Button>
+            </div>
+          ))}
+        </div>
+        <div className="mt-3"><Button type="button" variant="ghost" onClick={() => setSpecs(list => [...list, { group: '', label: '', value: '' }])}>Add specification</Button></div>
+      </Card>
+
       <Card title="Colours (optional)" action={<Button type="button" variant="ghost" onClick={() => setColors([...colors, { name: 'Black', class: COLOR_PRESETS.Black }])}>Add colour</Button>}>
         <div className="space-y-2">
           {colors.length === 0 && <p className="text-sm text-gray-500">No colour options.</p>}
@@ -120,16 +142,20 @@ export default function NewProduct() {
               <Button type="button" variant="ghost" onClick={() => { setColors(colors.filter((_, j) => j !== i)); setCombos(shift(combos, 0, i)); setComboPrices(shift(comboPrices, 0, i)); }}>Remove</Button>
             </div>
           ))}
-          <datalist id="color-names">{Object.keys(COLOR_PRESETS).map(n => <option key={n} value={n} />)}</datalist>
+          <datalist id="color-names">
+            {Object.keys(COLOR_PRESETS).map(n => <option key={n} value={n} />)}
+            {presets.filter(p => p.kind === 'color').map(p => <option key={`p-${p.name}`} value={p.name} />)}
+          </datalist>
         </div>
       </Card>
 
       <Card title="Sizes (optional)" action={<Button type="button" variant="ghost" onClick={() => setSizes([...sizes, { name: '', inStock: true }])}>Add size</Button>}>
         <div className="space-y-2">
           {sizes.length === 0 && <p className="text-sm text-gray-500">One size / no size options.</p>}
+          <datalist id="size-names">{presets.filter(p => p.kind === 'size').map(p => <option key={`s-${p.name}`} value={p.name} />)}</datalist>
           {sizes.map((sz, i) => (
             <div key={i} className="flex flex-wrap items-center gap-2">
-              <input required maxLength={10} aria-label={`Size ${i + 1} name`} placeholder="S, M, 42&hellip;" className={`${inputCls} w-28`} value={sz.name} onChange={e => setSizes(sizes.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />
+              <input required maxLength={10} list="size-names" aria-label={`Size ${i + 1} name`} placeholder="S, M, 42&hellip;" className={`${inputCls} w-28`} value={sz.name} onChange={e => setSizes(sizes.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />
               <label className="flex items-center gap-1 text-sm text-gray-700"><input type="checkbox" checked={sz.inStock} onChange={e => setSizes(sizes.map((x, j) => j === i ? { ...x, inStock: e.target.checked } : x))} /> Available</label>
               <input type="number" min={0} max={1000000} aria-label={`Size ${i + 1} stock`} placeholder="stock (optional)" className={`${inputCls} w-36`} value={sz.stock ?? ''} onChange={e => setSizes(sizes.map((x, j) => j === i ? { ...x, stock: e.target.value === '' ? null : Number(e.target.value) } : x))} />
               <Button type="button" variant="ghost" onClick={() => { setSizes(sizes.filter((_, j) => j !== i)); setCombos(shift(combos, 1, i)); setComboPrices(shift(comboPrices, 1, i)); }}>Remove</Button>

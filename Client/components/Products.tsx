@@ -7,6 +7,8 @@ import NoProduct from './Search/NoProduct';
 import Loading from './Loading';
 import Link from 'next/link';
 import { homeProductsDataHandler } from '@/app/api/homeData';
+import { CompareButton } from './Compare/CompareContext';
+import BoostBadge from './BoostBadge';
 interface Color {
   colorid:number;
   name: string;
@@ -43,6 +45,8 @@ interface Product {
   sizes: Size[];  // assuming sizes is an array of strings
   reviewCount: number;
   images: ProductImage;
+  boosted?: boolean;
+  boost_campaignid?: number | null;
 }
 const defaultProduct: Product = {
   productid: 0,
@@ -109,14 +113,18 @@ const ProductCard = ({ product }:{ product:Product }) => {
       </div>
       <div className='pl-4 pr-4 flex flex-col gap-2'>
         <Link href={categoryLink(product.maincategory,product.category)}><p className='text-[14px] text-primary-700'>{product.category}</p></Link>
+        {product.boosted && product.boost_campaignid ? <BoostBadge campaignId={product.boost_campaignid} productId={product.productid} /> : null}
         <Link href={`/product/${product.productid}`}><p className='tracking-[1px] text-silver hover:text-davysilver'>{product.title}</p></Link>
         <div className='flex items-center gap-2'>
           <Stars stars={product.stars}/>
           {product.reviewCount > 0 && <p className=' text-silver'>{product.reviewCount}</p>}
         </div>
-        <div className='flex mb-5 items-center gap-4'>
-          <p className='font-bold text-[18px]'>{money(product.discount)}</p>
-          <p className='line-through'>{money(product.price)}</p>
+        <div className='flex mb-5 items-center justify-between gap-4'>
+          <div className='flex items-center gap-4'>
+            <p className='font-bold text-[18px]'>{money(product.discount)}</p>
+            <p className='line-through'>{money(product.price)}</p>
+          </div>
+          <CompareButton productId={product.productid} />
         </div>
       </div>
     </div>

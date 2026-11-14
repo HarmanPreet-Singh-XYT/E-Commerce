@@ -12,6 +12,8 @@ interface Review {
     username: string;
     createdat:string;
     productstars:number;
+    reply_text?: string | null;
+    replied_at?: string | null;
 }
 interface star{
     one:number;
@@ -27,6 +29,15 @@ const ReviewSection = ({data,reviewCount,setloading,setdialogType,setselectedRev
     const totalRatings = [1,2,3,4,5].reduce((n, k) => n + (counts[k] ?? 0), 0);
     const pct = (k: number) => totalRatings > 0 ? Math.round((counts[k] ?? 0) * 100 / totalRatings) : 0;
     const five = pct(5), four = pct(4), three = pct(3), two = pct(2), one = pct(1);
+    const [sort, setSort] = useState<'recent' | 'highest' | 'lowest' | 'oldest'>('recent');
+    const [filter, setFilter] = useState(0);
+    // The list is the reviews already on screen; sorting and filtering it locally is instant. All reviews live on their own page.
+    const shown = [...data]
+      .filter(r => filter === 0 || Math.min(5, Math.max(1, Math.round(r.rating))) === filter)
+      .sort((a, b) => sort === 'highest' ? b.rating - a.rating
+        : sort === 'lowest' ? a.rating - b.rating
+        : sort === 'oldest' ? new Date(a.createdat).getTime() - new Date(b.createdat).getTime()
+        : new Date(b.createdat).getTime() - new Date(a.createdat).getTime());
   return (
     <section className="py-24 relative">
         <div className="w-full max-w-7xl px-4 md:px-5 lg:px-6 mx-auto">
@@ -179,11 +190,28 @@ const ReviewSection = ({data,reviewCount,setloading,setdialogType,setselectedRev
                     </div>
                 </div>
                 <div className="pb-8 border-b border-gray-200 max-xl:max-w-3xl max-xl:mx-auto">
-                    <h4 className="font-manrope font-semibold text-2xl leading-10 text-black mb-6">Recent
+                    <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+                      <h4 className="font-manrope font-semibold text-2xl leading-10 text-black">Recent
                         Reviews</h4>
-                    {data.length === 0 && <p className="text-gray-500">No reviews yet. Bought this? Be the first to write one.</p>}
+                      <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
+                        <label className="flex items-center gap-2">Sort
+                          <select value={sort} onChange={e => setSort(e.target.value as typeof sort)} className="rounded-md border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900">
+                            <option value="recent">Most recent</option>
+                            <option value="highest">Highest rated</option>
+                            <option value="lowest">Lowest rated</option>
+                            <option value="oldest">Oldest</option>
+                          </select>
+                        </label>
+                        <label className="flex items-center gap-2">Stars
+                          <select value={filter} onChange={e => setFilter(Number(e.target.value))} className="rounded-md border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900">
+                            <option value={0}>All</option>{[5,4,3,2,1].map(n => <option key={n} value={n}>{n} star{n > 1 ? 's' : ''}</option>)}
+                          </select>
+                        </label>
+                      </div>
+                    </div>
+                    {shown.length === 0 && <p className="text-gray-500">{data.length === 0 ? 'No reviews yet. Bought this? Be the first to write one.' : 'No reviews match that star rating.'}</p>}
                     <div className='flex flex-col gap-5'>
-                        {data.map((each,index)=>
+                        {shown.map((each,index)=>
                             <div className='border px-4 rounded-xl py-4' key={index}>
                             <div className="flex sm:items-center flex-col sm:flex-row justify-between  mb-4">
                                 <div className="flex gap-3 flex-col">
@@ -212,6 +240,12 @@ const ReviewSection = ({data,reviewCount,setloading,setdialogType,setselectedRev
                             <p className="font-normal text-lg leading-8 text-gray-500 ">
                                 {each.comment}
                             </p>
+                            {each.reply_text && (
+                              <div className="mt-3 rounded-lg border-l-4 border-primary-500 bg-primary-50 px-4 py-3">
+                                <p className="text-sm font-semibold text-primary-800">Response from the store</p>
+                                <p className="mt-1 whitespace-pre-line text-sm text-gray-700">{each.reply_text}</p>
+                              </div>
+                            )}
                             </div>
                         )}
                         

@@ -10,7 +10,7 @@ import { eraseAccount, issueEmailVerification } from '../lib/account';
 import { PHONE_RE } from '../validators/addressRules';
 import { IMAGE_REF_MESSAGE, isImageRef, removeUploadIfOrphan, uploadHandlers } from '../lib/uploads';
 import { resendEmail } from '../lib/mailer';
-import { SETTINGS, SettingKey, getConfig, hasOverride, setOverride } from '../lib/config';
+import { SETTINGS, SettingKey, TEXT_SETTINGS, TextSettingKey, getConfig, getTextSetting, hasOverride, setOverride } from '../lib/config';
 
 /**
  * Everything else an admin needs to run the shop: storefront content (banners, blog, deals), review moderation,
@@ -172,12 +172,28 @@ router.get('/reviews', checkSchema({
   try {
     const total = (await client.query(`SELECT COUNT(*)::int AS n FROM reviews r JOIN users u ON u.userid = r.userid JOIN products p ON p.productid = r.productid ${w}`, args)).rows[0].n;
     const rows = (await client.query(
-      `SELECT r.reviewid, r.productid, p.title AS product, r.rating, r.title, r.comment, u.username, u.email, r.createdat
+      `SELECT r.reviewid, r.productid, p.title AS product, r.rating, r.title, r.comment, r.reply_text, r.replied_at, u.username, u.email, r.createdat
        FROM reviews r JOIN users u ON u.userid = r.userid JOIN products p ON p.productid = r.productid ${w}
        ORDER BY r.createdat DESC, r.reviewid DESC LIMIT ${limit} OFFSET ${offset}`, args)).rows;
     res.json({ page: page ?? 1, limit, total, reviews: rows });
   } catch (err) { fail(res, err); }
 });
+// One public reply from the store; sending an empty body removes it.
+router.post('/reviews/:id/reply', checkSchema({
+  id: id(), reply: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, isLength: { options: { max: 2000 } } },
+}), async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  const d = matchedData(req);
+  const reply = (d.reply ?? '').toString().trim();
+  try {
+    const r = await client.query(
+      `UPDATE reviews SET reply_text = $2, replied_at = CASE WHEN $2::text IS NULL THEN NULL ELSE now() END, replied_by = $3 WHERE reviewid = $1 RETURNING reviewid, reply_text, replied_at`,
+      [d.id, reply || null, reply ? req.adminId : null]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Review not found' });
+    res.json({ review: r.rows[0] });
+  } catch (err) { fail(res, err); }
+});
+
 router.delete('/reviews/:id', checkSchema({ id: id() }), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
   try {
@@ -262,7 +278,10 @@ router.post('/customers/:id/resend-verification', checkSchema({ id: id() }), asy
 const couponEdit = {
   id: id(),
   description: { in: ['body' as const], optional: true as const, isString: true as const, trim: true as const, isLength: { options: { max: 255 } } },
+  discounttype: { in: ['body' as const], optional: true as const, isIn: { options: [['percentage', 'fixed', 'free_shipping']] } },
   discountpercentage: num(0, 100, true),
+  discountamount: { in: ['body' as const], optional: { options: { values: 'null' as const } }, isFloat: { options: { min: 0, max: 99_999_999 } }, toFloat: true as const },
+  label: { in: ['body' as const], optional: { options: { values: 'falsy' as const } }, isString: true as const, trim: true as const, isLength: { options: { max: 40 } } },
   maxdiscountamount: { in: ['body' as const], optional: { options: { values: 'null' as const } }, isFloat: { options: { min: 0 } }, toFloat: true as const },
   minpurchaseamount: { in: ['body' as const], optional: { options: { values: 'null' as const } }, isFloat: { options: { min: 0 } }, toFloat: true as const },
   validfrom: { in: ['body' as const], optional: { options: { values: 'null' as const } }, isISO8601: true as const },
@@ -278,7 +297,7 @@ router.put('/coupons/:id', checkSchema(couponEdit as any), async (req: Request, 
   // Fields sent as null clear the limit; fields left out stay as they are.
   const sets: string[] = [];
   const args: unknown[] = [d.id];
-  for (const f of ['description', 'discountpercentage', 'maxdiscountamount', 'minpurchaseamount', 'validfrom', 'validuntil', 'usage_limit', 'is_public', 'free_shipping']) {
+  for (const f of ['description', 'discounttype', 'discountpercentage', 'discountamount', 'label', 'maxdiscountamount', 'minpurchaseamount', 'validfrom', 'validuntil', 'usage_limit', 'is_public', 'free_shipping']) {
     if (body[f] === undefined) continue;
     args.push(body[f] === null ? null : d[f]);
     sets.push(`${f} = $${args.length}`);
@@ -380,22 +399,48 @@ const BOUNDS: Record<SettingKey, { min: number; max: number; int?: boolean; null
   deliveryDays: { min: 0, max: 90, int: true },
   commissionPercent: { min: 0, max: 100 },
   fxMarkupPercent: { min: 0, max: 20 },
+  newsletterDoubleOptIn: { min: 0, max: 1, int: true },
+  vendorRegistrationOpen: { min: 0, max: 1, int: true },
+  vendorRequirePlan: { min: 0, max: 1, int: true },
+  affiliateCommissionPercent: { min: 0, max: 100 },
+  affiliateCookieDays: { min: 1, max: 3650, int: true },
+  referralRewardCredit: { min: 0, max: 100_000 },
+  referralFriendCredit: { min: 0, max: 100_000 },
+  referralMinOrder: { min: 0, max: 1_000_000 },
+  storeCreditMaxPercent: { min: 0, max: 100 },
+  maintenanceMode: { min: 0, max: 1, int: true },
+  settlementScheduleDays: { min: 0, max: 365, int: true },
 };
 const settingsView = () => {
   const cfg = getConfig();
-  return Object.fromEntries((Object.keys(SETTINGS) as SettingKey[]).map(k => [k, {
-    value: cfg[k] === Infinity ? null : cfg[k],
-    source: hasOverride(k) ? 'admin' : process.env[SETTINGS[k]] !== undefined && process.env[SETTINGS[k]] !== '' ? 'environment' : 'default',
-  }]));
+  return Object.fromEntries((Object.keys(SETTINGS) as SettingKey[]).map(k => {
+    const v = cfg[k] as unknown;
+    return [k, {
+      // Booleans are edited as 1/0 in the admin form.
+      value: v === Infinity ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v,
+      source: hasOverride(k) ? 'admin' : process.env[SETTINGS[k]] !== undefined && process.env[SETTINGS[k]] !== '' ? 'environment' : 'default',
+    }];
+  }));
 };
-router.get('/settings', (_req, res) => { res.json({ settings: settingsView(), currency: getConfig().currency }); });
+const textView = () => Object.fromEntries((Object.keys(TEXT_SETTINGS) as TextSettingKey[]).map(k => [k, {
+  value: getTextSetting(k),
+  source: hasOverride(k) ? 'admin' : process.env[TEXT_SETTINGS[k]] !== undefined && process.env[TEXT_SETTINGS[k]] !== '' ? 'environment' : 'default',
+}]));
+router.get('/settings', (_req, res) => { res.json({ settings: settingsView(), text: textView(), currency: getConfig().currency }); });
 router.put('/settings', async (req: Request, res: Response) => {
   const body = req.body && typeof req.body === 'object' ? req.body : {};
-  const todo: [SettingKey, string | null][] = [];
+  const todo: [string, string | null][] = [];
   for (const k of Object.keys(body)) {
+    const v = body[k];
+    if (k in TEXT_SETTINGS) {
+      // Free-text settings (the announcement bar). null clears it back to the environment value.
+      if (v === null) { todo.push([k, null]); continue; }
+      if (typeof v !== 'string' || v.length > 500) return res.status(400).json({ error: `${k} must be text up to 500 characters`, fields: [k] });
+      todo.push([k, v.trim()]);
+      continue;
+    }
     if (!(k in SETTINGS)) return res.status(400).json({ error: `Unknown setting "${k}"`, fields: [k] });
     const key = k as SettingKey;
-    const v = body[k];
     const b = BOUNDS[key];
     if (v === null) { todo.push([key, null]); continue; } // back to the environment value
     if (v === '' && b.nullable) { todo.push([key, '']); continue; } // blank = "never" for the free-shipping threshold
@@ -413,7 +458,7 @@ router.put('/settings', async (req: Request, res: Response) => {
       }
     });
     for (const [k, v] of todo) setOverride(k, v);
-    res.json({ settings: settingsView() });
+    res.json({ settings: settingsView(), text: textView() });
   } catch (err) { fail(res, err); }
 });
 

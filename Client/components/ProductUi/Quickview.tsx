@@ -9,6 +9,7 @@ import Link from 'next/link'
 import { useApp } from '@/Helpers/AccountDialog'
 import { cartAddHandler } from '@/app/api/itemLists'
 import userData from '@/controllers/userData'
+import { compareProducts } from '@/app/api/storefront'
 import Stars from './Stars'
 function classNames(...classes:string[]) {
   return classes.filter(Boolean).join(' ')
@@ -68,6 +69,18 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
   const NO_SIZE = {sizeid:0,name:'Default',sizename:'Default',instock:true};
   const [selectedColor, setSelectedColor] = useState(product.colors[0] ?? NO_COLOR);
   const [selectedSize, setSelectedSize] = useState(product.sizes[0] ?? NO_SIZE);
+  // The card data carries no specs; fetch the top few when the dialog opens so shoppers can judge without leaving the list.
+  const [specs, setSpecs] = useState<{ label: string; value: string }[]>([]);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    compareProducts([product.productid]).then(r => {
+      if (!live || r.status !== 200) return;
+      const found = r.data?.products?.[0];
+      setSpecs(((found?.specs ?? []) as { label: string; value: string }[]).slice(0, 6).map(s => ({ label: s.label, value: s.value })));
+    });
+    return () => { live = false; };
+  }, [open, product.productid]);
   const { appState } = useApp();
   const dispatch = useAppDispatch();
   const { grabUserData } = userData();
@@ -164,6 +177,17 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
                             </Link>
                           </div>
                         </div>
+
+                        {specs.length > 0 && (
+                          <dl className="mt-4 grid grid-cols-1 gap-x-4 gap-y-1.5 border-t pt-4 text-sm sm:grid-cols-2">
+                            {specs.map((s, i) => (
+                              <div key={`${s.label}-${i}`} className="flex justify-between gap-3">
+                                <dt className="text-gray-500">{s.label}</dt>
+                                <dd className="max-w-[60%] break-words text-right text-gray-900">{s.value}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        )}
                       </section>
 
                       <section aria-labelledby="options-heading" className="mt-10">

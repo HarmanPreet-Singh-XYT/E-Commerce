@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { allocate, orderCtx, presentLines, presentPricing, type Ctx, type Pricing } from '../../Client/Helpers/allocate';
 
 const eur = (over: Partial<Ctx> = {}): Ctx => ({ code: 'EUR', rate: 0.918, decimals: 2, ...over });
-const base = (n: Partial<Pricing>): Pricing => ({ subtotal: 0, shipping: 0, codFee: 0, tax: 0, discount: 0, giftCard: 0, total: 0, due: 0, ...n });
+const base = (n: Partial<Pricing>): Pricing => ({ subtotal: 0, shipping: 0, codFee: 0, tax: 0, discount: 0, giftCard: 0, storeCredit: 0, pointsDiscount: 0, total: 0, due: 0, ...n });
 const minor = (n: number) => Math.round(n * 100);
 
 describe('showing a checkout in another currency', () => {

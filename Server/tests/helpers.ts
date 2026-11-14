@@ -39,7 +39,8 @@ export const api = {
 /** Wipes everything orders touch so each test starts from a known state. */
 export const resetData = async () => {
   await drainEmails(); // background notifications from the previous test must finish before tables are truncated
-  await db.query(`TRUNCATE orders, checkout_sessions, stripe_events, email_log, cartitems, usercoupons, wishlistitems
+  await db.query(`TRUNCATE orders, checkout_sessions, stripe_events, email_log, cartitems, usercoupons, wishlistitems,
+                  abandoned_checkouts, expenses
                   RESTART IDENTITY CASCADE`);
   await db.query(`DELETE FROM seller_payouts`);
   await db.query(`DELETE FROM products WHERE title LIKE 'TEST %' OR title LIKE 'Copy of TEST %'`);
@@ -50,6 +51,16 @@ export const resetData = async () => {
   await db.query(`DELETE FROM currencies WHERE name LIKE 'TEST %'`);
   await db.query(`UPDATE currencies SET enabled = (code = 'USD'), rate = CASE code WHEN 'USD' THEN 1 WHEN 'EUR' THEN 0.92 WHEN 'JPY' THEN 150 WHEN 'GBP' THEN 0.79 ELSE rate END, source = 'manual'`);
   await db.query(`DELETE FROM settings`);
+  await db.query(`UPDATE loyalty_settings SET spend_per_point = 1, point_value = 0.01, min_redeem = 100, expiry_days = 365,
+                  silver_from = 500, gold_from = 2000, platinum_from = 5000`);
+  await db.query(`DELETE FROM campaign_banners WHERE title LIKE 'TEST %'`);
+  await db.query(`DELETE FROM page_views`);
+  await db.query(`DELETE FROM pos_sales`);
+  await db.query(`DELETE FROM delivery_zones WHERE name LIKE 'TEST %'`);
+  await db.query(`DELETE FROM notification_settings`);
+  await db.query(`DELETE FROM in_app_notifications`);
+  await db.query(`DELETE FROM channel_messages`);
+  await db.query(`DELETE FROM ai_chat_messages`);
   clearOverrides();
   await db.query(`DELETE FROM admin_audit_log`);
   await db.query(`DELETE FROM cart_reminders`);

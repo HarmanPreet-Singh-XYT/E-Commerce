@@ -3,8 +3,8 @@ import axios from 'axios';
 
 export const dynamic = 'force-dynamic';
 
-const MAX = 5 * 1024 * 1024;
-const TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+const MAX = 10 * 1024 * 1024;
+const TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf'];
 
 /** Whether this store offers file uploads at all (the API is the source of truth; see DISABLE_UPLOADS). */
 export async function GET() {
@@ -23,8 +23,8 @@ export async function GET() {
  */
 export async function POST(req: NextRequest) {
   const as = req.nextUrl.searchParams.get('as');
-  // customer = a picture attached to a message to a seller.
-  const path = as === 'seller' ? 'seller/uploads/image' : as === 'customer' ? 'messages/upload' : 'admin/uploads/image';
+  // customer = a picture attached to a message to a seller; applicant = a file attached to a seller application.
+  const path = as === 'seller' ? 'seller/uploads/image' : as === 'customer' ? 'messages/upload' : as === 'applicant' ? 'seller/apply/upload' : as === 'applicant-doc' ? 'seller/apply/upload-document' : 'admin/uploads/image';
   const token = req.cookies.get('sessionhold')?.value;
   if (!token) return NextResponse.json({ error: 'Please sign in again.' }, { status: 401 });
   const type = (req.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
