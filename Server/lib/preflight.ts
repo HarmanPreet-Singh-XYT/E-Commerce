@@ -32,3 +32,13 @@ export const runPreflight = (env: Env = process.env): boolean => {
   if (errors.length) console.error('[config]: refusing to start in production with the settings above. Fix them, or run with NODE_ENV unset for development.');
   return errors.length === 0;
 };
+
+/**
+ * The seed data ships a demo customer whose login is public. In production it is switched off at start-up
+ * (an admin can re-enable it) so no well-known account exists on a live store. KEEP_DEMO_ACCOUNT=true skips this.
+ */
+export const disableSeedDemoAccount = async (db: { query: (sql: string, params?: unknown[]) => Promise<{ rowCount: number | null }> }, env: Env = process.env): Promise<void> => {
+  if (env.NODE_ENV !== 'production' || env.KEEP_DEMO_ACCOUNT === 'true') return;
+  const r = await db.query(`UPDATE users SET disabled_at = now() WHERE email = 'demo@demo.com' AND disabled_at IS NULL`);
+  if (r.rowCount) console.warn('[config]: the seed demo account (demo@demo.com) was switched off. Set KEEP_DEMO_ACCOUNT=true to keep it.');
+};

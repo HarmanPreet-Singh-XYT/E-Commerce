@@ -44,6 +44,34 @@ const emitLine = (level: Level, message: string, fields?: LogFields) => {
   if (level === 'error') console.error(text); else if (level === 'warn') console.warn(text); else console.log(text);
 };
 
+// ------------------------------------------------------------------ alerts
+
+const alertSeen = new Map<string, number>();
+const ALERT_EVERY_MS = 5 * 60 * 1000;
+
+/**
+ * Posts a short message to ALERT_WEBHOOK_URL (a Slack, Discord or any JSON webhook that accepts
+ * {text}). The same message is sent at most once per 5 minutes so an error loop can't flood the
+ * channel, and a failing webhook never throws into the request that triggered it.
+ */
+export const sendAlert = async (message: string): Promise<void> => {
+  const url = process.env.ALERT_WEBHOOK_URL;
+  if (!url) return;
+  const key = message.slice(0, 200);
+  const now = Date.now();
+  if (now - (alertSeen.get(key) ?? 0) < ALERT_EVERY_MS) return;
+  if (alertSeen.size > 200) alertSeen.clear();
+  alertSeen.set(key, now);
+  try {
+    await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: `[${process.env.STORE_NAME || 'store'}] ${message}`.slice(0, 1500) }),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch { /* an alert that cannot be delivered is already in the log */ }
+};
+
 export const log = {
   debug: (msg: string, fields?: LogFields) => emitLine('debug', msg, fields),
   info: (msg: string, fields?: LogFields) => emitLine('info', msg, fields),
@@ -51,6 +79,7 @@ export const log = {
   error: (msg: string, err?: unknown, fields?: LogFields) => {
     const detail = err instanceof Error ? { error: err.message, stack: err.stack } : err !== undefined ? { error: String(err) } : {};
     emitLine('error', msg, { ...detail, ...(fields ?? {}) });
+    void sendAlert(`${msg}${err instanceof Error ? `: ${err.message}` : ''}`);
   },
 };
 

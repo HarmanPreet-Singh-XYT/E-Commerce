@@ -68,6 +68,8 @@ services:
       NEXT_PUBLIC_DOMAIN: ${NEXT_PUBLIC_DOMAIN:-}
       CART_REMINDERS: ${CART_REMINDERS:-true}
       TRUST_PROXY: ${TRUST_PROXY:-}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      KEEP_DEMO_ACCOUNT: ${KEEP_DEMO_ACCOUNT:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       UPLOAD_DIR: /app/uploads
       DISABLE_UPLOADS: ${DISABLE_UPLOADS:-}
@@ -106,20 +108,25 @@ services:
       timeout: 5s
       retries: 10
 
-  # Daily database dump into the `backups` volume (newest 14 kept). Copy that volume off this machine too.
+  # Database dump (and the uploads volume) every BACKUP_INTERVAL_HOURS (default 6) into the `backups` volume, newest 14 kept.
+  # Set BACKUP_COPY_CMD to ship each file off this machine, e.g. "aws s3 cp \"$$1\" s3://my-bucket/backups/" (see Server/scripts/backup.sh).
   backup:
     restart: unless-stopped
     image: postgres:17-alpine
-    entrypoint: ["/bin/sh", "-c", "while true; do /backup.sh /backups; sleep 86400; done"]
+    entrypoint: ["/bin/sh", "-c", "while true; do /backup.sh /backups || echo "BACKUP FAILED"; sleep $$((3600 * $${BACKUP_INTERVAL_HOURS:-6})); done"]
     environment:
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
       DB_PASS: ${DB_PASS}
       DB_NAME: ${DB_NAME}
+      BACKUP_COPY_CMD: ${BACKUP_COPY_CMD:-}
+      BACKUP_ALERT_URL: ${ALERT_WEBHOOK_URL:-}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-6}
     volumes:
       - ./Server/scripts/backup.sh:/backup.sh:ro
       - backups:/backups
+      - uploads:/uploads:ro
     depends_on:
       db:
         condition: service_healthy
