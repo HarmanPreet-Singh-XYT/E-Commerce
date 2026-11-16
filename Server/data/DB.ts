@@ -7,10 +7,14 @@ const client = new Pool({
   host: process.env.DB_HOST || '',
   port: parseInt(process.env.DB_PORT || '5432', 10),
   database: process.env.DB_NAME || '',
-  max: 10,                // maximum pool size
+  max: Number(process.env.DB_POOL_MAX) || 20,                       // maximum pool size
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 2000,
+  connectionTimeoutMillis: Number(process.env.DB_CONNECT_TIMEOUT_MS) || 5000, // how long a request waits for a free connection
+  statement_timeout: Number(process.env.DB_STATEMENT_TIMEOUT_MS) || 60000,    // no single query may run forever
 });
+
+// An idle pooled connection can die (DB restart, failover). Without a listener Node treats that as fatal.
+client.on('error', err => console.error('[db]: idle client error', err.message));
 
 const connectDB = async () => {
   const maxRetries = 10;

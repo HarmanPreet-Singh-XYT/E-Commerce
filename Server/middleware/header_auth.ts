@@ -23,6 +23,8 @@ function authenticateToken(req: Request, res: Response, next: NextFunction) {
     if (/^\/api\/v1\//.test(req.path)) return next();
     // API documentation is not sensitive, and a developer needs it before they have a key.
     if (req.path === '/api/openapi.json') return next();
+    // Telegram and Meta call these directly and cannot send our secret: each route checks its own secret path or signature.
+    if (/^\/api\/channels\/(telegram|meta)\//.test(req.path)) return next();
 
     const secret = req.headers['x-api-secret'];
 

@@ -29,7 +29,7 @@ const Category = () => {
                         <a href={each.link} className='text-silver hover:text-primary-700' key={index}>{each.title}</a>
                     )}
                 </div>
-                <a href={each.imgRedirectLink}><img height={80} width={300} className='rounded-lg' src={each.imgLink}/></a>
+                <a href={each.imgRedirectLink}><img height={80} width={300} className='rounded-lg' src={each.imgLink} alt={each.title ?? ''}/></a>
             </div>
         )}
     </div>

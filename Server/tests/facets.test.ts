@@ -9,6 +9,7 @@ import { bandBounds, buildFacets, filterSql, readFilters } from '../lib/facets';
  * by colour or size and could not see what a choice would leave.
  */
 let cat: number | null = null;
+let catName = '';
 
 /**
  * A category of its own per test, so facets describe only the products the test made and
@@ -19,6 +20,7 @@ const categoryId = async (name: string) => {
   const row = (await db.query(
     `INSERT INTO categories (name, slug, maincategory) VALUES ($1, $2, 'TEST') RETURNING categoryid`,
     [unique.slice(0, 50), unique.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 100)])).rows[0];
+  catName = unique;
   return row?.categoryid as number ?? null;
 };
 
@@ -139,7 +141,7 @@ describe('facets', () => {
 
   it('accepts a category by name, and 404s an unknown one', async () => {
     if (!cat) return;
-    const ok = await api.get('/api/facets?category=TEST%20Facet%20Category');
+    const ok = await api.get(`/api/facets?category=${encodeURIComponent(catName)}`);
     expect(ok.status).toBe(200);
     expect((await api.get('/api/facets?category=No%20Such%20Category')).status).toBe(404);
   });

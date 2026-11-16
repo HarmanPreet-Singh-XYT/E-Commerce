@@ -1,6 +1,6 @@
 import express, { Request, Response } from 'express';
 import { checkSchema, matchedData, validationResult } from 'express-validator';
-import { confirmEmail, deleteAccount, exportAccount, issueEmailVerification } from '../lib/account';
+import { confirmEmail, deleteAccount, exportAccount, issueEmailVerification, sendDeletionCode } from '../lib/account';
 import { toHttp } from '../lib/errors';
 import { client } from '../data/DB';
 import { keyedLimiter } from '../middleware/rateLimit';
@@ -52,10 +52,21 @@ router.post('/user/export', async (req: Request, res: Response) => {
   } catch (err) { fail(res, err); }
 });
 
-router.post('/user/delete-account', deleteLimiter, checkSchema({ password: { in: ['body'], isString: true, notEmpty: true, isLength: { options: { max: 128 } } } }), async (req: Request, res: Response) => {
-  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Password is required' });
+router.post('/user/delete-account/code', deleteLimiter, async (req: Request, res: Response) => {
   try {
-    await deleteAccount(req.userId as number, matchedData(req).password);
+    await sendDeletionCode(req.userId as number);
+    res.status(200).json({ message: 'We emailed you a code.' });
+  } catch (err) { fail(res, err); }
+});
+
+router.post('/user/delete-account', deleteLimiter, checkSchema({
+  password: { in: ['body'], optional: true, isString: true, notEmpty: true, isLength: { options: { max: 128 } } },
+  otp: { in: ['body'], optional: true, isString: true, isLength: { options: { min: 6, max: 6 } } },
+}), async (req: Request, res: Response) => {
+  const d = matchedData(req);
+  if (!validationResult(req).isEmpty() || (!d.password && !d.otp)) return res.status(400).json({ error: 'Password is required' });
+  try {
+    await deleteAccount(req.userId as number, { password: d.password, otp: d.otp });
     res.status(200).json({ message: 'Account deleted' });
   } catch (err) { fail(res, err); }
 });

@@ -161,6 +161,10 @@ describe('notifications, AI and social inbox', () => {
     process.env.TELEGRAM_WEBHOOK_SECRET = 'test-secret';
     try {
       expect((await api.post('/api/channels/telegram/wrong', { message: { message_id: 1, chat: { id: 7 }, text: 'hi' } })).status).toBe(404);
+      // Telegram itself cannot send x-api-secret: the secret in the URL is its only credential.
+      const direct = await request(app).post('/api/channels/telegram/test-secret').send({ message: { message_id: 41, chat: { id: 7 }, text: 'direct' } });
+      expect(direct.status).toBe(200);
+      expect((await request(app).post('/api/channels/telegram/wrong').send({ message: { message_id: 1, chat: { id: 7 }, text: 'hi' } })).status).toBe(404);
       const ok = await api.post('/api/channels/telegram/test-secret', {
         message: { message_id: 42, chat: { id: 7 }, from: { first_name: 'Ada' }, text: 'Where is my order?' },
       });

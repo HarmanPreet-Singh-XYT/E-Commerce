@@ -49,6 +49,7 @@ export const prune = async (): Promise<void> => {
   // Replay protection only needs to outlive Stripe's retry window (3 days).
   await client.query(`DELETE FROM stripe_events WHERE processed_at < now() - interval '30 days'`);
   await client.query(`DELETE FROM admin_audit_log WHERE createdat < now() - interval '2 years'`);
+  await client.query(`DELETE FROM ai_chat_messages WHERE createdat < now() - interval '90 days'`);
   await pruneAnalytics();
 };
 
@@ -99,4 +100,13 @@ export const runHousekeeping = async (): Promise<void> => {
   } catch (err) {
     console.error('[housekeeping] failed', err);
   }
+};
+
+/** One instance runs the job at a time: others skip the tick, and a slow run is never overlapped by the next. */
+export const runHousekeepingLocked = async (): Promise<void> => {
+  const conn = await client.connect();
+  try {
+    if (!(await conn.query('SELECT pg_try_advisory_lock(727402) AS ok')).rows[0].ok) return;
+    try { await runHousekeeping(); } finally { await conn.query('SELECT pg_advisory_unlock(727402)').catch(() => {}); }
+  } finally { conn.release(); }
 };

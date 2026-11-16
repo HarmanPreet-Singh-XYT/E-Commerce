@@ -19,8 +19,13 @@ describe('start-up checks', () => {
     expect(r.warnings.some(w => w.includes('JWT_ENCRYPTION_KEY'))).toBe(true);
   });
   it('warns about features that will quietly not work', () => {
-    const r = preflight({ ...good, STRIPE_WEBHOOK_SECRET: undefined, SMTP_HOST: undefined });
+    const r = preflight({ ...good, SMTP_HOST: undefined });
     expect(r.errors).toEqual([]);
-    expect(r.warnings).toHaveLength(2);
+    expect(r.warnings).toHaveLength(1);
+  });
+  it('blocks production without the Stripe webhook secret or the storefront origin', () => {
+    expect(preflight({ ...good, STRIPE_WEBHOOK_SECRET: undefined }).errors).toHaveLength(1);
+    expect(preflight({ ...good, FRONTEND_SERVER_ORIGIN: undefined }).errors).toHaveLength(1);
+    expect(preflight({ ...good, NODE_ENV: undefined, STRIPE_WEBHOOK_SECRET: undefined }).errors).toEqual([]);
   });
 });

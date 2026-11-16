@@ -338,18 +338,18 @@ const ProductPage = () => {
                 <img className='border rounded-xl w-full lg:w-[600px] lg:h-[600px] hover-zoom' {...imgProps(selectedImage.imgLink || data.imglink, '(min-width:1024px) 600px, 90vw', { eager: true })} alt={selectedImage.imgAlt || data.imgalt}/>
                 <div className='flex gap-5 justify-center'>
                 {data.imgcollection.map((each, index) => (
-                    <img 
-                        key={index}
+                    <button type='button' key={index} aria-label={`Show picture ${index + 1}`} className='p-0 border-0 bg-transparent' onClick={() => {
+                            const imageDetails = { imgLink: each.imglink, imgAlt: each.imgalt };
+                            setselectedImage(imageDetails);
+                        }}>
+                    <img
                         {...imgProps(each.imglink, '75px')}
                         alt={each.imgalt}
                         height={75}
                         width={75}
                         className="rounded-md border hover:shadow-sm mb-6"
-                        onClick={() => {
-                            const imageDetails = { imgLink: each.imglink, imgAlt: each.imgalt };
-                            setselectedImage(imageDetails);
-                        }}
                     />
+                    </button>
                 ))}
                 </div>
             </div>

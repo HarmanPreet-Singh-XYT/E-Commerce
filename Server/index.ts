@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { createApp } from './app';
 import { connectDB } from './data/DB';
 import { drainEmails } from './lib/mailer';
-import { runHousekeeping } from './lib/housekeeping';
+import { runHousekeepingLocked } from './lib/housekeeping';
 import { migrate } from './scripts/migrate';
 import { loadSettings } from './lib/config';
 import { getStorage } from './lib/storage';
@@ -13,6 +13,9 @@ import { ensureBaseCurrency } from './lib/currency';
 import { redisDescribe, closeRedis } from './lib/redis';
 
 const port = process.env.PORT || 3500;
+
+process.on('unhandledRejection', reason => console.error('[process]: unhandled rejection', reason));
+process.on('uncaughtException', err => { console.error('[process]: uncaught exception', err); process.exit(1); });
 
 const startServer = async () => {
   if (!runPreflight()) process.exit(1);
@@ -36,7 +39,7 @@ const startServer = async () => {
     console.log(`[server]: Server is running at Port ${port}`);
   });
   // Hourly: prune stale rows and send abandoned-cart reminders. Not in test runs.
-  const timer = setInterval(runHousekeeping, 60 * 60 * 1000);
+  const timer = setInterval(() => { void runHousekeepingLocked(); }, 60 * 60 * 1000);
   timer.unref();
   const shutdown = () => server.close(() => { clearInterval(timer); void drainEmails().then(closeRedis).finally(() => process.exit(0)); });
   process.on('SIGTERM', shutdown);

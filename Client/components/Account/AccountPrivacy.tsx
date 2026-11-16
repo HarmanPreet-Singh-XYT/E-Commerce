@@ -1,13 +1,14 @@
 "use client"
 import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { deleteAccountHandler, emailStatusHandler, exportMyDataHandler, resendVerificationHandler, setPromotionalHandler } from '@/app/api/userUpdate'
+import { deleteAccountHandler, sendDeletionCodeHandler, emailStatusHandler, exportMyDataHandler, resendVerificationHandler, setPromotionalHandler } from '@/app/api/userUpdate'
 
 /** Email confirmation status, "download my data" and "delete my account". */
 const AccountPrivacy = () => {
   const router = useRouter();
   const [verified, setVerified] = useState<boolean | null>(null);
   const [promo, setPromo] = useState<boolean | null>(null);
+  const [useCode, setUseCode] = useState(false);
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [password, setPassword] = useState('');
@@ -33,10 +34,17 @@ const AccountPrivacy = () => {
     } else setMsg({ kind: 'error', text: 'Could not export your data.' });
     setBusy(false);
   };
+  const sendCode = async () => {
+    setBusy(true); setMsg(null);
+    const r = await sendDeletionCodeHandler();
+    if (r.status === 200) { setUseCode(true); setPassword(''); setMsg({ kind: 'ok', text: 'We emailed you a 6-digit code. It works for 5 minutes.' }); }
+    else setMsg({ kind: 'error', text: r.status === 429 ? 'Too many requests. Please try again in a while.' : 'Could not send the code.' });
+    setBusy(false);
+  };
   const remove = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true); setMsg(null);
-    const r = await deleteAccountHandler(password);
+    const r = await deleteAccountHandler(password, useCode ? 'otp' : 'password');
     if (r.status === 200) { router.push('/signed-out'); return; }
     setMsg({ kind: 'error', text: (r as any).data?.error ?? 'Could not delete your account.' });
     setBusy(false);
@@ -77,11 +85,12 @@ const AccountPrivacy = () => {
         {!confirming
           ? <button onClick={() => setConfirming(true)} className="border-[1.5px] border-red-500 text-red-600 hover:bg-red-600 hover:text-white transition-colors duration-300 py-2 px-6 rounded-xl">Delete my account</button>
           : <form onSubmit={remove} className="flex flex-col gap-3 max-w-sm">
-              <label htmlFor="delete-password" className="text-sm font-medium">Enter your password to confirm</label>
-              <input id="delete-password" required type="password" autoComplete="current-password" maxLength={128} value={password} onChange={e => setPassword(e.target.value)} className="border rounded-lg p-2" />
+              <label htmlFor="delete-password" className="text-sm font-medium">{useCode ? 'Enter the 6-digit code we emailed you' : 'Enter your password to confirm'}</label>
+              <input id="delete-password" required type={useCode ? 'text' : 'password'} inputMode={useCode ? 'numeric' : undefined} autoComplete={useCode ? 'one-time-code' : 'current-password'} maxLength={useCode ? 6 : 128} value={password} onChange={e => setPassword(e.target.value)} className="border rounded-lg p-2" />
+              {!useCode && <button type="button" disabled={busy} onClick={sendCode} className="text-left text-sm underline disabled:opacity-50">Signed up with Google, or no password? Email me a code instead</button>}
               <div className="flex gap-3">
                 <button disabled={busy || !password} className="bg-red-600 text-white py-2 px-6 rounded-xl disabled:opacity-50">Permanently delete</button>
-                <button type="button" onClick={() => { setConfirming(false); setPassword(''); }} className="py-2 px-6 rounded-xl border-[1.5px]">Cancel</button>
+                <button type="button" onClick={() => { setConfirming(false); setPassword(''); setUseCode(false); }} className="py-2 px-6 rounded-xl border-[1.5px]">Cancel</button>
               </div>
             </form>}
       </div>

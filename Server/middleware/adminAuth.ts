@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { client } from '../data/DB';
 import { tokenFrom, verifyToken } from '../lib/auth';
+import { clientIp } from './rateLimit';
 
 declare module 'express-serve-static-core' {
   interface Request {
@@ -66,13 +67,23 @@ const requireAdmin = async (req: Request, res: Response, next: NextFunction) => 
   }
 };
 
+const SENSITIVE_KEY = /pass|token|secret|code|otp|payout|iban|account_?number|card|authorization|api_?key/i;
+/** A copy of a request body that is safe to keep: secret-looking fields blanked, long text cut short. */
+export const redactBody = (value: unknown, depth = 0): unknown => {
+  if (typeof value === 'string') return value.length > 500 ? `${value.slice(0, 500)}…` : value;
+  if (value === null || typeof value !== 'object') return value;
+  if (depth > 4) return '[nested]';
+  if (Array.isArray(value)) return value.slice(0, 50).map(v => redactBody(v, depth + 1));
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, SENSITIVE_KEY.test(k) ? '[redacted]' : redactBody(v, depth + 1)]));
+};
+
 /** Records every state-changing admin request (who, what, outcome) for after-the-fact accountability. */
 export const auditAdmin = (req: Request, res: Response, next: NextFunction) => {
   if (req.method === 'GET' || req.method === 'HEAD') return next();
   res.on('finish', () => {
     client.query(
       `INSERT INTO admin_audit_log (admin_id, method, path, status, body, ip) VALUES ($1,$2,$3,$4,$5,$6)`,
-      [req.adminId ?? null, req.method, req.baseUrl + req.path, res.statusCode, JSON.stringify(req.body ?? {}), req.ip ?? null],
+      [req.adminId ?? null, req.method, req.baseUrl + req.path, res.statusCode, JSON.stringify(redactBody(req.body ?? {})), clientIp(req)],
     ).catch(err => console.error('admin audit write failed', err));
   });
   next();

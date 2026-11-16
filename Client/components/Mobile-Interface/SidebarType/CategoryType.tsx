@@ -19,7 +19,7 @@ const CategoryType = () => {
                     <div key={index}>
                     <div onClick={()=>handleToggle(index)} className='flex items-center justify-between mr-5 cursor-pointer'>
                         <div className='mt-2 pb-2 tracking-wider flex items-center gap-2'>
-                            <img width={20} src={each.imgLink}/>
+                            <img width={20} src={each.imgLink} alt=''/>
                             <p className='text-gray-500 tracking-[1px]'>{each.title}</p>
                         </div>
                         <div>

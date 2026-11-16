@@ -91,7 +91,7 @@ const Signup = () => {
                                 </button>
                                 <button className='px-6 py-3 border border-gray-200 rounded-lg text-sm font-medium transition-colors duration-150 hover:bg-gray-700 hover:text-white'>
                                     <div className='flex items-center justify-center gap-2'>
-                                        <img width={20} height={5} src='/assets/logo-Meta.png'/>Meta
+                                        <img width={20} height={5} src='/assets/logo-Meta.png' alt=''/>Meta
                                     </div>
                                 </button>
                             </div> */}
@@ -138,6 +138,7 @@ const Signup = () => {
                                         <div className="flex items-center h-5">
                                             <Checkbox
                                                 checked={appState.agreement}
+                                                aria-labelledby="agreement-label"
                                                 onChange={toggleAgreement}
                                                 className="group block size-5 rounded-sm border bg-white data-checked:bg-primary-600 data-disabled:cursor-not-allowed data-disabled:opacity-50 data-checked:data-disabled:bg-gray-500"
                                                 >
@@ -146,14 +147,15 @@ const Signup = () => {
                                                 </svg>
                                             </Checkbox>
                                         </div>
-                                        <div onClick={()=>toggleAgreement()} className="ml-3 text-sm font-medium">
-                                            <label className="text-gray-500">By signing up, you are creating a H-Comm account, and you agree to H-Comm <a className='text-primary-700 font-medium' href='/policy/terms&conditions'>Terms & Conditions</a> and <a className='text-primary-700 font-medium' href='/policy/privacypolicy'>Privacy Policy.</a></label>
+                                        <div onClick={(e)=>{ if ((e.target as HTMLElement).closest('a')) return; toggleAgreement(); }} className="ml-3 text-sm font-medium">
+                                            <label id="agreement-label" className="text-gray-500">By signing up, you are creating a H-Comm account, and you agree to H-Comm <a className='text-primary-700 font-medium' href='/policy/terms&conditions'>Terms & Conditions</a> and <a className='text-primary-700 font-medium' href='/policy/privacypolicy'>Privacy Policy.</a></label>
                                         </div>
                                     </div>
                                     <div className="flex items-start">
                                         <div className="flex items-center h-5">
                                         <Checkbox
                                             checked={updates}
+                                            aria-labelledby="updates-label"
                                             onChange={setUpdates}
                                             className="group block size-5 rounded-sm border bg-white data-checked:bg-primary-600 data-disabled:cursor-not-allowed data-disabled:opacity-50 data-checked:data-disabled:bg-gray-500"
                                             >
@@ -163,7 +165,7 @@ const Signup = () => {
                                         </Checkbox>
                                         </div>
                                         <div onClick={()=>setUpdates(!updates)} className="ml-3 text-sm font-medium">
-                                            <label className="text-gray-500">Email me about product updates and resources.</label>
+                                            <label id="updates-label" className="text-gray-500">Email me about product updates and resources.</label>
                                         </div>
                                     </div>
                                 </div>

@@ -1,11 +1,11 @@
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import { deleteStripeCustomer } from './savedCards';
 import bcrypt from 'bcrypt';
 import { Pool, PoolClient } from 'pg';
 import { client, withTransaction } from '../data/DB';
 import { CheckoutError } from './errors';
 import { passwordMatches } from './auth';
-import { sendAccountDeleted, sendVerificationEmail } from './mailer';
+import { sendAccountDeleted, sendOtpEmail, sendVerificationEmail } from './mailer';
 
 type Db = Pool | PoolClient;
 
@@ -65,10 +65,30 @@ export const exportAccount = async (userid: number) => {
  * attributed to "Deleted user", so product ratings don't silently change. Refuses while an order is
  * still in flight, so nothing is lost mid-delivery.
  */
-export const deleteAccount = async (userid: number, password: string): Promise<void> => {
-  const u = (await client.query(`SELECT password FROM users WHERE userid = $1 AND deleted_at IS NULL`, [userid])).rows[0];
-  if (!u || !(await passwordMatches(password, u.password))) throw new CheckoutError('FORBIDDEN', 'Password is incorrect');
+export const deleteAccount = async (userid: number, proof: { password?: string; otp?: string }): Promise<void> => {
+  const u = (await client.query(`SELECT password, otp, otp_attempts FROM users WHERE userid = $1 AND deleted_at IS NULL`, [userid])).rows[0];
+  if (!u) throw new CheckoutError('FORBIDDEN', 'Password is incorrect');
+  if (proof.otp) {
+    // Accounts created with Google have no password of their own, so a code emailed to them proves it is them.
+    const [code, expiry] = String(u.otp ?? '').split(':');
+    const given = Buffer.from(proof.otp);
+    const ok = !!code && u.otp_attempts < 5 && code.length === given.length && timingSafeEqual(Buffer.from(code), given) && Date.now() <= Number(expiry);
+    if (!ok) {
+      await client.query(`UPDATE users SET otp_attempts = otp_attempts + 1 WHERE userid = $1`, [userid]);
+      throw new CheckoutError('FORBIDDEN', 'That code is incorrect or has expired');
+    }
+    await client.query(`UPDATE users SET otp = NULL, otp_attempts = 0 WHERE userid = $1`, [userid]);
+  } else if (!proof.password || !(await passwordMatches(proof.password, u.password))) throw new CheckoutError('FORBIDDEN', 'Password is incorrect');
   await eraseAccount(userid);
+};
+
+/** Emails the signed-in customer a six-digit code (valid 5 minutes) that can stand in for the password when deleting the account. */
+export const sendDeletionCode = async (userid: number): Promise<void> => {
+  const u = (await client.query(`SELECT email, username FROM users WHERE userid = $1 AND deleted_at IS NULL AND NOT is_guest`, [userid])).rows[0];
+  if (!u) throw new CheckoutError('NOT_FOUND', 'Account not found');
+  const code = Array.from({ length: 6 }, () => randomInt(0, 10)).join('');
+  await client.query(`UPDATE users SET otp = $2, otp_attempts = 0 WHERE userid = $1`, [userid, `${code}:${Date.now() + 5 * 60 * 1000}`]);
+  await sendOtpEmail(u.email, u.username, code);
 };
 
 /** The erasure itself, shared by the customer's own request (after a password check) and an admin acting on their behalf. */

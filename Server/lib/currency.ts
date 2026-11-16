@@ -89,13 +89,16 @@ const DEFAULT_RATES_URL = 'https://api.frankfurter.dev/v1/latest?base={BASE}';
  */
 export const refreshRates = async (fetchFn: typeof fetch = fetch): Promise<{ updated: number; codes: string[] }> => {
   const url = (process.env.FX_RATES_URL || DEFAULT_RATES_URL).replace('{BASE}', baseCode());
-  const res = await fetchFn(url, { headers: { Accept: 'application/json' } });
+  const res = await fetchFn(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new CheckoutError('INVALID_STATE', `The rates service answered ${res.status}.`);
   const body = (await res.json()) as { rates?: Record<string, number> };
   if (!body?.rates || typeof body.rates !== 'object') throw new CheckoutError('INVALID_STATE', 'The rates service sent something unexpected.');
   const codes: string[] = [];
   for (const [code, rate] of Object.entries(body.rates)) {
     if (!/^[A-Z]{3}$/.test(code) || code === baseCode() || !(typeof rate === 'number' && rate > 0 && Number.isFinite(rate))) continue;
+    // A rate that jumps by more than 25% in one refresh is far more likely a bad feed than a real move: keep the old one.
+    const prev = Number((await client.query(`SELECT rate FROM currencies WHERE code = $1`, [code])).rows[0]?.rate);
+    if (prev > 0 && Math.abs(rate - prev) / prev > 0.25) { console.error(`[currency]: ignored a suspicious ${code} rate (${prev} -> ${rate})`); continue; }
     const r = await client.query(`UPDATE currencies SET rate = $2, updated_at = now(), source = 'auto' WHERE code = $1`, [code, rate]);
     if (r.rowCount) codes.push(code);
   }

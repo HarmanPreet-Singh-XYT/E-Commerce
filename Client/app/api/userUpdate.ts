@@ -115,9 +115,20 @@ export async function exportMyDataHandler() {
   }
 }
 
-export async function deleteAccountHandler(password: string) {
+export async function sendDeletionCodeHandler() {
   try {
-    const response = await (await userClient()).post(`/api/user/delete-account`, { password });
+    const response = await (await userClient()).post(`/api/user/delete-account/code`, {});
+    return { status: response.status };
+  } catch (error: any) {
+    if (error.response) return { status: error.response.status, data: error.response.data };
+    return { status: 500, error: 'Internal Server Error' };
+  }
+}
+
+/** `proof` is the password, or the six-digit emailed code for accounts that have no password (Google sign-in). */
+export async function deleteAccountHandler(proof: string, kind: 'password' | 'otp' = 'password') {
+  try {
+    const response = await (await userClient()).post(`/api/user/delete-account`, kind === 'otp' ? { otp: proof } : { password: proof });
     // The account (and so the session) is gone: drop the cookie too.
     (await cookies()).delete('sessionhold');
     return { status: response.status };

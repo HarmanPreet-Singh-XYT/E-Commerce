@@ -1,4 +1,8 @@
 import { randomBytes } from 'crypto';
+import { lookup as lookupAll } from 'dns/promises';
+import { lookup as lookupCb, LookupAddress } from 'dns';
+import http from 'http';
+import https from 'https';
 import { Pool, PoolClient } from 'pg';
 import { client } from '../data/DB';
 import { hashSecret, signPayload } from './apiKeys';
@@ -41,11 +45,28 @@ const endpointWants = (events: string, event: WebhookEvent): boolean => {
   return list.includes('*') || list.includes(event);
 };
 
+/** Loopback, link-local (cloud metadata) and private-range hosts, by name or literal address. */
+const isInternalHost = (host: string): boolean => {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.internal') || h.endsWith('.local')) return true;
+  if (h === '::1' || h === '::' || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h) || h.startsWith('::ffff:')) return true;
+  const m = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+};
+
+/** At delivery time: a public-looking name must not resolve to an internal address (DNS pointing at 127.0.0.1 or cloud metadata). */
+const resolvesInternally = async (raw: string): Promise<boolean> => {
+  const host = new URL(raw).hostname.replace(/^\[|\]$/g, '');
+  try { return (await lookupAll(host, { all: true })).some(a => isInternalHost(a.address)); } catch { return false; /* unresolvable: the fetch will fail on its own */ }
+};
+
 /** Refuses anything that isn't a plain http(s) URL, so a webhook can't be pointed at a local file or socket. */
 export const isDeliverableUrl = (raw: string): boolean => {
   try {
     const u = new URL(raw);
-    return (u.protocol === 'https:' || u.protocol === 'http:') && !!u.hostname;
+    return (u.protocol === 'https:' || u.protocol === 'http:') && !!u.hostname && !isInternalHost(u.hostname);
   } catch {
     return false;
   }
@@ -89,6 +110,33 @@ export const emit = (event: WebhookEvent, data: Record<string, unknown>): void =
   void enqueue(client, event, data).catch(err => console.error(`[webhooks]: could not queue ${event}:`, (err as Error).message));
 };
 
+
+/**
+ * POSTs without following redirects. The address is checked at connect time, in the very lookup the socket uses,
+ * so a DNS answer that changes between a pre-check and the request (DNS rebinding) cannot reach an internal host.
+ */
+const post = (rawUrl: string, headers: Record<string, string>, body: string, signal: AbortSignal): Promise<{ ok: boolean; status: number }> =>
+  new Promise((resolve, reject) => {
+    const u = new URL(rawUrl);
+    const req = (u.protocol === 'https:' ? https : http).request(u, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Length': Buffer.byteLength(body) },
+      signal,
+      lookup: (hostname, opts, cb) => lookupCb(hostname, { ...opts, all: true }, (err, addrs) => {
+        const list = (addrs ?? []) as LookupAddress[];
+        if (err) return cb(err, '', 4);
+        if (list.some(a => isInternalHost(a.address))) return cb(Object.assign(new Error('The endpoint resolves to an internal address'), { code: 'EINTERNAL' }) as NodeJS.ErrnoException, '', 4);
+        if ((opts as { all?: boolean }).all) return (cb as unknown as (e: null, a: LookupAddress[]) => void)(null, list);
+        cb(null, list[0].address, list[0].family);
+      }),
+    }, res => { res.resume(); resolve({ ok: (res.statusCode ?? 0) >= 200 && (res.statusCode ?? 0) < 300, status: res.statusCode ?? 0 }); });
+    req.on('error', reject);
+    req.end(body);
+  });
+
+/** The HTTP sender, swappable so tests don't touch the network. */
+export const transport = { post };
+
 const MAX_ATTEMPTS = 8;
 const TIMEOUT_MS = 10_000;
 
@@ -105,23 +153,20 @@ const one = async (delivery: any): Promise<'delivered' | 'failed' | 'abandoned'>
   const signature = signPayload(endpoint.secret_hash, body);
   const eventId = (() => { try { return JSON.parse(body).id as string; } catch { return ''; } })();
 
+  if (await resolvesInternally(endpoint.url)) return await fail(delivery, 'The endpoint resolves to an internal address', null);
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(endpoint.url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': 'Store-Webhooks/1',
-        // Same shape as Stripe's, because every integration already knows how to check it.
-        'X-Webhook-Signature': `sha256=${signature}`,
-        'X-Webhook-Id': eventId,
-        'X-Webhook-Event': delivery.event,
-        'X-Webhook-Attempt': String((delivery.attempts ?? 0) + 1),
-      },
-      body,
-      signal: controller.signal,
-    });
+    const res = await transport.post(endpoint.url, {
+      'Content-Type': 'application/json',
+      'User-Agent': 'Store-Webhooks/1',
+      // Same shape as Stripe's, because every integration already knows how to check it.
+      'X-Webhook-Signature': `sha256=${signature}`,
+      'X-Webhook-Id': eventId,
+      'X-Webhook-Event': delivery.event,
+      'X-Webhook-Attempt': String((delivery.attempts ?? 0) + 1),
+    }, body, controller.signal);
     if (res.ok) {
       await client.query(
         `UPDATE webhook_deliveries SET status = 'delivered', attempts = attempts + 1, response_code = $2,

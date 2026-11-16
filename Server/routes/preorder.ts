@@ -23,11 +23,12 @@ router.post('/user/orders/:id/pay-balance', checkSchema({ id }), async (req: Req
     if (['Cancelled', 'Failed', 'Refunded'].includes(o.orderstatus)) return res.status(409).json({ error: 'This order is closed' });
     const amount = toCents(Number(o.balance_due));
     if (amount < 50) return res.status(400).json({ error: 'The balance is below the minimum card charge' });
+    // The same amount for the same order returns the same intent, so a double click or a second tab cannot create two payable intents.
     const intent = await getStripe().paymentIntents.create({
       amount, currency: getConfig().currency,
       automatic_payment_methods: { enabled: true },
       metadata: { orderid: String(orderid), purpose: 'balance' },
-    });
+    }, { idempotencyKey: `balance-${orderid}-${amount}` });
     await client.query(`UPDATE orders SET balance_payment_intent = $2 WHERE orderid = $1`, [orderid, intent.id]);
     res.json({ clientSecret: intent.client_secret, amount: Number(o.balance_due), currency: getConfig().currency });
   } catch (err) {

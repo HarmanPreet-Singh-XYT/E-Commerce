@@ -1,4 +1,5 @@
 import express, { Request, Response } from 'express';
+import { clientIp } from '../middleware/rateLimit';
 import { botGuard } from '../lib/botguard';
 import { client } from '../data/DB';
 import { randomBytes } from 'crypto';
@@ -35,7 +36,7 @@ router.post('/user/signup/:promotional',botGuard,signUpSchema, async (req: Reque
     }
     const {promotional, userName, email, password, mobile_number, dob, referralCode} = matchedData(req);
     const dbPromotional = promotional != 'false';
-    const creationIP = req.ip;
+    const creationIP = clientIp(req);
     // The same answer whether or not the email/phone is already registered: this endpoint must not reveal who has an account.
     // (The owner is told by email instead.) A new account cannot sign in until its email is confirmed, so signing in
     // with the password just chosen doesn't give the answer away either.
@@ -69,6 +70,7 @@ router.post('/user/signup/:promotional',botGuard,signUpSchema, async (req: Reque
         void issueEmailVerification(userID).catch(err => console.error('verification email failed', err));
         return accepted();
     } catch (error) {
+        console.error('[auth]: request failed', error);
         res.status(500).json({ error: 'Server error' });
     }
 });
@@ -117,6 +119,7 @@ router.post('/user/signin/:remember',signInSchema, async (req: Request, res: Res
             }
             
         } catch (error) {
+            console.error('[auth]: request failed', error);
             res.status(500).json({ error: 'Server error' });
         }
     }else
@@ -153,6 +156,7 @@ router.post('/user/session-check',tokenSchema, async (req: Request, res: Respons
     
             res.status(200).json({ message: 'Sign-in successful', userData });
         } catch (error) {
+            console.error('[auth]: request failed', error);
             res.status(500).json({ message: 'Internal Server Error' });
         }
     }else
@@ -187,6 +191,7 @@ router.post('/auth/google',googleAuthSchema,async (req:Request,res:Response)=>{
         const token = await issueToken(user.userid, JWT_EXPIRATION);
         res.status(200).json({ message: 'Sign-in successful', token, userData: userPayload(user) });
     } catch (error) {
+        console.error('[auth]: request failed', error);
         res.status(500).json({message:'Server Error'});
     }
 });
@@ -209,7 +214,7 @@ router.post('/auth/google/complete', googleCompleteSchema, async (req: Request, 
                 await client.query(
                     `INSERT INTO "${userTable}" (userID, userName, email, password, mobile_number, dob, creation_ip, role, update_ip, promotional, email_verified_at)
                      VALUES ($1, $2, $3, $4, $5, $6, $7, 'customer', $7, $8, now())`,
-                    [userID, name, proof.email, hash, mobile_number, dob, req.ip, promotional === true || promotional === 'true']);
+                    [userID, name, proof.email, hash, mobile_number, dob, clientIp(req), promotional === true || promotional === 'true']);
                 break;
             } catch (err: any) {
                 if (err.code === '23505' && String(err.constraint ?? '').includes('pkey') && attempt < 4) { userID = randomInt(1, 2147483647); continue; }
@@ -220,6 +225,7 @@ router.post('/auth/google/complete', googleCompleteSchema, async (req: Request, 
         const token = await issueToken(userID, JWT_EXPIRATION);
         res.status(200).json({ message: 'Account created', token, userData: { userName: name, userID, email: proof.email, mobile_number, dob } });
     } catch (error) {
+        console.error('[auth]: request failed', error);
         res.status(500).json({ error: 'Server error' });
     }
 });

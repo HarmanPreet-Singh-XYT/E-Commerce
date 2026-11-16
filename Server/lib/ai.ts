@@ -6,6 +6,7 @@ export const generateAi = async (p: { prompt: string; kind?: string; maxTokens?:
   if (!aiConfigured()) throw Object.assign(new Error('AI is not configured'), { status: 503, code: 'AI_NOT_CONFIGURED' });
   const r = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
+    signal: AbortSignal.timeout(30_000),
     headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: aiModel(),

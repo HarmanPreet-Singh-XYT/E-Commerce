@@ -9,6 +9,10 @@ const router = express.Router();
 
 router.post('/chat', keyedLimiter(40, 60 * 60, (req: Request) => `aichat:${clientIp(req)}`, 'Too many messages. Please try again later.'), async (req: Request, res: Response) => {
   if (!aiConfigured()) return res.status(503).json({ error: 'The store assistant is not available right now.', code: 'AI_NOT_CONFIGURED' });
+  // Store-wide ceiling, so a crowd of different addresses cannot run up the AI bill.
+  const cap = Number(process.env.AI_CHAT_DAILY_LIMIT) || 2000;
+  const used = (await client.query(`SELECT COUNT(*)::int AS n FROM ai_chat_messages WHERE role = 'assistant' AND createdat > now() - interval '1 day'`)).rows[0].n;
+  if (used >= cap) return res.status(503).json({ error: 'The store assistant is not available right now.', code: 'AI_NOT_CONFIGURED' });
   const session = String(req.body?.session ?? '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
   const message = String(req.body?.message ?? '').trim().slice(0, 1000);
   if (session.length < 6 || message.length < 2) return res.status(400).json({ error: 'Send a message to start.' });

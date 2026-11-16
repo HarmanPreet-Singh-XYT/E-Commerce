@@ -9,7 +9,9 @@ import { cookies, headers } from 'next/headers';
 async function visitorIp(): Promise<Record<string, string>> {
     try {
         const h = await headers();
-        const ip = h.get('x-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip') || undefined;
+        // The proxy's own header first; otherwise the LAST forwarded hop (the one our proxy appended), never the first, which the visitor can write.
+        const hops = h.get('x-forwarded-for')?.split(',').map(s => s.trim()).filter(Boolean);
+        const ip = h.get('x-real-ip') || hops?.[hops.length - 1] || undefined;
         return ip ? { 'x-client-ip': ip } : {};
     } catch {
         return {}; // not inside a request (build time)
@@ -18,6 +20,7 @@ async function visitorIp(): Promise<Record<string, string>> {
 
 const backendClient = axios.create({
     baseURL: process.env.BACKEND_URL,
+    timeout: 15000,
     headers: {
         'x-api-secret': process.env.API_SECRET,
     },
@@ -37,6 +40,7 @@ export async function userClient() {
     const token = (await cookies()).get('sessionhold')?.value;
     return axios.create({
         baseURL: process.env.BACKEND_URL,
+        timeout: 15000,
         headers: {
             'x-api-secret': process.env.API_SECRET,
             ...(token ? { 'x-user-token': token } : {}),

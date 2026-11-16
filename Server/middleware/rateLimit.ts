@@ -12,7 +12,7 @@ const makeLimiter = (points: number, duration: number): RateLimiterAbstract => {
 
 const rateLimiter = makeLimiter(Number(process.env.RATE_LIMIT_PER_SECOND) || 100, 1); // requests per second
 
-// Stricter limiter for authentication endpoints: 10 attempts per minute
+// Per-address limiter for authentication endpoints (default 500 per minute; the per-account limits below are the tight ones)
 const authRateLimiter = makeLimiter(Number(process.env.AUTH_RATE_LIMIT_PER_MINUTE) || 500, 60);
 
 import { isIP } from 'net';
@@ -64,8 +64,13 @@ const keyedLimiter = (points: number, durationSec: number, keyOf: (req: Request)
 export { keyedLimiter };
 
 const emailOf = (req: Request) => (typeof req.body?.email === 'string' ? req.body.email : undefined);
-/** 10 sign-in attempts per account per 15 minutes. */
-export const signinLimiter = keyedLimiter(10, 15 * 60, emailOf, 'Too many attempts. Please try again later.');
+/**
+ * Sign-in attempts: 10 per account AND address per 15 minutes (so a stranger cannot lock someone else out from their own
+ * connection), plus a much higher per-account ceiling that still stops a guessing run spread over many addresses.
+ */
+const perAccountAndIp = keyedLimiter(10, 15 * 60, req => (emailOf(req) ? `${emailOf(req)}|${clientIp(req)}` : undefined), 'Too many attempts. Please try again later.');
+const perAccount = keyedLimiter(100, 15 * 60, emailOf, 'Too many attempts. Please try again later.');
+export const signinLimiter = (req: Request, res: Response, next: NextFunction) => perAccountAndIp(req, res, err => (err ? next(err) : perAccount(req, res, next)));
 /** 5 OTP emails per account per hour (stops mail-bombing a victim). */
 export const otpSendLimiter = keyedLimiter(5, 60 * 60, emailOf, 'Too many attempts. Please try again later.');
 /** 20 coupon checks per customer per 10 minutes (stops code guessing). */

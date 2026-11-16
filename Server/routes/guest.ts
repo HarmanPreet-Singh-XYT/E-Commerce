@@ -8,7 +8,7 @@ import { startGuest } from '../lib/guest';
 import { cancelOrder, requestReturn } from '../lib/orders';
 import { toHttp } from '../lib/errors';
 import { trackingUrl } from '../lib/carriers';
-import { keyedLimiter } from '../middleware/rateLimit';
+import { clientIp, keyedLimiter } from '../middleware/rateLimit';
 import { PHONE_RE, POSTAL_RE } from '../validators/addressRules';
 
 const router = express.Router();
@@ -57,7 +57,7 @@ router.post('/guest/start', guestLimiter, guestSchema, async (req: Request, res:
  * so the endpoint cannot be used to enumerate orders. Only guest orders (contact_email set) are eligible.
  */
 router.post('/track/lookup',
-  keyedLimiter(10, 60 * 60, req => `tracklookup:${req.ip ?? ''}`, 'Too many lookups. Please try again later.'),
+  keyedLimiter(10, 60 * 60, req => `tracklookup:${clientIp(req)}`, 'Too many lookups. Please try again later.'),
   checkSchema({
     orderNumber: { in: ['body'], isInt: { options: { min: 1, max: 2_147_483_647 } }, toInt: true, errorMessage: 'Enter the order number from your confirmation email' },
     contact: { in: ['body'], isString: true, trim: true, isLength: { options: { min: 3, max: 128 } }, errorMessage: 'Enter the email or phone number you used' },

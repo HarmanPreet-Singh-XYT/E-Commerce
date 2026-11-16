@@ -18,9 +18,9 @@ export const preflight = (env: Env = process.env): { errors: string[]; warnings:
   if (!env.DB_PASS || env.DB_PASS === 'postgres') bad('DB_PASS is empty or the default "postgres".');
   if (!env.STRIPE_SECRET_KEY || PLACEHOLDER.test(env.STRIPE_SECRET_KEY)) warnings.push('STRIPE_SECRET_KEY is not set: card payments will not work.');
   else if (prod && env.STRIPE_SECRET_KEY.startsWith('sk_test_')) warnings.push('STRIPE_SECRET_KEY is a test key.');
-  if (env.STRIPE_SECRET_KEY && !env.STRIPE_WEBHOOK_SECRET) warnings.push('STRIPE_WEBHOOK_SECRET is not set: card payments will not be confirmed.');
+  if (env.STRIPE_SECRET_KEY && !env.STRIPE_WEBHOOK_SECRET) bad('STRIPE_WEBHOOK_SECRET is not set: card payments would be taken but never confirmed.');
   if (!env.SMTP_HOST || !env.SMTP_USER) warnings.push('SMTP is not configured: no emails (order updates, verification, messages) will be sent.');
-  if (prod && !env.FRONTEND_SERVER_ORIGIN) warnings.push('FRONTEND_SERVER_ORIGIN is not set.');
+  if (!env.FRONTEND_SERVER_ORIGIN) bad('FRONTEND_SERVER_ORIGIN is not set: CORS would accept any origin.');
   return { errors, warnings };
 };
 

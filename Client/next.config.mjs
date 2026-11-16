@@ -3,13 +3,24 @@ const isProd = process.env.NODE_ENV === 'production';
 // Baseline browser protections. The CSP is deliberately not "strict": Next.js
 // inlines bootstrap scripts, Stripe.js needs its own origins, and product
 // images come from arbitrary https hosts the admin chooses.
+// Origins the optional analytics pixels (Admin > Settings) load from after consent.
+const pixelScripts = [
+    'https://js.stripe.com', 'https://accounts.google.com',
+    'https://www.googletagmanager.com', 'https://connect.facebook.net', 'https://analytics.tiktok.com', 'https://plausible.io',
+];
+const pixelConnect = [
+    'https://api.stripe.com', 'https://accounts.google.com',
+    'https://www.google-analytics.com', 'https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://www.googletagmanager.com',
+    'https://www.facebook.com', 'https://connect.facebook.net', 'https://analytics.tiktok.com', 'https://plausible.io',
+];
+
 const csp = [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline' ${isProd ? '' : "'unsafe-eval'"} https://js.stripe.com https://accounts.google.com`,
+    `script-src 'self' 'unsafe-inline' ${isProd ? '' : "'unsafe-eval'"} ${[...pixelScripts].join(' ')}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://accounts.google.com",
     "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com",
     "img-src 'self' data: blob: https:",
-    "connect-src 'self' https://api.stripe.com https://accounts.google.com",
+    `connect-src 'self' ${pixelConnect.join(' ')}`,
     "frame-src https://js.stripe.com https://hooks.stripe.com https://accounts.google.com",
     "object-src 'none'",
     "base-uri 'self'",

@@ -57,7 +57,7 @@ Welcome to the repository for our full-stack E-Commerce platform built using the
 - **Documents & SEO:** PDF invoices, sitemap.xml, robots.txt, and server-rendered product metadata with schema.org structured data.
 - **Marketing:** abandoned-cart reminders to customers who opted in (one email per cart state).
 - **Store currency:** `CURRENCY`/`LOCALE` set the base currency used for accounting, payouts, emails and invoices (see Multiple currencies above).
-- **Quality:** database migrations, 545 server integration tests (real Postgres, signed Stripe webhooks), 141 real-browser end-to-end tests, and CI.
+- **Quality:** database migrations, about 740 server integration tests (real Postgres, signed Stripe webhooks), about 130 real-browser end-to-end tests, and CI.
 
 ### Supporting Pages
 - **Category Specific Pages & Subcategory Lists**
@@ -100,7 +100,9 @@ npm install
    ```
    Migrations also grandfather existing customers as email-verified; accounts created afterwards must confirm their email before ordering.
 
-   Prefer a single plain-SQL file? `ecommerce.current.sql` is the same database with every migration (001 to 028) already applied, so it can be loaded directly with `psql -U postgres -d ecommerce -f ecommerce.current.sql` and needs no migration step.
+   Prefer a single plain-SQL file? `ecommerce.current.sql` is the same database with every migration (001 to 069) already applied, so it can be loaded directly with `psql -U postgres -d ecommerce -f ecommerce.current.sql` and needs no migration step.
+
+   **Before going live:** the seed data contains a demo customer account (`demo@demo.com`). Delete it (Admin → Customers, or `DELETE FROM users WHERE email = 'demo@demo.com'` if it has no orders) so no well-known login exists on your store.
 
 ### 5. Running in Development
 Start the Backend Express Server:
@@ -179,6 +181,9 @@ See `Server/.env.example` for the optional settings (`SHIPPING_FLAT`, `FREE_SHIP
 - On start-up the server checks its configuration. With `NODE_ENV=production` (set in `docker-compose.yml`) it refuses to start if `JWT_ENCRYPTION_KEY` (32+ characters), `API_SECRET` (24+) or `DB_PASS` are missing, left as the `your_...` examples, or the default `postgres`. Missing Stripe or SMTP settings only produce a warning in the log.
 - Admin access is a database role checked on every request, and every admin write is recorded in `admin_audit_log`.
 - Rate limits are per IP **and** per account/coupon/email for the things attackers guess. The visitor IP is forwarded by the Next server (`x-client-ip`) and trusted only on requests that carry the API secret.
+- **Backups:** the database is the only irreplaceable state (plus `UPLOAD_DIR`/S3 for pictures). With Docker Compose the `backup` service dumps the database daily into the `backups` volume. Otherwise run `Server/scripts/backup.sh` on a schedule (keeps the newest 14 dumps), copy them off the host, and test a restore with `pg_restore -d <new db> --no-owner backup.dump`. Migrations only go forward, so take a dump before every upgrade.
+- **Several servers:** migrations and the hourly housekeeping job take a Postgres advisory lock, so only one instance runs them at a time.
+- **Metrics:** `/metrics` needs `Authorization: Bearer $METRICS_TOKEN` (or the API secret). `/health` and `/ready` are open and reveal no internals.
 - **Deployment notes:** put the Next.js server behind a proxy/load balancer that overwrites `X-Forwarded-For`; keep the API on a private network reachable only from it; set `TRUST_PROXY` only for proxies you run; serve over HTTPS (the session cookie is `secure` in production).
 - Known and accepted: none of the dependencies has an open advisory (`npm audit` is clean for both packages and runs in CI).
 

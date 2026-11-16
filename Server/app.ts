@@ -1,4 +1,5 @@
-import express, { Express, Request, Response } from 'express';
+import express, { Express, NextFunction, Request, Response } from 'express';
+import { log } from './lib/logger';
 import bodyParser from 'body-parser';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -46,5 +47,13 @@ export const createApp = (): Express => {
     res.status(200).json({ message: 'Success' });
   });
   app.use('/api', routes);
+  // Anything that reached here with an error: log the cause with the request id, answer without internals.
+  app.use((err: any, req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) return next(err);
+    const status = Number(err?.status ?? err?.statusCode) || 500;
+    const requestId = (req as Request & { requestId?: string }).requestId;
+    if (status >= 500) log.error('unhandled error', err, { requestId, method: req.method, path: req.originalUrl });
+    res.status(status >= 400 && status < 600 ? status : 500).json({ error: status >= 500 ? 'Internal Server Error' : 'Bad Request', requestId });
+  });
   return app;
 };

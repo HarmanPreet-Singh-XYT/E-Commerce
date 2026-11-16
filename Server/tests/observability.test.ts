@@ -33,14 +33,15 @@ describe('health endpoints', () => {
     expect(res.status).toBe(503);
     expect(res.body.status).toBe('not ready');
     expect(res.body.checks.database.ok).toBe(false);
-    expect(res.body.checks.database.detail).toContain('ECONNREFUSED');
+    expect(res.body.checks.database.detail).not.toContain('ECONNREFUSED'); // the cause is logged, not shown
     spy.mockRestore();
   });
 
-  it('exposes metrics with no secret', async () => {
+  it('refuses metrics without the secret or token, and serves them with the secret', async () => {
     resetMetrics();
     inc('http.requests');
-    const res = await request(app).get('/metrics');
+    expect((await request(app).get('/metrics')).status).toBe(401);
+    const res = await request(app).get('/metrics').set('x-api-secret', process.env.API_SECRET as string);
     expect(res.status).toBe(200);
     expect(res.body.counters['http.requests']).toBeGreaterThanOrEqual(1);
     expect(res.body.uptime_seconds).toBeGreaterThan(0);

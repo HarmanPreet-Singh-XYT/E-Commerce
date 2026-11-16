@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { api, db, makeProduct, makeUser, resetData } from './helpers';
 import { setTransport } from '../lib/mailer';
 import { allows, signPayload } from '../lib/apiKeys';
-import { dispatchDue } from '../lib/webhooks';
+import { dispatchDue, transport } from '../lib/webhooks';
 
 /**
  * API keys and outbound webhooks. Before this the only credential was one shared secret
@@ -138,7 +138,7 @@ describe('outbound webhooks', () => {
     const a = await makeUser('admin', false);
     const created = await api.post('/api/admin/webhook-endpoints', { url: 'https://example.test/hook', events: ['order.created'] }, a.token);
     const calls: any[] = [];
-    vi.stubGlobal('fetch', async (url: string, init: any) => { calls.push({ url, init }); return { ok: true, status: 200 }; });
+    vi.spyOn(transport, 'post').mockImplementation(async (url, headers, body) => { calls.push({ url, init: { headers, body } }); return { ok: true, status: 200 }; });
 
     await (await import('../lib/webhooks')).enqueue(db, 'order.created', { orderid: 123, total: 50 });
     const result = await dispatchDue(10);
@@ -175,7 +175,7 @@ describe('outbound webhooks', () => {
     const a = await makeUser('admin', false);
     await api.post('/api/admin/webhook-endpoints', { url: 'https://example.test/down', events: ['order.created'] }, a.token);
     let calls = 0;
-    vi.stubGlobal('fetch', async () => { calls++; return { ok: false, status: 500 }; });
+    vi.spyOn(transport, 'post').mockImplementation(async () => { calls++; return { ok: false, status: 500 }; });
 
     await (await import('../lib/webhooks')).enqueue(db, 'order.created', { orderid: 1 });
     await dispatchDue(10);
@@ -196,7 +196,7 @@ describe('outbound webhooks', () => {
   it('treats a network error as a retryable failure, not a crash', async () => {
     const a = await makeUser('admin', false);
     await api.post('/api/admin/webhook-endpoints', { url: 'https://example.test/boom' }, a.token);
-    vi.stubGlobal('fetch', async () => { throw new Error('ECONNREFUSED'); });
+    vi.spyOn(transport, 'post').mockImplementation(async () => { throw new Error('ECONNREFUSED'); });
     await (await import('../lib/webhooks')).enqueue(db, 'order.created', { orderid: 1 });
     // Must not throw.
     const result = await dispatchDue(10);

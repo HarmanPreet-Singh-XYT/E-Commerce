@@ -330,14 +330,14 @@ describe('quotes', () => {
     expect(emailed.length).toBe(1);
     expect(emailed[0].recipient).toBe('quote@test.local');
 
-    // The signed link in that email accepts it.
+    // The signed link in that email accepts it (the storefront page confirms with a POST).
     const token = signQuoteToken(quoteid);
-    expect((await api.get(`/api/quotes/${quoteid}/accept?token=${encodeURIComponent(token)}`)).status).toBe(200);
+    expect((await api.post(`/api/quotes/${quoteid}/decision`, { token, decision: 'accept' })).status).toBe(200);
     expect((await db.query(`SELECT status, accepted_at FROM quotes WHERE quoteid = $1`, [quoteid])).rows[0].status).toBe('accepted');
     expect((await db.query(`SELECT status FROM quotes WHERE quoteid = $1`, [quoteid])).rows[0].accepted_at).not.toBeNull();
     // Replaying the same link is refused.
-    expect((await api.get(`/api/quotes/${quoteid}/accept?token=${encodeURIComponent(token)}`)).status).toBe(409);
-    expect((await api.get(`/api/quotes/${quoteid}/accept?token=wrong`)).status).toBe(400);
+    expect((await api.post(`/api/quotes/${quoteid}/decision`, { token, decision: 'accept' })).status).toBe(409);
+    expect((await api.post(`/api/quotes/${quoteid}/decision`, { token: 'x'.repeat(30), decision: 'accept' })).status).toBe(400);
 
     // The storefront confirmation page uses a POST, so a mail scanner opening the link cannot decide for them.
     const second = await api.post('/api/quotes', { productid: p.productid, quantity: 1, email: 'quote2@test.local' });

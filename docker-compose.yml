@@ -1,5 +1,6 @@
 services:
   frontend:
+    restart: unless-stopped
     build:
       context: ./Client
       dockerfile: Dockerfile
@@ -28,6 +29,7 @@ services:
       - "3000:3000"
 
   backend:
+    restart: unless-stopped
     build:
       context: ./Server
       dockerfile: Dockerfile
@@ -51,6 +53,11 @@ services:
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
       STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY}
+      REDIS_URL: ${REDIS_URL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      AI_CHAT_DAILY_LIMIT: ${AI_CHAT_DAILY_LIMIT:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
       SHIPPING_FLAT: ${SHIPPING_FLAT:-5}
       FREE_SHIPPING_THRESHOLD: ${FREE_SHIPPING_THRESHOLD:-}
       COD_FEE: ${COD_FEE:-15}
@@ -77,12 +84,13 @@ services:
     volumes:
       - uploads:/app/uploads
     ports:
-      - "3500:3500"
+      - "127.0.0.1:3500:3500" # reachable from this host only; put the storefront or a proxy in front
     depends_on:
       db:
         condition: service_healthy
 
   db:
+    restart: unless-stopped
     image: postgres:17-alpine
     environment:
       POSTGRES_USER: ${DB_USER}
@@ -91,13 +99,32 @@ services:
     volumes:
       - db_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
+  # Daily database dump into the `backups` volume (newest 14 kept). Copy that volume off this machine too.
+  backup:
+    restart: unless-stopped
+    image: postgres:17-alpine
+    entrypoint: ["/bin/sh", "-c", "while true; do /backup.sh /backups; sleep 86400; done"]
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: ${DB_USER}
+      DB_PASS: ${DB_PASS}
+      DB_NAME: ${DB_NAME}
+    volumes:
+      - ./Server/scripts/backup.sh:/backup.sh:ro
+      - backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   db_data:
+  backups:
   uploads:
