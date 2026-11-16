@@ -28,6 +28,8 @@ export const metadata: Metadata = {
   title: { default: STORE_NAME, template: `%s | ${STORE_NAME}` },
   description: "Shop At Discount",
   openGraph: { siteName: STORE_NAME, type: 'website' },
+  // Lets the store be installed to a phone home screen on iOS, which ignores most of the manifest.
+  appleWebApp: { capable: true, title: STORE_NAME, statusBarStyle: 'default' },
 };
 
 export default function RootLayout({
@@ -42,7 +44,10 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: "try{var t=localStorage.getItem('theme');if(t=='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark')}catch(e){}" }} />
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta2/css/all.min.css" integrity="sha512-YWzhKL2whUzgiheMoBFwW8CKV4qpHQAEuvilg9FAn5VJUDwKZZxkJNuGM4XkWuk94WCrrwslk8yWNGmY1EduTA==" crossOrigin="anonymous" referrerPolicy="no-referrer"/>
       </head>
-      <body className={poppins.className}><RefCapture /><AnalyticsTracker /><AnalyticsScripts /><MaintenanceGate>{children}</MaintenanceGate><AiChatWidget /><CookieConsent /><ThemeToggle /></body>
+      <body className={poppins.className}>
+        {/* First focusable element on the page: lets a keyboard user jump past the navigation. */}
+        <a href="#main-content" className="skip-link">Skip to content</a>
+        <RefCapture /><AnalyticsTracker /><AnalyticsScripts /><MaintenanceGate>{children}</MaintenanceGate><AiChatWidget /><CookieConsent /><ThemeToggle /></body>
     </html>
   );
 }

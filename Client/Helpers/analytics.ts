@@ -89,9 +89,10 @@ export async function track(name: string, payload: ItemPayload): Promise<void> {
     if (config.ga4 || config.gtm) {
       w.dataLayer = w.dataLayer || [];
       if (typeof w.gtag !== 'function') {
-        w.gtag = function gtag() { w.dataLayer!.push(arguments); } as unknown as W['gtag'];
+        const layer = w.dataLayer!;
+        w.gtag = function gtag() { layer.push(arguments); } as unknown as W['gtag'];
       }
-      w.gtag('event', name, {
+      w.gtag!('event', name, {
         currency, value,
         items: gaItems(payload.items),
         ...(payload.transaction_id ? { transaction_id: payload.transaction_id } : {}),

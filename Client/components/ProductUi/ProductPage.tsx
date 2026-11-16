@@ -1,5 +1,6 @@
 import { imgProps } from '@/Helpers/images';
 import { trackAddToCart, trackViewItem } from '@/Helpers/analytics';
+import { recordView, RecentlyViewed } from '@/components/RecentlyViewed';
 import React,{ useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Stars from './Stars'
 import { ShoppingCartIcon, ReceiptRefundIcon, HeartIcon, BanknotesIcon, GlobeAltIcon } from '@heroicons/react/24/outline'
@@ -191,6 +192,14 @@ const ProductPage = () => {
     const params = useParams<{ productID: string }>()
     const [dataChecked, setdataChecked] = useState<boolean>(false);
     const [loading, setloading] = useState<boolean>(false);
+    // Report the product view once the data has arrived, and again when the selected
+    // variant changes (that is what "viewed this variant" means to a pixel).
+    useEffect(() => {
+      if (!dataChecked || !data.productid || priceOnRequest) return;
+      trackViewItem({ productid: data.productid, title: data.title, price: shownPrice, quantity: 1, colorid: selectedColor.colorid || null, sizeid: selectedSize.sizeid || null });
+      // Recently viewed lives in the browser only; it is a convenience, not tracking.
+      recordView({ productid: data.productid, title: data.title, price: shownPrice, imglink: data.imglink || null, imgalt: data.imgalt || null });
+    }, [dataChecked, data.productid, selectedColor.colorid, selectedSize.sizeid]);
     const [dialogType, setdialogType] = useState<null|string>(null)
     const dispatch = useAppDispatch();
     const { grabUserData } = userData();
@@ -479,6 +488,7 @@ const ProductPage = () => {
             </Tab.Panels>
           </Tab.Group>
           <RelatedProducts items={data.related} />
+          <RecentlyViewed excludeId={data.productid} />
         </div></>
         }</>}
         {(dataChecked && !found.current) && <ProductNotFound/>}

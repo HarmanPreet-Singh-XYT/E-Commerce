@@ -6,6 +6,7 @@ import { getConfig } from '../lib/config';
 import { servicesForCountry } from '../lib/shipping';
 import { enrichProducts } from './siteData';
 import { clientIp, keyedLimiter } from '../middleware/rateLimit';
+import { bandBounds, buildFacets, readFilters, type Scope } from '../lib/facets';
 
 /** Brands and collections as the shop shows them. */
 const router = express.Router();
@@ -120,6 +121,39 @@ router.get('/shipping/options', keyedLimiter(120, 60, req => clientIp(req), 'Ple
       }
     }
     res.set('Cache-Control', 'no-store').json({ country, subtotal, services, fallback });
+  } catch (err) { fail(res, err); }
+});
+
+/**
+ * Facet values and counts for a product list.
+ *
+ * Returned separately from the list itself so a page can fetch both, and so the counts
+ * always describe exactly the filters in the query string. An unknown category is a 404
+ * rather than an empty facet set, so a mistyped link is obvious.
+ */
+router.get('/facets', async (req: Request, res: Response) => {
+  try {
+    const filters = readFilters(req.query as Record<string, unknown>);
+    // A chosen price band is shorthand for a min/max pair.
+    const band = bandBounds(typeof req.query.priceBand === 'string' ? req.query.priceBand : null);
+    if (band.min !== null && filters.minPrice === null) filters.minPrice = band.min;
+    if (band.max !== null && filters.maxPrice === null) filters.maxPrice = band.max;
+
+    const scope: Scope = {};
+    if (typeof req.query.categoryid === 'string' && req.query.categoryid.trim()) {
+      const id = Number(req.query.categoryid);
+      if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid category' });
+      scope.categoryid = id;
+    } else if (typeof req.query.category === 'string' && req.query.category.trim()) {
+      // The storefront links categories by name, so accept that too.
+      const found = (await client.query(`SELECT categoryid FROM categories WHERE lower(name) = lower($1) LIMIT 1`, [req.query.category.trim()])).rows[0];
+      if (!found) return res.status(404).json({ error: 'Category not found' });
+      scope.categoryid = found.categoryid;
+    }
+
+    const facets = await buildFacets(client, filters, scope);
+    // Counts change whenever the catalogue or a filter changes, so they are never cached long.
+    res.set('Cache-Control', 'public, max-age=30').json({ facets });
   } catch (err) { fail(res, err); }
 });
 

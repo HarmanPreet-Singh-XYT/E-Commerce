@@ -2,6 +2,7 @@
 import Footer from '@/components/Footer'
 import Menubar from '@/components/Mobile-Interface/Menubar'
 import Navbar from '@/components/Navbar'
+import { ToastProvider } from '@/components/Toast'
 import { MenuProvider } from '@/Helpers/MenuContext'
 import React from 'react'
 import Cart from '../ProductUi/Cart'
@@ -29,9 +30,11 @@ const Common: React.FC<ParentComponentProps> = ({Component}) => {
             <CurrencyBoundary><Cart/><Favourite/></CurrencyBoundary>
             <VerifyBanner/>
             <CompareProvider>
-              <AnnouncementBar/>
-              <Navbar/>
-              <CurrencyBoundary><Component/></CurrencyBoundary>
+              <ToastProvider>
+                <AnnouncementBar/>
+                <Navbar/>
+                <CurrencyBoundary><Component/></CurrencyBoundary>
+              </ToastProvider>
               <CompareBar/>
             </CompareProvider>
             <Footer/>

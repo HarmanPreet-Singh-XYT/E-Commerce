@@ -1,3 +1,5 @@
+import { log } from './logger';
+
 export type CheckoutErrorCode =
   | 'PRODUCT_NOT_FOUND' | 'ADDRESS_MISSING' | 'OUT_OF_STOCK' | 'COUPON_INVALID'
   | 'EMPTY_CART' | 'FORBIDDEN' | 'NOT_FOUND' | 'INVALID_STATE' | 'PAYMENT_NOT_VERIFIED' | 'PRICE_CHANGED' | 'EMAIL_NOT_VERIFIED' | 'GIFT_CARD_INVALID' | 'INVALID' | 'SHIPPING_UNAVAILABLE';
@@ -20,6 +22,8 @@ export const toHttp = (err: unknown): { status: number; body: { error: string; c
   if (err instanceof CheckoutError) {
     return { status: err.status, body: { error: err.message, code: err.code, details: err.details } };
   }
-  console.error(err);
+  // A 500 is the one case where the operator needs the stack: log it structured so it
+  // can be found by request id rather than as an untagged console line.
+  log.error('unhandled error', err);
   return { status: 500, body: { error: 'Internal Server Error' } };
 };

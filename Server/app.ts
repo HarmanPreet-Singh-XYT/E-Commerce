@@ -6,6 +6,8 @@ import routes from './routes';
 import webhooks from './routes/webhooks';
 import rateLimiterMiddleware from './middleware/rateLimit';
 import authenticateToken from './middleware/header_auth';
+import { observeRequests } from './middleware/observe';
+import health from './routes/health';
 
 /** Builds the Express app without listening, so tests can drive it with supertest. */
 export const createApp = (): Express => {
@@ -14,6 +16,13 @@ export const createApp = (): Express => {
   // trusts none, so clients can't spoof their address to dodge rate limits.
   const trust = process.env.TRUST_PROXY;
   app.set('trust proxy', trust === undefined || trust === '' || trust === 'false' ? false : /^\d+$/.test(trust) ? Number(trust) : trust === 'true' ? true : trust);
+
+  // Every request gets an id and is timed, before anything can reject it.
+  app.use(observeRequests);
+
+  // Health and metrics are mounted before auth: a load balancer has no secret, and a
+  // liveness probe has to answer even when the rest of the app is unhealthy.
+  app.use(health);
 
   // Stripe calls this directly: it has no x-api-secret and needs the raw
   // body for signature verification, so it mounts before auth and JSON parsing.

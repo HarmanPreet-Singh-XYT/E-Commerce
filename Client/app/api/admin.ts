@@ -361,3 +361,51 @@ export async function adminDeleteCollection(id: number) { return adminRequest('d
 export async function adminSearchInsights(days = 30) { return adminRequest('get', `/search-insights${qs({ days })}`); }
 export async function adminNewsletter() { return adminRequest('get', '/newsletter'); }
 export async function adminResendEmail(id: number) { return adminRequest('post', `/email-log/${id}/resend`, {}); }
+
+// ---- email campaigns (newsletter / customer mail-outs)
+export async function adminEmailCampaigns() { return adminRequest('get', '/email-campaigns'); }
+export async function adminEmailCampaign(id: number) { return adminRequest('get', `/email-campaigns/${id}`); }
+export async function adminCreateEmailCampaign(body: { title: string; subject: string; body: string; audience?: string }) { return adminRequest('post', '/email-campaigns', body); }
+export async function adminUpdateEmailCampaign(id: number, body: Record<string, unknown>) { return adminRequest('patch', `/email-campaigns/${id}`, body); }
+export async function adminPrepareEmailCampaign(id: number) { return adminRequest('post', `/email-campaigns/${id}/prepare`, {}); }
+export async function adminTestEmailCampaign(id: number, email: string) { return adminRequest('post', `/email-campaigns/${id}/test`, { email }); }
+export async function adminSendEmailCampaign(id: number) { return adminRequest('post', `/email-campaigns/${id}/send`, {}); }
+export async function adminSendAllEmailCampaign(id: number) { return adminRequest('post', `/email-campaigns/${id}/send-all`, {}); }
+export async function adminCancelEmailCampaign(id: number) { return adminRequest('post', `/email-campaigns/${id}/cancel`, {}); }
+export async function adminDeleteEmailCampaign(id: number) { return adminRequest('delete', `/email-campaigns/${id}`); }
+
+// ---- tax rates by destination
+export async function adminTaxRates() { return adminRequest('get', '/tax-rates'); }
+export async function adminCreateTaxRate(body: { country: string; region?: string; taxClass: string; ratePercent: number; label?: string; effectiveFrom?: string }) { return adminRequest('post', '/tax-rates', body); }
+export async function adminUpdateTaxRate(id: number, body: Record<string, unknown>) { return adminRequest('patch', `/tax-rates/${id}`, body); }
+export async function adminDeleteTaxRate(id: number) { return adminRequest('delete', `/tax-rates/${id}`); }
+export async function adminSetCustomerTaxExempt(id: number, exempt: boolean, taxId?: string) { return adminRequest('post', `/customers/${id}/tax-exempt`, { exempt, taxId }); }
+
+// ---- draft orders (phone / rep / wholesale orders written by the store)
+export async function adminDrafts(status?: string) { return adminRequest('get', `/drafts${qs({ status })}`); }
+export async function adminDraft(id: number) { return adminRequest('get', `/drafts/${id}`); }
+export async function adminCreateDraft(body: { userid?: number; email?: string; note?: string; paymentTerms?: string; couponCode?: string }) { return adminRequest('post', '/drafts', body); }
+export async function adminUpdateDraft(id: number, body: Record<string, unknown>) { return adminRequest('patch', `/drafts/${id}`, body); }
+export async function adminAddDraftItem(id: number, body: { productid: number; colorid?: number; sizeid?: number; quantity?: number }) { return adminRequest('post', `/drafts/${id}/items`, body); }
+export async function adminSetDraftItemQuantity(id: number, itemid: number, quantity: number) { return adminRequest('patch', `/drafts/${id}/items/${itemid}`, { quantity }); }
+export async function adminRemoveDraftItem(id: number, itemid: number) { return adminRequest('delete', `/drafts/${id}/items/${itemid}`); }
+export async function adminConvertDraft(id: number, markPaid = false) { return adminRequest('post', `/drafts/${id}/convert`, { markPaid }); }
+export async function adminCancelDraft(id: number) { return adminRequest('post', `/drafts/${id}/cancel`, {}); }
+export async function adminDeleteDraft(id: number) { return adminRequest('delete', `/drafts/${id}`); }
+
+// ---- API keys and outbound webhooks
+export async function adminApiKeys() { return adminRequest('get', '/api-keys'); }
+export async function adminCreateApiKey(body: { name: string; scopes: string[]; expiresAt?: string }) { return adminRequest('post', '/api-keys', body); }
+export async function adminUpdateApiKey(id: number, body: { active?: boolean; name?: string; scopes?: string[] }) { return adminRequest('patch', `/api-keys/${id}`, body); }
+export async function adminDeleteApiKey(id: number) { return adminRequest('delete', `/api-keys/${id}`); }
+export async function adminWebhookEndpoints() { return adminRequest('get', '/webhook-endpoints'); }
+export async function adminCreateWebhookEndpoint(body: { url: string; description?: string; events?: string[] }) { return adminRequest('post', '/webhook-endpoints', body); }
+export async function adminUpdateWebhookEndpoint(id: number, body: { active?: boolean; events?: string[]; url?: string }) { return adminRequest('patch', `/webhook-endpoints/${id}`, body); }
+export async function adminDeleteWebhookEndpoint(id: number) { return adminRequest('delete', `/webhook-endpoints/${id}`); }
+export async function adminTestWebhookEndpoint(id: number) { return adminRequest('post', `/webhook-endpoints/${id}/test`, {}); }
+export async function adminDispatchWebhooks() { return adminRequest('post', '/webhook-deliveries/dispatch', {}); }
+
+// ---- order risk (fraud / velocity review)
+export async function adminRisk(p: { level?: string; held?: boolean } = {}) { return adminRequest('get', `/risk${qs(p)}`); }
+export async function adminRiskOrder(id: number) { return adminRequest('get', `/risk/${id}`); }
+export async function adminReviewRisk(id: number, decision: 'approve' | 'hold' | 'cancel', note?: string) { return adminRequest('post', `/risk/${id}/review`, { decision, note }); }

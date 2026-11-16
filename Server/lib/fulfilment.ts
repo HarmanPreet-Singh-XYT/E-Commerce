@@ -7,6 +7,7 @@ import { round2 } from './sellers';
 import { notifyOrder } from './mailer';
 import { trackingUrl } from './carriers';
 import { restoreStock } from './stock';
+import { emit } from './webhooks';
 
 /**
  * Sellers ship their own items. The customer-facing order moves on by itself:
@@ -24,8 +25,11 @@ const settleOrder = async (orderid: number, tracking: { trackingnumber?: string;
   if (c.done === c.live && ['Confirmed', 'Processing', 'Shipped'].includes(o.orderstatus)) {
     if (o.orderstatus !== 'Shipped') await advanceOrder(orderid, 'Shipped', tracking);
     await advanceOrder(orderid, 'Delivered');
+    emit('order.fulfilled', { orderid, status: 'Shipped', tracking });
+    emit('order.fulfilled', { orderid, status: 'Delivered' });
   } else if (c.out === c.live && ['Confirmed', 'Processing'].includes(o.orderstatus)) {
     await advanceOrder(orderid, 'Shipped', tracking);
+    emit('order.fulfilled', { orderid, status: 'Shipped', tracking });
   } else if (c.out > 0 && o.orderstatus === 'Confirmed') {
     await advanceOrder(orderid, 'Processing');
   }
@@ -43,6 +47,10 @@ export const shipSellerItems = async (sellerId: number, orderid: number, t: { tr
   await withTransaction(async conn => {
     const { o, items } = await lockSellerItems(conn, sellerId, orderid);
     if (!['Confirmed', 'Processing'].includes(o.orderstatus)) throw new CheckoutError('INVALID_STATE', `This order is ${o.orderstatus}, so it cannot be shipped.`);
+    // A held order is one the risk check flagged: nothing leaves the building until an
+    // admin has looked at it.
+    const held = (await conn.query(`SELECT 1 FROM orders WHERE orderid = $1 AND held_at IS NOT NULL`, [orderid])).rowCount;
+    if (held) throw new CheckoutError('INVALID_STATE', 'This order is on hold for review and cannot be shipped yet.');
     // Card orders are only shipped once the money has actually arrived.
     if (o.paymentmethod === 'Card' && o.paymentstatus !== 'Confirmed') throw new CheckoutError('INVALID_STATE', 'The payment for this order has not cleared yet.');
     const todo = items.filter(i => i.fulfilment_status === 'Pending');

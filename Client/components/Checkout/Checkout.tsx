@@ -16,6 +16,7 @@ import { GiftCardField, GiftCardSummary } from './GiftCardField';
 import { loadStripe } from "@stripe/stripe-js";
 import { Elements } from "@stripe/react-stripe-js";
 import CheckoutForm from "./CheckoutForm";
+import { userAddressAddHandler, userAddressUpdateHandler, userAddressDefaultHandler } from '@/app/api/userUpdate';
 import Link from 'next/link';
 import { useAppSelector } from '@/app/hooks';
 import AddressPicker, { type PickableAddress } from './AddressPicker';
@@ -104,6 +105,56 @@ const Checkout = () => {
         userName:'',
         is_default:true
     });
+    // The form the customer can actually edit. Seeded from the saved default address,
+    // saved back before the order is placed, so the order ships to what they typed.
+    const [addr, setAddr] = useState<Address>(genUserAddress.current);
+    const [addrError, setAddrError] = useState<string|null>(null);
+    const [savingAddr, setSavingAddr] = useState(false);
+    const [editedAddr, setEditedAddr] = useState(false);
+    const setField = (k: keyof Address, v: string) => {
+        setEditedAddr(true);
+        setAddrError(null);
+        setAddr(prev => ({ ...prev, [k]: v } as Address));
+    };
+    /** Writes the typed address to the account. Returns false when the server rejected it. */
+    async function saveAddress(): Promise<boolean> {
+        if (!editedAddr) return true;
+        const payload = {
+            addressType: addr.addressType || 'HOME',
+            contactNumber: String(addr.contactNumber ?? '').trim(),
+            addressLine1: (addr.addressLine1 ?? '').trim(),
+            addressLine2: (addr.addressLine2 ?? '').trim(),
+            city: (addr.city ?? '').trim(),
+            state: (addr.state ?? '').trim(),
+            country: (addr.country ?? '').trim(),
+            postalCode: String(addr.postalCode ?? '').trim(),
+            userName: (addr.userName ?? '').trim(),
+        };
+        const missing = !payload.userName || !payload.contactNumber || !payload.addressLine1 || !payload.city || !payload.state || !payload.country || !payload.postalCode;
+        if (missing) { setAddrError('Please fill in every delivery field, including state / province.'); return false; }
+        setSavingAddr(true);
+        const saved = addr.addressID
+            ? await userAddressUpdateHandler(payload as unknown as Parameters<typeof userAddressUpdateHandler>[0], genUserData.current.userID, addr.addressID)
+            : await userAddressAddHandler(payload as unknown as Parameters<typeof userAddressAddHandler>[0], genUserData.current.userID);
+        setSavingAddr(false);
+        if (saved.status !== 200) {
+            setAddrError((saved as any).data?.error ?? (saved as any).data?.message ?? 'We could not save that address. Please check it and try again.');
+            return false;
+        }
+        const addressID = (saved as any).addressID as number | undefined;
+        const next: Address = { ...addr, ...payload, addressID: addressID ?? addr.addressID, contactNumber: payload.contactNumber as any };
+        genUserAddress.current = next;
+        setAddr(next);
+        if (addressID) await userAddressDefaultHandler(addressID, genUserData.current.userID);
+        setEditedAddr(false);
+        return true;
+    }
+    /** Saves the edited address and re-prices, because the payment intent is built from the saved address. */
+    async function commitAddress() {
+        if (!editedAddr) return;
+        const ok = await saveAddress();
+        if (ok) { await paymentGateway(genUserData.current.userID); cp.refresh('card'); }
+    }
     // Chosen on the product page (?qty=); anything unusable falls back to 1. Read on the client only.
     const qty = useRef(1);
     const cp = useCoupon(
@@ -162,6 +213,7 @@ const Checkout = () => {
         if(sessionCheck.data != undefined) genUserData.current = sessionCheck.data;
         if(userDataCheck.addresses != undefined && userDataCheck.addresses.length > 0) userDataCheck.addresses.map((each: Address)=>{if(each.is_default) genUserAddress.current=each});
         if(genUserAddress.current.addressID === 0){ setdialogType('defaultAddressRequired');setloading(false);return}
+        setAddr(genUserAddress.current);
         setShipCountry(genUserAddress.current.country);
         paymentGateway(genUserData.current.userID);
         cp.refresh('card');
@@ -204,6 +256,8 @@ const Checkout = () => {
         e.preventDefault();
         setOrderError(null);
         setloading(true);
+        // The order is built from the account's default address, so a typed change must land first.
+        if (!(await saveAddress())) { setloading(false); return; }
         const createOrder = await paymentOnDeliveryHandler({userid:genUserData.current.userID,currency:selectedCode(),productid:params.productID,colorid:params.colorID,sizeid:params.sizeID,quantity:qty.current,couponCode:cp.couponRef.current,giftCardCode:cp.giftRef.current,giftOnly:cp.coveredRef.current,shippingServiceId:serviceIdRef.current})
         switch (createOrder.status) {
             case 200:
@@ -297,66 +351,56 @@ const Checkout = () => {
             {allAddresses.length > 0 && <AddressPicker addresses={allAddresses} userID={genUserData.current.userID} returnTo={typeof window !== 'undefined' ? window.location.pathname : '/'} onChanged={async () => { setloading(true); await sync(); }}/>}
             <div className="space-y-4">
             <h2 className="text-xl font-semibold text-gray-900">Delivery Details</h2>
-            
+            <p className="text-sm text-gray-600">Check where this order should go. Anything you change here is saved to your account when you place the order.</p>
+            {addrError && <p role="alert" className="text-sm text-red-600">{addrError}</p>}
+
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                <label htmlFor="your_name" className="mb-2 block text-sm font-medium text-gray-900"> Your name </label>
-                <input disabled={true} value={genUserData.current.userName} type="text" id="your_name" className="block w-full rounded-lg border border-gray-300 bg-gray-50 p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600" placeholder="Full name" required />
+                <label htmlFor="your_name" className="mb-2 block text-sm font-medium text-gray-900"> Your name* </label>
+                <input value={addr.userName} onChange={e => setField('userName', e.target.value)} type="text" id="your_name" autoComplete="name" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="Full name" required />
                 </div>
 
                 <div>
                 <label htmlFor="your_email" className="mb-2 block text-sm font-medium text-gray-900"> Your email* </label>
-                <input disabled={true} value={genUserData.current.email} type="email" id="your_email" className="block w-full rounded-lg border border-gray-300 bg-gray-50 p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600" placeholder="you@example.com" required />
+                <input disabled={true} value={genUserData.current.email} type="email" id="your_email" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="you@example.com" required />
                 </div>
 
                 <div>
-                <div className="mb-2 flex items-center gap-2">
-                    <label htmlFor="select-country-input-3" className="block text-sm font-medium text-gray-900"> Country* </label>
-                </div>
-                <input disabled={true} value={genUserAddress.current.country} type='text' placeholder='Country' id="select-country-input-3" className="block w-full rounded-lg border border-gray-300 bg-gray-50 p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600" required/>
+                <label htmlFor="select-country-input-3" className="mb-2 block text-sm font-medium text-gray-900"> Country* </label>
+                <input value={addr.country} onChange={e => { setField('country', e.target.value); setShipCountry(e.target.value); }} type='text' placeholder='Country' id="select-country-input-3" autoComplete="country-name" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" required/>
                 </div>
 
                 <div>
-                <div className="mb-2 flex items-center gap-2">
-                    <label htmlFor="select-city-input-3" className="block text-sm font-medium text-gray-900"> City* </label>
+                <label htmlFor="select-city-input-3" className="mb-2 block text-sm font-medium text-gray-900"> City* </label>
+                <input value={addr.city} onChange={e => setField('city', e.target.value)} type='text' placeholder='City' id="select-city-input-3" autoComplete="address-level2" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" required/>
                 </div>
-                <input disabled={true} value={genUserAddress.current.city} type='text' placeholder='City' id="select-city-input-3" className="block w-full rounded-lg border border-gray-300 bg-gray-50 p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600" required/>
+
+                <div>
+                <label htmlFor="state-input" className="mb-2 block text-sm font-medium text-gray-900"> State / province* </label>
+                <input value={addr.state} onChange={e => setField('state', e.target.value)} type="text" id="state-input" autoComplete="address-level1" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="State / province" required />
                 </div>
 
                 <div>
                 <label htmlFor="phone-input-3" className="mb-2 block text-sm font-medium text-gray-900"> Phone Number* </label>
-                <div className="flex items-center">
-                    
-                    <div className="relative w-full">
-                    <input disabled={true} value={genUserData.current.mobile_number} type="text" maxLength={10} minLength={10} id="phone-input" className="z-20 block w-full rounded-lg border border-gray-300 bg-gray-50 p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 " placeholder="Phone number" required />
-                    </div>
-                </div>
+                <input value={String(addr.contactNumber ?? '')} onChange={e => setField('contactNumber', e.target.value)} type="tel" id="phone-input-3" autoComplete="tel" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="Phone number" required />
                 </div>
 
                 <div>
-                <label htmlFor="pincode" className="mb-2 block text-sm font-medium text-gray-900"> Pin Code </label>
-                <input disabled={true} value={genUserAddress.current.postalCode} type="number" minLength={6} maxLength={10} id="pincode" className="block w-full rounded-lg border border-gray-300 bg-gray-50 p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600" placeholder="Postal code" required />
+                <label htmlFor="pincode" className="mb-2 block text-sm font-medium text-gray-900"> Postal code* </label>
+                <input value={String(addr.postalCode ?? '')} onChange={e => setField('postalCode', e.target.value)} type="text" id="pincode" autoComplete="postal-code" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="Postal code" required />
                 </div>
 
                 <div>
-                <label htmlFor="address1" className="mb-2 block text-sm font-medium text-gray-900">Address 1</label>
-                <input disabled={true} value={genUserAddress.current.addressLine1} type="text" id="address1" className="block w-full rounded-lg border border-gray-300 bg-gray-50 p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600" placeholder="Address Line 1" required />
+                <label htmlFor="address1" className="mb-2 block text-sm font-medium text-gray-900">Address 1*</label>
+                <input value={addr.addressLine1} onChange={e => setField('addressLine1', e.target.value)} type="text" id="address1" autoComplete="address-line1" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="Address Line 1" required />
                 </div>
 
                 <div>
                 <label htmlFor="address2" className="mb-2 block text-sm font-medium text-gray-900">Address 2</label>
-                <input disabled={true} value={genUserAddress.current.addressLine2} type="text" id="address2" className="block w-full rounded-lg border border-gray-300 bg-gray-50 p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600" placeholder="Address Line 2" required />
+                <input value={addr.addressLine2} onChange={e => setField('addressLine2', e.target.value)} type="text" id="address2" autoComplete="address-line2" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="Apartment, suite, etc. (optional)" />
                 </div>
-
-                {/* <div className="sm:col-span-2">
-                <button type="button" className="flex w-full items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-5 py-2.5 text-sm font-medium text-gray-900 hover:bg-gray-100 hover:text-primary-700 focus:z-10 focus:outline-hidden focus:ring-4 focus:ring-gray-100">
-                    <svg className="h-5 w-5" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24">
-                    <path stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 12h14m-7 7V5" />
-                    </svg>
-                    Add new address
-                </button>
-                </div> */}
             </div>
+            {editedAddr && <button type="button" onClick={commitAddress} disabled={savingAddr} className="btn-outline disabled:opacity-60">{savingAddr ? 'Saving…' : 'Save address & update delivery'}</button>}
             </div>
 
             <div className="space-y-4">
@@ -550,7 +594,7 @@ const Checkout = () => {
             <div id='payment-integration' className={`payment-integration`}>
                 {(clientSecret && onlinePayment && !cp.covered) && (
                     <Elements key={clientSecret} options={options} stripe={stripePromise}>
-                    <CheckoutForm orderID={orderID.current} userID={genUserData.current.userID}/>
+                    <CheckoutForm orderID={orderID.current} userID={genUserData.current.userID} beforePay={saveAddress}/>
                     </Elements>
                 )}
             </div>

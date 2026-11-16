@@ -3,6 +3,7 @@ import { client } from '../data/DB';
 import { categoryFilterSchema, categorySchema, filterSchema, getCategorySchema, getProductNameSchema, MainSubCategorySchema } from '../validators/siteDataValidation';
 import { checkSchema, matchedData, validationResult } from 'express-validator';
 import { clientIp, keyedLimiter } from '../middleware/rateLimit';
+import { escapeLike, searchMatch, searchMatchAnyWord, searchRank } from '../lib/search';
 const router = express.Router();
 const articleTable = 'articles';
 const categoryTable = 'categories';
@@ -268,17 +269,17 @@ router.get('/filter/category-only/:categoryID/:categoryName',getCategorySchema,a
     
 });
 async function searchProducts(productName:string){
+    const term = escapeLike(productName);
     const query = `SELECT products.productid, products.title, categories.name AS category,(SELECT b.name FROM brands b WHERE b.brandid = products.brandid) AS brand, 
         products.price, products.discount,products.stock, productparams.stars, 
         productparams.isnew, productparams.issale, productparams.isdiscount 
         FROM products 
         INNER JOIN categories ON products.categoryid = categories.categoryid 
         INNER JOIN productparams ON products.productid = productparams.productid
-        WHERE products.archived_at IS NULL AND products.online_store AND (products.title ILIKE '%' || $1 || '%' 
-        OR products.description ILIKE '%' || $1 || '%' 
-        OR products.tags ILIKE '%' || $1 || '%')`;
+        WHERE products.archived_at IS NULL AND products.online_store AND ${searchMatch('products', '$1')}
+        ORDER BY ${searchRank('products', '$1')}`;
     try {
-        const response = await client.query(query, [productName]);
+        const response = await client.query(query, [term]);
         if (response.rows.length === 0) return [];
 
         const products = await Promise.all(
@@ -308,6 +309,7 @@ async function searchProducts(productName:string){
     }
 }
 async function searchFilteredProducts(productName:string,minPrice:string,maxPrice:string,rating:string){
+    const term = escapeLike(productName);
     const query = `SELECT products.productid, products.title, categories.name AS category,(SELECT b.name FROM brands b WHERE b.brandid = products.brandid) AS brand, 
        products.price, products.discount,products.stock, productparams.stars, 
        productparams.isnew, productparams.issale, productparams.isdiscount 
@@ -317,12 +319,10 @@ async function searchFilteredProducts(productName:string,minPrice:string,maxPric
         WHERE products.archived_at IS NULL AND products.online_store AND products.discount >= $2 
         AND products.discount <= $3 
         AND productparams.stars >= $4 
-        AND (
-      products.title ILIKE '%' || $1 || '%' 
-      OR products.description ILIKE '%' || $1 || '%' 
-      OR products.tags ILIKE '%' || $1 || '%')`;
+        AND ${searchMatch('products', '$1')}
+        ORDER BY ${searchRank('products', '$1')}`;
     try {
-        const response = await client.query(query, [productName,minPrice,maxPrice,rating]);
+        const response = await client.query(query, [term,minPrice,maxPrice,rating]);
         if (response.rows.length === 0) return [];
 
         const products = await Promise.all(
@@ -351,6 +351,40 @@ async function searchFilteredProducts(productName:string,minPrice:string,maxPric
         return [];
     }
 }
+/**
+ * Fallback when the phrase found nothing: match any of the words on a word boundary.
+ * Used instead of re-running the substring match per word, which let a common word
+ * like "at" pull in half the catalogue and report a nonsense search as successful.
+ */
+async function searchAnyWord(words: string[], filters?: {minPrice:string,maxPrice:string,rating:string}){
+    const { sql, params } = searchMatchAnyWord('products', words.map(w => w.toLowerCase()).filter(w => w.length > 1));
+    if (sql === 'false' || params.length === 0) return [];
+    const args: unknown[] = [...params];
+    let extra = '';
+    if (filters) {
+        args.push(filters.minPrice, filters.maxPrice, filters.rating);
+        extra = ` AND products.discount >= $${args.length - 2} AND products.discount <= $${args.length - 1} AND productparams.stars >= $${args.length}`;
+    }
+    try {
+        const response = await client.query(
+            `SELECT products.productid, products.title, categories.name AS category,(SELECT b.name FROM brands b WHERE b.brandid = products.brandid) AS brand,
+             products.price, products.discount,products.stock, productparams.stars,
+             productparams.isnew, productparams.issale, productparams.isdiscount
+             FROM products
+             INNER JOIN categories ON products.categoryid = categories.categoryid
+             INNER JOIN productparams ON products.productid = productparams.productid
+             WHERE products.archived_at IS NULL AND products.online_store AND ${sql}${extra}
+             ORDER BY (products.stock > 0) DESC, products.title`, args);
+        return await Promise.all(response.rows.map(async product => ({
+            ...product,
+            colors: await getColors(product.productid),
+            sizes: await getSizes(product.productid),
+            reviewCount: await review(product.productid),
+            images: await getImage(product.productid),
+        })));
+    } catch { return []; }
+}
+
 const removeDuplicates = (products: any[]) => {
     const seen = new Set();
     return products.filter(product => {
@@ -362,27 +396,30 @@ const removeDuplicates = (products: any[]) => {
 // Live suggestions while typing: a handful of products whose title contains the text, closest matches first.
 router.get('/search/suggest',keyedLimiter(120,60,req=>clientIp(req),'Please slow down.'),checkSchema({q:{in:['query'],isString:true,trim:true,isLength:{options:{min:2,max:100}}}}),async(req:Request,res:Response)=>{
     if(!validationResult(req).isEmpty()) return res.json({suggestions:[]});
-    const q = (matchedData(req).q as string).replace(/[%_\\]/g,m=>'\\'+m);
+    const q = escapeLike((matchedData(req).q as string));
     try {
+        // Suggestions are prefix-first: a shopper typing "shi" wants shirts, not
+        // "sushi". Word matching and typo tolerance only fill the remaining slots.
         const rows = (await client.query(
             `SELECT p.productid, p.title, p.discount, i.imglink, i.imgalt FROM products p
              LEFT JOIN productimages i ON i.productid = p.productid AND i.isprimary
-             WHERE p.archived_at IS NULL AND p.online_store AND p.title ILIKE '%' || $1 || '%'
-             ORDER BY (p.title ILIKE $1 || '%') DESC, (p.stock > 0) DESC, p.title LIMIT 6`,[q])).rows;
+             WHERE p.archived_at IS NULL AND p.online_store AND ${searchMatch('p', '$1')}
+             ORDER BY (p.title ILIKE $1 || '%') DESC, ${searchRank('p', '$1')}, p.title LIMIT 6`,[q])).rows;
         res.set('Cache-Control','public, max-age=30').json({suggestions:rows});
     } catch (error) { res.json({suggestions:[]}); }
 });
 router.get('/search/product/:productName',getProductNameSchema, async(req:Request,res:Response)=>{
     if(validationResult(req).isEmpty()){
         const {productName} = matchedData(req);
-        const filteredProductName = (productName as string).split('-');
         try {
-            const productsPromises = filteredProductName.map(each => searchProducts(each));
-            const products = await Promise.all(productsPromises);
-            const flatProducts = products.flat();
-            const uniqueProducts = removeDuplicates(flatProducts);
+            // Search the phrase as typed first ("blue shirt"), so a product that matches
+            // all the words wins over one that happens to match a single word. Only when
+            // that finds nothing do we widen out to products matching any one word.
+            const phrase = (productName as string).split('-').join(' ').trim();
+            let uniqueProducts = await searchProducts(phrase);
+            if (uniqueProducts.length === 0) uniqueProducts = await searchAnyWord((productName as string).split('-').filter(Boolean));
             // What shoppers search for, and what they find nothing for (Admin > Search insights).
-            client.query(`INSERT INTO search_log (term, results) VALUES ($1,$2)`,[(productName as string).replace(/-/g,' ').trim().toLowerCase().slice(0,100),uniqueProducts.length]).catch(()=>{});
+            client.query(`INSERT INTO search_log (term, results) VALUES ($1,$2)`,[phrase.toLowerCase().slice(0,100),uniqueProducts.length]).catch(()=>{});
             res.status(200).json({data:uniqueProducts});
         } catch (error) {
             res.status(500).json({error:'Server Error'})
@@ -392,12 +429,10 @@ router.get('/search/product/:productName',getProductNameSchema, async(req:Reques
 router.get('/search/filtered-product/:productName/:minPrice/:maxPrice/:rating',async(req:Request,res:Response)=>{
     if(validationResult(req).isEmpty()){
         const {productName,minPrice,maxPrice,rating} = req.params as {productName:string,minPrice:string,maxPrice:string,rating:string};
-        const filteredProductName = productName.split('-');
         try {
-            const productsPromises = filteredProductName.map(each => searchFilteredProducts(each,minPrice,maxPrice,rating));
-            const products = await Promise.all(productsPromises);
-            const flatProducts = products.flat();
-            const uniqueProducts = removeDuplicates(flatProducts);
+            const phrase = productName.split('-').join(' ').trim();
+            let uniqueProducts = await searchFilteredProducts(phrase,minPrice,maxPrice,rating);
+            if (uniqueProducts.length === 0) uniqueProducts = await searchAnyWord(productName.split('-').filter(Boolean), {minPrice,maxPrice,rating});
             return res.status(200).json({data:uniqueProducts});
         } catch (error) {
             return res.sendStatus(500);

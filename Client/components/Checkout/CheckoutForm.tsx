@@ -6,7 +6,7 @@ import {
 } from "@stripe/react-stripe-js";
 import { useRouter, useParams } from "next/navigation";
 import { cardCheckoutHandler } from "@/app/api/paymentSystem";
-export default function CheckoutForm({orderID,userID}:{orderID:number,userID:number}) {
+export default function CheckoutForm({orderID,userID,beforePay}:{orderID:number,userID:number,beforePay?:()=>Promise<boolean>|boolean}) {
   const stripe = useStripe();
   const elements = useElements();
   const router = useRouter();
@@ -109,6 +109,8 @@ export default function CheckoutForm({orderID,userID}:{orderID:number,userID:num
       return;
     }
     setIsLoading(true);
+    // The order ships to the saved address, so an edit in the form has to land before the card is charged.
+    if (beforePay && (await beforePay()) === false) { setIsLoading(false); return; }
 
     const { error, paymentIntent } = await stripe.confirmPayment({
       elements,

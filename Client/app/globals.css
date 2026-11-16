@@ -205,3 +205,74 @@ img.hover-zoom {
 .dark .border-black { border-color: var(--color-gray-400); }
 .dark input, .dark select, .dark textarea { background-color: #141b2a; color: var(--color-gray-900); }
 .dark input::placeholder, .dark textarea::placeholder { color: var(--color-gray-500); }
+
+/* ---------------------------------------------------------------- accessibility */
+
+/*
+ * Skip link: the first focusable element on every page. Visually hidden until focused, then
+ * shown at the top-left so a keyboard user can jump straight past the navigation (2.4.1).
+ */
+.skip-link {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 100;
+  background: #111827;
+  color: #ffffff;
+  padding: 0.75rem 1.25rem;
+  border-radius: 0 0 0.5rem 0;
+  font-weight: 600;
+  text-decoration: none;
+  /*
+   * Hidden by clipping rather than by moving it off-screen: a negative offset widens the
+   * scrollable area and made every phone page scroll sideways by 9999px. Clipping keeps the
+   * document's width honest while the link stays focusable and is revealed on focus.
+   */
+  clip-path: inset(50%);
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  white-space: nowrap;
+}
+.skip-link:focus {
+  clip-path: none;
+  overflow: visible;
+  width: auto;
+  height: auto;
+}
+
+/*
+ * Keep the browser's focus ring (it adapts to the platform and forced-colors) and just give
+ * it room. Only elements that deliberately removed it get a custom ring, and that ring uses
+ * the brand colour which is checked against both the light and dark surfaces.
+ */
+:focus-visible {
+  outline-offset: 2px;
+}
+.skip-link:focus-visible,
+.btn-outline:focus-visible {
+  outline: 2px solid var(--color-primary-600);
+  outline-offset: 2px;
+}
+
+/* In-page anchors (e.g. #reviews) must not land under the sticky header. */
+#main-content,
+[id] {
+  scroll-margin-block-start: 90px;
+}
+
+/*
+ * Respect the motion preference (2.3.3): animations are opt-in. Anyone who asked the system
+ * for reduced motion gets the static version, and a slide or scale becomes nothing rather
+ * than a shorter slide.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

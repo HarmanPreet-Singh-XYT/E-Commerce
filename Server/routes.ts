@@ -17,6 +17,9 @@ import account from './routes/account'
 import guest from './routes/guest'
 import cartMerge from './routes/cartMerge'
 import account2 from './routes/account2'
+import apiV1 from './routes/apiV1'
+import redirects from './routes/redirects'
+import apiDocs from './routes/apiDocs'
 import seller from './routes/seller'
 import sellersPublic from './routes/sellersPublic'
 import messages from './routes/messages'
@@ -130,4 +133,7 @@ router.use('/',account);
 router.use('/',guest);
 router.use('/',cartMerge);
 router.use('/',account2);
+router.use('/',apiV1);
+router.use('/',redirects);
+router.use('/',apiDocs);
 export default router;

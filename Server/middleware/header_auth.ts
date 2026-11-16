@@ -17,6 +17,13 @@ export const hasValidSecret = (req: Request): boolean => {
 };
 
 function authenticateToken(req: Request, res: Response, next: NextFunction) {
+    // The integration API authenticates with its own scoped API key (or this secret),
+    // so it must not be turned away here before that check can run. This middleware is
+    // mounted on the whole app, so the path still carries the /api prefix.
+    if (/^\/api\/v1\//.test(req.path)) return next();
+    // API documentation is not sensitive, and a developer needs it before they have a key.
+    if (req.path === '/api/openapi.json') return next();
+
     const secret = req.headers['x-api-secret'];
 
     if (!API_SECRET || typeof secret !== 'string' || !matches(secret, API_SECRET)) {

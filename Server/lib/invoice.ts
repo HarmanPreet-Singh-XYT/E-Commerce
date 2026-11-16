@@ -3,6 +3,7 @@ import PDFDocument from 'pdfkit';
 import { Pool, PoolClient } from 'pg';
 import { formatMoney } from './money';
 import { baseCode, formatIn } from './currency';
+import { parseBreakdown } from './tax';
 
 type Db = Pool | PoolClient;
 
@@ -20,6 +21,8 @@ export interface InvoiceData {
   shipping: number;
   codFee: number;
   tax: number;
+  /** Tax split by rate, so the invoice shows what was charged at each rate (VAT rules require it). */
+  taxBreakdown: { label: string; ratePercent: number; amount: number; taxable: number }[];
   total: number;
   refunded: number;
   /** What the customer was charged, when that was not in the store's currency. */
@@ -61,7 +64,9 @@ export const loadInvoice = async (db: Db, orderid: number): Promise<(InvoiceData
     address: o.addressline1 ? { line1: o.addressline1, line2: o.addressline2 || undefined, city: o.city, state: o.state, postalcode: o.postalcode, country: o.country } : null,
     items: lines,
     ...(o.currency && o.charge_minor !== null && String(o.currency).trim() !== baseCode() ? { charged: { code: String(o.currency).trim(), rate: Number(o.fx_rate), text: formatIn(String(o.currency).trim() === 'JPY' ? Number(o.charge_minor) : Number(o.charge_minor) / 100, String(o.currency).trim()) } } : {}),
-    subtotal, discount, couponCode: o.coupon_code, giftCard: n(o.gift_card_amount), shipping, tax, total,
+    subtotal, discount, couponCode: o.coupon_code, giftCard: n(o.gift_card_amount), shipping, tax,
+    taxBreakdown: parseBreakdown(o.tax_breakdown).map(r => ({ label: r.label, ratePercent: r.ratePercent, amount: r.amount, taxable: r.taxable })),
+    total,
     // Whatever isn't explained by items, discount, shipping and tax is the cash-on-delivery fee.
     codFee: Math.max(0, Math.round((total - (subtotal - discount + shipping + tax)) * 100) / 100),
     refunded: n(o.refunded_amount),
@@ -130,7 +135,18 @@ export const renderInvoicePdf = (d: InvoiceData): Promise<Buffer> =>
     if (d.discount > 0) row(`Discount${d.couponCode ? ` (${d.couponCode})` : ''}`, `-${money(d.discount)}`);
     row('Shipping', money(d.shipping));
     if (d.codFee > 0) row('Cash on delivery fee', money(d.codFee));
-    if (d.tax > 0) row('Tax', money(d.tax));
+    // Per-rate rows when the order carries a breakdown; one total line otherwise (older orders).
+    if (d.tax > 0) {
+      if (d.taxBreakdown.length > 1 || (d.taxBreakdown[0] && d.taxBreakdown[0].ratePercent > 0)) {
+        for (const r of d.taxBreakdown) {
+          if (r.amount === 0 && r.ratePercent === 0) continue;
+          row(`${r.label} ${r.ratePercent}% on ${money(r.taxable)}`, money(r.amount));
+        }
+        if (d.taxBreakdown.length > 1) row('Tax total', money(d.tax));
+      } else {
+        row('Tax', money(d.tax));
+      }
+    }
     row('Total', money(d.total), true);
     if (d.giftCard > 0) row('Paid by gift card', `-${money(d.giftCard)}`);
     if (d.refunded > 0) row('Refunded', `-${money(d.refunded)}`);

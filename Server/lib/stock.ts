@@ -48,12 +48,7 @@ export const reserveStock = async (conn: PoolClient, lines: StockLine[]): Promis
     );
     if (r.rowCount === 0) throw new CheckoutError('OUT_OF_STOCK', 'Insufficient stock', { productid });
     await conn.query(`UPDATE productparams SET sold = COALESCE(sold, 0) + $2 WHERE productid = $1`, [productid, qty]);
-    // Keep the default location's slice in step with the aggregate.
-    await conn.query(`INSERT INTO inventory_levels (productid, locationid, stock) SELECT $1, l.locationid, 0 FROM locations l WHERE l.is_default ON CONFLICT DO NOTHING`, [productid]);
-    await conn.query(
-      `UPDATE inventory_levels il SET stock = CASE WHEN p.track_inventory THEN GREATEST(il.stock - $2, 0) ELSE il.stock END
-       FROM products p, locations l
-       WHERE il.productid = $1 AND il.locationid = l.locationid AND l.is_default AND p.productid = il.productid`, [productid, qty]);
+    await allocateFromLocations(conn, productid, qty);
   }
   // A size or colour with its own count is a second pool: NULL means "not tracked", so the guard lets it through.
   // The product's own backorder/untracked settings win over a pool, so a backordered product can still be bought.
@@ -85,11 +80,63 @@ export const reserveStock = async (conn: PoolClient, lines: StockLine[]): Promis
   }
 };
 
+
+/**
+ * Takes `qty` out of the per-location rows, so the warehouse picture matches what was sold.
+ *
+ * The default location is drawn down first (that is the one a single-warehouse store uses),
+ * then any other location with stock, fullest first. When the levels do not add up to the
+ * quantity — a store that never split its stock — the default row is clamped instead of
+ * going negative, because `products.stock` is still the authoritative guard.
+ */
+export const allocateFromLocations = async (conn: PoolClient, productid: number, qty: number): Promise<void> => {
+  const tracked = (await conn.query(`SELECT track_inventory FROM products WHERE productid = $1`, [productid])).rows[0]?.track_inventory;
+  if (!tracked) return;
+  // A product created outside the admin (an import, a fixture, this API) may have no
+  // location rows at all. Seed the default location so the sale has somewhere to come
+  // from; other locations start empty.
+  //
+  // `products.stock` was ALREADY decremented by the caller, so the pre-sale total is
+  // stock + qty. Seeding with the post-decrement value and then subtracting again would
+  // take the quantity out twice.
+  await conn.query(
+    `INSERT INTO inventory_levels (productid, locationid, stock)
+     SELECT p.productid, l.locationid, CASE WHEN l.is_default THEN p.stock + $2 ELSE 0 END
+     FROM products p CROSS JOIN locations l
+     WHERE p.productid = $1 AND l.active ON CONFLICT DO NOTHING`, [productid, qty]);
+
+  const levels = (await conn.query(
+    `SELECT il.locationid, il.stock, l.is_default
+     FROM inventory_levels il JOIN locations l ON l.locationid = il.locationid
+     WHERE il.productid = $1 AND l.active
+     ORDER BY l.is_default DESC, il.stock DESC, il.locationid`, [productid])).rows as { locationid: number; stock: number; is_default: boolean }[];
+
+  let left = qty;
+  for (const l of levels) {
+    if (left <= 0) break;
+    const take = Math.min(l.stock, left);
+    if (take <= 0) continue;
+    await conn.query(`UPDATE inventory_levels SET stock = stock - $3 WHERE productid = $1 AND locationid = $2`, [productid, l.locationid, take]);
+    left -= take;
+  }
+  // Only when the levels genuinely could not cover the sale (a store that has never split
+  // its stock) does the default row absorb the rest. Guarded so it can never zero a row
+  // that was already drawn down correctly.
+  if (left > 0) {
+    await conn.query(
+      `UPDATE inventory_levels il SET stock = GREATEST(il.stock - $2, 0)
+       FROM locations l WHERE il.productid = $1 AND il.locationid = l.locationid AND l.is_default`, [productid, left]);
+  }
+};
+
 /** Puts goods back on the shelf, including the size/colour counts that were tracked. */
 export const restoreStock = async (conn: PoolClient, lines: StockLine[]): Promise<void> => {
   for (const [productid, qty] of byProduct(lines)) {
     await conn.query(`UPDATE products SET stock = stock + $2 WHERE productid = $1`, [productid, qty]);
     await conn.query(`UPDATE productparams SET sold = GREATEST(COALESCE(sold, 0) - $2, 0) WHERE productid = $1`, [productid, qty]);
+    // Goods come back to the default location: it is where a single-warehouse store keeps
+    // everything, and a return gives no reliable way to know which location shipped it.
+    await conn.query(`INSERT INTO inventory_levels (productid, locationid, stock) SELECT $1, l.locationid, 0 FROM locations l WHERE l.is_default ON CONFLICT DO NOTHING`, [productid]);
     await conn.query(`UPDATE inventory_levels il SET stock = il.stock + $2 FROM locations l WHERE il.productid = $1 AND il.locationid = l.locationid AND l.is_default`, [productid, qty]);
   }
   for (const key of ['sizeid', 'colorid'] as const) {

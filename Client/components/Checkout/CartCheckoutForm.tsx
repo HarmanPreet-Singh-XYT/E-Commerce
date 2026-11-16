@@ -6,7 +6,7 @@ import {
 } from "@stripe/react-stripe-js";
 import { useRouter } from "next/navigation";
 import { cartCardCheckoutHandler } from "@/app/api/paymentSystem";
-export default function CartCheckoutForm({orderID,userID,onPaymentInfo}:{orderID:number,userID:number,onPaymentInfo?:()=>void}) {
+export default function CartCheckoutForm({orderID,userID,beforePay,onPaymentInfo}:{orderID:number,userID:number,beforePay?:()=>Promise<boolean>|boolean,onPaymentInfo?:()=>void}) {
   const stripe = useStripe();
   const elements = useElements();
   const router = useRouter();
@@ -108,6 +108,8 @@ export default function CartCheckoutForm({orderID,userID,onPaymentInfo}:{orderID
       return;
     }
     setIsLoading(true);
+    // The order ships to the saved address, so an edit in the form has to land before the card is charged.
+    if (beforePay && (await beforePay()) === false) { setIsLoading(false); return; }
     // The customer has committed to paying: that is the moment to tell the pixels, before the redirect.
     onPaymentInfo?.();
 

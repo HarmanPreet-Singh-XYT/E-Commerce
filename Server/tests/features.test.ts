@@ -194,22 +194,35 @@ describe('abandoned cart reminders', () => {
   const optIn = (userid: number) => db.query(`UPDATE users SET promotional = true WHERE userid = $1`, [userid]);
   const mailbox = () => { const sent: any[] = []; setTransport({ sendMail: async (m: any) => { sent.push(m); } } as any); return sent; };
 
-  it('emails opted-in customers whose cart went quiet, once', async () => {
+  // The recovery cadence is a short sequence (1h / 24h / 72h by default), not a single
+  // email: one nudge was leaving recoverable carts on the table.
+  it('emails an opted-in customer whose cart went quiet, then steps through the sequence', async () => {
     const sent = mailbox();
     const u = await makeUser();
     await optIn(u.userid);
     const p = await makeProduct({ price: 30 });
     await addToCart(u.userid, p, 2);
-    expect(await sendCartReminders()).toBe(0); // too fresh
-    await backdate(u.userid, 25);
+
+    // Too fresh even for the first step.
+    expect(await sendCartReminders()).toBe(0);
+
+    // Past the first threshold (1 hour).
+    await backdate(u.userid, 2);
     expect(await sendCartReminders()).toBe(1);
     expect(sent).toHaveLength(1);
     expect(sent[0].to).toBe(u.email);
-    expect(sent[0].html).toContain(p.productid ? 'TEST Product' : '');
+    expect(sent[0].html).toContain('TEST Product');
     expect(sent[0].html).toContain('$60.00');
     expect(sent[0].html).toContain('opted in');
-    expect(await sendCartReminders()).toBe(0); // not again for the same cart
+
+    // The same step never goes out twice for an unchanged cart.
+    expect(await sendCartReminders()).toBe(0);
     expect(sent).toHaveLength(1);
+
+    // Past the second threshold (24 hours) the next step goes out.
+    await backdate(u.userid, 25);
+    expect(await sendCartReminders()).toBe(1);
+    expect(sent).toHaveLength(2);
   });
 
   it('re-arms when the cart changes, but not before it has gone quiet again', async () => {
@@ -240,17 +253,50 @@ describe('abandoned cart reminders', () => {
     expect(sent).toHaveLength(0);
   });
 
-  it('skips carts that are too old, or whose items are all sold out', async () => {
+  it('stops after the last step, and skips carts that are too old or all sold out', async () => {
     const sent = mailbox();
-    const stale = await makeUser();
-    const soldOut = await makeUser();
+    const u = await makeUser();
+    await optIn(u.userid);
     const p = await makeProduct();
-    const gone = await makeProduct({ stock: 0 });
-    for (const x of [stale, soldOut]) await optIn(x.userid);
-    await addToCart(stale.userid, p); await backdate(stale.userid, 24 * 10);
-    await addToCart(soldOut.userid, gone); await backdate(soldOut.userid, 30);
+    await addToCart(u.userid, p);
+
+    // Each step goes out once for one cart state; the sequence is finite. The cart keeps
+    // one timestamp throughout: moving it again would be a cart edit, which legitimately
+    // restarts the sequence.
+    const ageTo = async (hours: number) => {
+      await db.query(`ALTER TABLE cartitems DISABLE TRIGGER update_cartitem_updatedat_trigger`);
+      try {
+        await db.query(`UPDATE cartitems SET updatedat = LOCALTIMESTAMP - make_interval(hours => $2) WHERE userid = $1`, [u.userid, hours]);
+        // Keep the recorded steps on the same cart state so they are recognised.
+        await db.query(`UPDATE cart_reminder_steps SET cart_updated_at = LOCALTIMESTAMP - make_interval(hours => $2) WHERE userid = $1`, [u.userid, hours]);
+      } finally {
+        await db.query(`ALTER TABLE cartitems ENABLE TRIGGER update_cartitem_updatedat_trigger`);
+      }
+    };
+    await ageTo(2);
+    expect(await sendCartReminders()).toBe(1);   // step 1
+    expect(await sendCartReminders()).toBe(0);   // step 1 only once
+    await ageTo(25);
+    expect(await sendCartReminders()).toBe(1);   // step 2
+    await ageTo(73);
+    expect(await sendCartReminders()).toBe(1);   // step 3
+    const afterSequence = sent.length;
+    expect(afterSequence).toBe(3);
+
+    // A cart older than the window is left alone.
+    const stale = await makeUser();
+    await optIn(stale.userid);
+    await addToCart(stale.userid, p);
+    await backdate(stale.userid, 24 * 30);
     expect(await sendCartReminders()).toBe(0);
-    expect(sent).toHaveLength(0);
+
+    // So is one whose items cannot be bought.
+    const soldOut = await makeUser();
+    await optIn(soldOut.userid);
+    const gone = await makeProduct({ stock: 0 });
+    await addToCart(soldOut.userid, gone);
+    await backdate(soldOut.userid, 30);
+    expect(await sendCartReminders()).toBe(0);
   });
 
   it('does not use up the reminder when mail cannot be sent', async () => {

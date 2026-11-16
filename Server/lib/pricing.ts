@@ -1,5 +1,7 @@
 import { getConfig } from './config';
 import type { ShippingRule } from './shipping';
+import type { TaxBreakdownRow, TaxClass, TaxRate } from './tax';
+import { taxFor } from './tax';
 
 export const toCents = (v: number | string): number => Math.round(Number(v) * 100);
 export const fromCents = (c: number): number => c / 100;
@@ -19,18 +21,21 @@ export interface Pricing {
   pointsDiscount: number;
   /** What is left to pay by card / on delivery (equals total when no gift card or credit is used). */
   due: number;
+  /** The tax split by rate, for the invoice. Empty when no tax was charged. */
+  taxBreakdown: TaxBreakdownRow[];
 }
 
 /** Stripe refuses card charges below this, so a gift card must never leave a smaller remainder. */
 export const MIN_CARD_CHARGE_CENTS = 50;
 
-const taxOf = (taxable: number, subtotal: number, lines: { taxClass: string; subtotal: number }[] | undefined, cfg: ReturnType<typeof getConfig>): number => {
-  if (!lines?.length || subtotal <= 0) return Math.round((taxable * cfg.taxRatePercent) / 100);
-  const rate = (c: string) => (c === 'zero' || c === 'exempt' ? 0 : c === 'reduced' ? cfg.taxReducedPercent : cfg.taxRatePercent);
-  const byClass = new Map<string, number>();
-  for (const l of lines) byClass.set(l.taxClass, (byClass.get(l.taxClass) ?? 0) + toCents(l.subtotal));
-  return Math.round([...byClass].reduce((sum, [c, cents]) => sum + (cents * taxable / subtotal) * rate(c) / 100, 0));
-};
+/** Rates resolved for the destination; absent, the store's configured percentages apply to every class. */
+const ownRates = (cfg: ReturnType<typeof getConfig>): Map<TaxClass, TaxRate> => new Map(
+  (['standard', 'reduced', 'zero', 'exempt'] as TaxClass[]).map(c => [c, {
+    taxClass: c,
+    ratePercent: c === 'zero' || c === 'exempt' ? 0 : c === 'reduced' ? cfg.taxReducedPercent : cfg.taxRatePercent,
+    label: 'Tax',
+    fromTable: false,
+  }]));
 
 /**
  * Single source of truth for what a checkout costs. Everything that quotes,
@@ -65,6 +70,11 @@ export const computePricing = (opts: {
   creditMaxPercent?: number;
   /** Value of loyalty points applied as a discount (currency units). */
   pointsDiscount?: number;
+  /**
+   * Rates resolved for the destination (see lib/tax). Absent, the store's configured
+   * percentages are used, which is what a single-jurisdiction store has always done.
+   */
+  taxRates?: Map<TaxClass, TaxRate>;
 }): Pricing => {
   const cfg = getConfig();
   const subtotal = toCents(opts.subtotal);
@@ -85,7 +95,8 @@ export const computePricing = (opts: {
     return opts.freeShipping || fromCents(cents - share) >= over ? sum : sum + toCents(rate);
   }, 0);
   const codFee = opts.cod ? toCents(cfg.codFee) : 0;
-  const tax = taxOf(taxable, subtotal, opts.taxLines, cfg);
+  const taxed = taxFor(opts.taxLines, fromCents(taxable), fromCents(subtotal), opts.taxRates ?? ownRates(cfg));
+  const tax = toCents(taxed.total);
   const total = taxable + shipping + codFee + tax;
   let gift = opts.giftBalance && opts.giftBalance > 0 ? Math.min(toCents(opts.giftBalance), total) : 0;
   const left = total - gift;
@@ -110,5 +121,6 @@ export const computePricing = (opts: {
     codFee: fromCents(codFee),
     tax: fromCents(tax),
     total: fromCents(total),
+    taxBreakdown: taxed.rows,
   };
 };

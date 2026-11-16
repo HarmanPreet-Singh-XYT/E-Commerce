@@ -1,10 +1,13 @@
 import { client } from '../data/DB';
-import { accountMail, retryFailedEmails, sendCartReminder } from './mailer';
+import { accountMail, retryFailedEmails } from './mailer';
 import { refreshRates } from './currency';
 import { siteUrl } from './store';
 import { pruneAnalytics } from './analytics';
 import { getConfig } from './config';
 import { createSettlementRun } from './settlements';
+import { resumeCampaigns } from './campaigns';
+import { dispatchDue } from './webhooks';
+import { sendCartSequence } from './cartRecovery';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
@@ -31,42 +34,13 @@ export const requestPreorderBalances = async (): Promise<number> => {
 };
 
 /**
- * Emails opted-in customers whose cart has sat untouched for `idleHours`
- * (but not for longer than `maxAgeDays`). Each cart state gets one email:
- * touching the cart again re-arms it, nothing else does.
+ * Sends whichever step of the abandoned-cart sequence is due.
+ *
+ * Kept as a named export because it is the housekeeping entry point callers and tests
+ * use; the cadence itself now lives in lib/cartRecovery.
  */
-export const sendCartReminders = async (opts: { idleHours?: number; maxAgeDays?: number } = {}): Promise<number> => {
-  const idle = `${opts.idleHours ?? 24} hours`;
-  const maxAge = `${opts.maxAgeDays ?? 7} days`;
-  const due = await client.query(
-    `SELECT u.userid, u.email, u.username
-     FROM users u
-     JOIN cartitems c ON c.userid = u.userid
-     LEFT JOIN cart_reminders r ON r.userid = u.userid
-     WHERE u.promotional = true
-     GROUP BY u.userid, u.email, u.username, r.sent_at
-     HAVING MAX(c.updatedat) < now() - $1::interval
-        AND MAX(c.updatedat) > now() - $2::interval
-        AND (r.sent_at IS NULL OR r.sent_at < MAX(c.updatedat))`, [idle, maxAge]);
-
-  let sent = 0;
-  for (const u of due.rows) {
-    // Only items that can still be bought; an all-sold-out cart isn't worth an email.
-    const items = (await client.query(
-      `SELECT p.title, c.quantity, p.discount AS unit_price
-       FROM cartitems c JOIN products p ON p.productid = c.productid
-       WHERE c.userid = $1 AND p.stock > 0 AND p.archived_at IS NULL ORDER BY c.cartitemid`, [u.userid])).rows
-      .map(i => ({ title: i.title, quantity: i.quantity, unit_price: Number(i.unit_price) }));
-    if (items.length === 0) continue;
-    if (await sendCartReminder({ userid: u.userid, username: u.username, email: u.email, items })) {
-      await client.query(
-        `INSERT INTO cart_reminders (userid, sent_at) VALUES ($1, now())
-         ON CONFLICT (userid) DO UPDATE SET sent_at = now()`, [u.userid]);
-      sent++;
-    }
-  }
-  return sent;
-};
+export const sendCartReminders = async (opts: { idleHours?: number; maxAgeDays?: number } = {}): Promise<number> =>
+  sendCartSequence({ maxAgeDays: opts.maxAgeDays });
 
 /** Deletes rows that are only useful for a short window. */
 export const prune = async (): Promise<void> => {
@@ -111,13 +85,17 @@ export const runHousekeeping = async (): Promise<void> => {
     const retried = await retryFailedEmails();
     if (retried) console.log(`[housekeeping]: resent ${retried} email(s) that had failed`);
     if (process.env.CART_REMINDERS !== 'false') {
-      const n = await sendCartReminders();
+      const n = await sendCartSequence();
       if (n) console.log(`[housekeeping]: sent ${n} cart reminder(s)`);
     }
     const balances = await requestPreorderBalances();
     if (balances) console.log(`[housekeeping]: requested ${balances} pre-order balance(s)`);
     const settlement = await runScheduledSettlements();
     if (settlement) console.log('[housekeeping]: created a draft settlement run');
+    const campaigns = await resumeCampaigns();
+    if (campaigns) console.log(`[housekeeping]: finished ${campaigns} email campaign(s)`);
+    const hooks = await dispatchDue();
+    if (hooks.attempted) console.log(`[housekeeping]: delivered ${hooks.delivered}/${hooks.attempted} webhook(s)`);
   } catch (err) {
     console.error('[housekeeping] failed', err);
   }

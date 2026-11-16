@@ -17,6 +17,9 @@ export const SETTINGS = {
   codFee: 'COD_FEE',
   taxRatePercent: 'TAX_RATE_PERCENT',
   taxReducedPercent: 'TAX_RATE_REDUCED_PERCENT',
+  riskMediumThreshold: 'RISK_MEDIUM_THRESHOLD',
+  riskHighThreshold: 'RISK_HIGH_THRESHOLD',
+  riskHoldThreshold: 'RISK_HOLD_THRESHOLD',
   returnWindowDays: 'RETURN_WINDOW_DAYS',
   lowStockThreshold: 'LOW_STOCK_THRESHOLD',
   deliveryDays: 'DELIVERY_DAYS',
@@ -73,6 +76,10 @@ export const getConfig = () => ({
   taxRatePercent: num(raw('taxRatePercent'), 0),
   /** Rate for products in the "reduced" tax class ("zero" is always 0). */
   taxReducedPercent: num(raw('taxReducedPercent'), 0),
+  /** Order risk score at which an order is called medium / high, and at which it is held. */
+  riskMediumThreshold: num(raw('riskMediumThreshold'), 30),
+  riskHighThreshold: num(raw('riskHighThreshold'), 60),
+  riskHoldThreshold: num(raw('riskHoldThreshold'), 70),
   returnWindowDays: num(raw('returnWindowDays'), 30),
   lowStockThreshold: num(raw('lowStockThreshold'), 10),
   deliveryDays: num(raw('deliveryDays'), 5),

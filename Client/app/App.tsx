@@ -20,32 +20,48 @@ import VerifyBanner from '@/components/VerifyBanner'
 import AnnouncementBar from '@/components/AnnouncementBar'
 import CampaignStrip from '@/components/CampaignStrip'
 import { CompareBar, CompareProvider } from '@/components/Compare/CompareContext'
+import { ToastProvider } from '@/components/Toast'
+
+/**
+ * The shop's home page.
+ *
+ * The providers live here rather than in the root layout: the layout is a Server Component,
+ * and moving them out made the admin and seller layouts render twice.
+ *
+ * `<main>` deliberately does not wrap the navigation or footer. A skip link that lands inside
+ * a `<main>` containing the navbar would skip nothing, so the nav sits outside it and the
+ * skip link points at `#main-content`.
+ */
 const App = () => {
 
   return (
     <Provider store={store}>
       <MenuProvider>
         <AppProvider>
-          <Session/>
-          <main className='min-h-screen w-full flex items-center flex-col overflow-x-hidden'>
-              <h1 className='sr-only'>{STORE_NAME}: shop new arrivals, best sellers and deals</h1>
-              <Cart/>
-              <Favourite/>
-              <Menubar/>
-              <VerifyBanner/>
-              <CompareProvider>
-                <CampaignStrip/>
-                <AnnouncementBar/>
-                <Navbar/>
+          <ToastProvider>
+          <div className='overflow-x-hidden w-full min-h-screen flex flex-col items-center'>
+            <Session/>
+            <Cart/>
+            <Favourite/>
+            <Menubar/>
+            <VerifyBanner/>
+            <CompareProvider>
+              <CampaignStrip/>
+              <AnnouncementBar/>
+              <Navbar/>
+              <main id='main-content' className='min-h-screen w-full flex items-center flex-col overflow-x-hidden'>
+                <h1 className='sr-only'>{STORE_NAME}: shop new arrivals, best sellers and deals</h1>
                 <Banner/>
                 <Trends/>
                 <Status/>
                 <Details/>
                 <Tabs/>
-                <CompareBar/>
-              </CompareProvider>
-              <Footer/>
-          </main>
+              </main>
+              <CompareBar/>
+            </CompareProvider>
+            <Footer/>
+          </div>
+          </ToastProvider>
         </AppProvider>
       </MenuProvider>
     </Provider>

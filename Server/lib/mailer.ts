@@ -15,7 +15,7 @@ type Db = Pool | PoolClient;
 
 export type EmailTemplate =
   | 'order_confirmation' | 'order_shipped' | 'order_delivered' | 'order_cancelled'
-  | 'refund_issued' | 'payment_failed' | 'return_update' | 'items_cancelled';
+  | 'refund_issued' | 'payment_failed' | 'return_update' | 'items_cancelled' | 'order_updated';
 
 export interface OrderEmailData {
   orderid: number;
@@ -99,6 +99,10 @@ const TEMPLATES: Record<EmailTemplate, (d: OrderEmailData) => { subject: string;
   items_cancelled: d => ({
     subject: `Part of order #${d.orderid} was cancelled`,
     html: shell('Part of your order was cancelled', `The seller could not supply <strong>${esc(d.extra?.cancelled ?? 'some items')}</strong>${d.extra?.reason ? ` (${esc(d.extra.reason)})` : ''}, so ${Number(d.extra?.refunded ?? 0) > 0 ? `we have refunded <strong>${money(Number(d.extra?.refunded))}</strong> to your original payment method` : 'you will not be charged for them'}. The rest of your order is on its way.`, d),
+  }),
+  order_updated: d => ({
+    subject: `Order #${d.orderid} was updated`,
+    html: shell('Your order was updated', `We have changed the items on your order.${d.extra?.previousTotal && d.extra?.total ? ` The total is now <strong>${money(Number(d.extra.total))}</strong> (it was ${money(Number(d.extra.previousTotal))}).` : ''}`, d),
   }),
   return_update: d => ({
     subject: `Return update for order #${d.orderid}`,
@@ -285,6 +289,23 @@ export const accountMail = async (template: string, to: string, subject: string,
     return true;
   } catch (err) {
     await logEmail(to, template, subject, 'failed', (err as Error).message);
+    return false;
+  }
+};
+
+/**
+ * One marketing email. Unlike accountMail it is not queued for retry: a campaign is
+ * resumed from its own recipient rows, so a retry here would send it twice.
+ */
+export const campaignMail = async (campaignid: number, to: string, mail: { subject: string; html: string }): Promise<boolean> => {
+  const t = getTransport();
+  if (!t) { await logEmail(to, `campaign:${campaignid}`, mail.subject, 'skipped'); return false; }
+  try {
+    await t.sendMail({ from: `"${storeName()}" <${process.env.SMTP_USER}>`, to, subject: mail.subject, html: mail.html });
+    await logEmail(to, `campaign:${campaignid}`, mail.subject, 'sent');
+    return true;
+  } catch (err) {
+    await logEmail(to, `campaign:${campaignid}`, mail.subject, 'failed', (err as Error).message);
     return false;
   }
 };

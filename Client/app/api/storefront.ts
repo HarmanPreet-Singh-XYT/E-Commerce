@@ -66,3 +66,11 @@ export async function confirmNewsletter(token: string): Promise<Result> {
     return { status: r.status, data: r.data };
   } catch (error: any) { return errorOf(error, 'Could not confirm your subscription'); }
 }
+
+/** Facet values and counts for a product list, for the current selection. */
+export async function fetchFacets(query: string): Promise<Result<{ facets: { key: string; label: string; values: { value: string; label: string; count: number }[] }[] }>> {
+  try {
+    const r = await backendClient.get(`/api/facets${query ? `?${query}` : ''}`);
+    return { status: r.status, data: r.data };
+  } catch (error: any) { return errorOf(error, 'Could not load filters'); }
+}
