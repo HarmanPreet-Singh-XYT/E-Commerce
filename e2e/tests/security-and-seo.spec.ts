@@ -17,6 +17,18 @@ test.afterAll(async () => {
 });
 
 test.describe('browser protections', () => {
+  test('the script policy uses a fresh nonce per request, and pages run without policy violations', async ({ page, request }) => {
+    const a = (await request.get('/')).headers()['content-security-policy'];
+    const b = (await request.get('/')).headers()['content-security-policy'];
+    expect(a).toMatch(/script-src[^;]*'nonce-[^']+'[^;]*'strict-dynamic'/);
+    expect(a).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+    expect(a).not.toBe(b);
+    const violations: string[] = [];
+    page.on('console', m => { if (/Content Security Policy|Refused to/i.test(m.text())) violations.push(m.text()); });
+    for (const path of ['/', '/sign-in']) { await page.goto(path); await page.waitForLoadState('networkidle'); }
+    expect(violations).toEqual([]);
+  });
+
   test('every page carries the security headers and no framework banner', async ({ request }) => {
     for (const path of ['/', '/sign-in', '/admin']) {
       const res = await request.get(path, { maxRedirects: 0 });

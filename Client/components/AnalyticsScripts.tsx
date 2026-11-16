@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { fetchStoreInfo } from '@/app/api/storeInfo';
 
 /** Loads the configured pixels only after consent. Every tag is injected once. */
-export default function AnalyticsScripts() {
+export default function AnalyticsScripts({ nonce }: { nonce?: string }) {
   useEffect(() => {
     let loaded = false;
     const load = async () => {
@@ -16,6 +16,7 @@ export default function AnalyticsScripts() {
       const head = document.head;
       const addScript = (attrs: Record<string, string>, code?: string) => {
         const s = document.createElement('script');
+        if (nonce) s.nonce = nonce; // inline pixel code runs only with the page's nonce
         Object.entries(attrs).forEach(([k, v]) => s.setAttribute(k, v));
         if (code) s.textContent = code;
         head.appendChild(s);
@@ -32,6 +33,6 @@ export default function AnalyticsScripts() {
     load();
     window.addEventListener('consent-changed', load);
     return () => window.removeEventListener('consent-changed', load);
-  }, []);
+  }, [nonce]);
   return null;
 }

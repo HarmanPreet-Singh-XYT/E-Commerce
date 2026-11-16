@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { Poppins } from "next/font/google";
 import "./globals.css";
 import { STORE_NAME } from "@/Helpers/store";
@@ -32,22 +33,24 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: STORE_NAME, statusBarStyle: 'default' },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Set per request by proxy.ts. Reading it also makes every page render per request, which a nonce requires.
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
         {/* Sets the saved (or system) theme before the first paint, so a dark page never flashes white. */}
-        <script dangerouslySetInnerHTML={{ __html: "try{var t=localStorage.getItem('theme');if(t=='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark')}catch(e){}" }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: "try{var t=localStorage.getItem('theme');if(t=='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark')}catch(e){}" }} />
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta2/css/all.min.css" integrity="sha512-YWzhKL2whUzgiheMoBFwW8CKV4qpHQAEuvilg9FAn5VJUDwKZZxkJNuGM4XkWuk94WCrrwslk8yWNGmY1EduTA==" crossOrigin="anonymous" referrerPolicy="no-referrer"/>
       </head>
       <body className={poppins.className}>
         {/* First focusable element on the page: lets a keyboard user jump past the navigation. */}
         <a href="#main-content" className="skip-link">Skip to content</a>
-        <RefCapture /><AnalyticsTracker /><AnalyticsScripts /><MaintenanceGate>{children}</MaintenanceGate><AiChatWidget /><CookieConsent /><ThemeToggle /></body>
+        <RefCapture /><AnalyticsTracker /><AnalyticsScripts nonce={nonce} /><MaintenanceGate>{children}</MaintenanceGate><AiChatWidget /><CookieConsent /><ThemeToggle /></body>
     </html>
   );
 }
