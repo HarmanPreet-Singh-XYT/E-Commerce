@@ -1,15 +1,21 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { adminMe } from '@/app/api/admin';
+import { AdminNav, AdminTopBar, type NavGroup } from '@/components/Admin/AdminNav';
 
-export const metadata = { title: 'Admin | H-Commerce', robots: { index: false, follow: false } };
+export const metadata = { title: { absolute: 'Admin' }, robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
 
-const NAV = [
-  ['/admin', 'Dashboard'], ['/admin/finance', 'Finance'], ['/admin/expenses', 'Expenses'], ['/admin/payments', 'Payments'],
-  ['/admin/orders', 'Orders'], ['/admin/drafts', 'Draft orders'], ['/admin/pos', 'POS'], ['/admin/dispatch', 'Dispatch'], ['/admin/riders', 'Riders'], ['/admin/preorders', 'Pre-orders'], ['/admin/quotes', 'Quotes'], ['/admin/abandoned-checkouts', 'Abandoned checkouts'], ['/admin/customers', 'Customers'], ['/admin/messages', 'Messages'], ['/admin/products', 'Products & stock'],
-  ['/admin/products/new', 'Add product'], ['/admin/inventory', 'Inventory'], ['/admin/variants', 'Variant presets'], ['/admin/categories', 'Categories'], ['/admin/brands', 'Brands'], ['/admin/collections', 'Collections'], ['/admin/returns', 'Returns'], ['/admin/risk', 'Risk review'], ['/admin/coupons', 'Coupons'], ['/admin/gift-cards', 'Gift cards'], ['/admin/shipping', 'Shipping'], ['/admin/tax', 'Tax rates'], ['/admin/currencies', 'Currencies'],
-  ['/admin/banners', 'Banners'], ['/admin/campaigns', 'Campaigns'], ['/admin/email-campaigns', 'Email campaigns'], ['/admin/deals', 'Deals'], ['/admin/articles', 'Blog'], ['/admin/reviews', 'Reviews'], ['/admin/search', 'Search insights'], ['/admin/newsletter', 'Newsletter'], ['/admin/sellers', 'Sellers'], ['/admin/vendor-plans', 'Vendor plans'], ['/admin/affiliates', 'Affiliates'], ['/admin/loyalty', 'Loyalty'], ['/admin/onboarding', 'Seller onboarding'], ['/admin/access-requests', 'Access requests'], ['/admin/settlements', 'Settlements'], ['/admin/staff', 'Team'], ['/admin/conversations', 'Seller chats'], ['/admin/invoices', 'Invoices'], ['/admin/integrations', 'Integrations'], ['/admin/settings', 'Settings'], ['/admin/analytics', 'Traffic'], ['/admin/channels', 'Social inbox'], ['/admin/notifications', 'Notifications'], ['/admin/ai', 'AI Studio'], ['/admin/activity', 'Activity'],
+const GROUPS = [
+  { title: 'Overview', items: [['/admin', 'Dashboard']] },
+  { title: 'Orders', items: [['/admin/orders', 'Orders'], ['/admin/drafts', 'Draft orders'], ['/admin/pos', 'POS'], ['/admin/preorders', 'Pre-orders'], ['/admin/quotes', 'Quotes'], ['/admin/abandoned-checkouts', 'Abandoned checkouts'], ['/admin/returns', 'Returns'], ['/admin/risk', 'Risk review'], ['/admin/invoices', 'Invoices']] },
+  { title: 'Delivery', items: [['/admin/dispatch', 'Dispatch'], ['/admin/riders', 'Riders'], ['/admin/shipping', 'Shipping']] },
+  { title: 'Products', items: [['/admin/products', 'Products & stock'], ['/admin/products/new', 'Add product'], ['/admin/inventory', 'Inventory'], ['/admin/variants', 'Variant presets'], ['/admin/categories', 'Categories'], ['/admin/brands', 'Brands'], ['/admin/collections', 'Collections']] },
+  { title: 'Customers', items: [['/admin/customers', 'Customers'], ['/admin/messages', 'Messages'], ['/admin/reviews', 'Reviews'], ['/admin/conversations', 'Seller chats']] },
+  { title: 'Finance', items: [['/admin/finance', 'Finance'], ['/admin/payments', 'Payments'], ['/admin/expenses', 'Expenses'], ['/admin/tax', 'Tax rates'], ['/admin/currencies', 'Currencies'], ['/admin/settlements', 'Settlements']] },
+  { title: 'Marketing', items: [['/admin/coupons', 'Coupons'], ['/admin/gift-cards', 'Gift cards'], ['/admin/deals', 'Deals'], ['/admin/banners', 'Banners'], ['/admin/campaigns', 'Campaigns'], ['/admin/email-campaigns', 'Email campaigns'], ['/admin/articles', 'Blog'], ['/admin/newsletter', 'Newsletter'], ['/admin/affiliates', 'Affiliates'], ['/admin/loyalty', 'Loyalty'], ['/admin/search', 'Search insights'], ['/admin/analytics', 'Traffic'], ['/admin/channels', 'Social inbox']] },
+  { title: 'Marketplace', items: [['/admin/sellers', 'Sellers'], ['/admin/vendor-plans', 'Vendor plans'], ['/admin/onboarding', 'Seller onboarding'], ['/admin/access-requests', 'Access requests']] },
+  { title: 'Store', items: [['/admin/settings', 'Settings'], ['/admin/staff', 'Team'], ['/admin/integrations', 'Integrations'], ['/admin/notifications', 'Notifications'], ['/admin/ai', 'AI Studio'], ['/admin/activity', 'Activity']] },
 ] as const;
 
 /** What support staff can use; the server enforces the same list. */
@@ -31,18 +37,16 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       </main>
     );
   }
+  const groups: NavGroup[] = GROUPS
+    .map(g => ({ title: g.title, items: g.items.filter(([href]) => me.data?.role !== 'support' || SUPPORT_NAV.has(href)) }))
+    .filter(g => g.items.length > 0);
   return (
     <div className="min-h-screen bg-gray-50 md:flex">
-      <nav aria-label="Admin" className="border-b border-gray-200 bg-white md:min-h-screen md:w-56 md:border-b-0 md:border-r">
-        <div className="px-4 py-4 text-lg font-semibold text-gray-900">{me.data?.role === 'support' ? 'Support' : 'Admin'}</div>
-        <ul className="flex gap-1 overflow-x-auto px-2 pb-2 md:block md:space-y-1 md:pb-0">
-          {NAV.filter(([href]) => me.data?.role !== 'support' || SUPPORT_NAV.has(href)).map(([href, label]) => (
-            <li key={href}><Link href={href} className="block whitespace-nowrap rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-100">{label}</Link></li>
-          ))}
-          <li><Link href="/" className="block whitespace-nowrap rounded-md px-3 py-2 text-sm text-gray-500 hover:bg-gray-100">&larr; Store</Link></li>
-        </ul>
-      </nav>
-      <main className="flex-1 p-4 md:p-8">{children}</main>
+      <AdminNav title={me.data?.role === 'support' ? 'Support' : 'Admin'} groups={groups} />
+      <div className="min-w-0 flex-1">
+        <AdminTopBar groups={groups} />
+        <main className="p-4 md:p-8">{children}</main>
+      </div>
     </div>
   );
 }

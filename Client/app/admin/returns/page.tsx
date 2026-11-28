@@ -38,7 +38,7 @@ export default function AdminReturns() {
         {['', 'Requested', 'Approved', 'Received', 'Rejected', 'Refunded'].map(s => <option key={s} value={s}>{s || 'All returns'}</option>)}
       </select>
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
-      {!data ? <Empty>Loading&hellip;</Empty> : data.returns.length === 0 ? <Card><Empty>No returns.</Empty></Card> : (
+      {!data ? <Empty>Loading&hellip;</Empty> : data.returns.length === 0 ? <Card><Empty><p className="font-medium text-gray-700">No returns yet</p><p className="mt-1">When a customer asks to return a delivered order it shows up here for you to approve or decline.</p></Empty></Card> : (
         <div className="space-y-3">
           {data.returns.map((r: any) => (
             <Card key={r.returnid}>

@@ -98,8 +98,11 @@ export default function AdminCoupons() {
                   <td className="pr-4 text-gray-600">{c.minpurchaseamount ? `Min ${money(c.minpurchaseamount)}. ` : ''}{c.validuntil ? `Until ${new Date(c.validuntil).toLocaleDateString()}. ` : ''}{c.is_public ? 'Public' : 'Assigned only'}</td>
                   <td className="pr-4">{c.used_count}{c.usage_limit ? ` / ${c.usage_limit}` : ''}</td>
                   <td className="pr-4 text-gray-600">{c.is_public ? 'Everyone' : `${c.holders} customer${c.holders === 1 ? '' : 's'}`}</td>
-                  <td className="pr-4"><Badge value={c.active ? 'Confirmed' : 'Cancelled'} /> <span className="text-xs text-gray-500">{c.active ? 'Active' : 'Disabled'}</span></td>
-                  <td className="whitespace-nowrap text-right"><Button variant="ghost" onClick={() => startEdit(c)}>Edit</Button>{' '}<Button variant="ghost" onClick={async () => { if (await run(setMsg, () => adminSetCouponActive(c.couponid, !c.active), `${c.code} ${c.active ? 'disabled' : 'enabled'}`)) load(); }}>{c.active ? 'Disable' : 'Enable'}</Button>{' '}<Button variant="danger" onClick={async () => { if (confirm(`Delete coupon ${c.code}? Customers who were given it lose it.`) && await run(setMsg, () => adminDeleteCoupon(c.couponid), `${c.code} deleted`)) { if (editing?.couponid === c.couponid) { setEditing(null); setF(blank); } load(); } }}>Delete</Button></td>
+                  <td className="pr-4">{(() => {
+                    const expired = !!c.validuntil && new Date(c.validuntil).getTime() < Date.now();
+                    return expired ? <Badge value="Pending" label="Expired" /> : c.active ? <Badge value="Delivered" label="Active" /> : <Badge value="Cancelled" label="Disabled" />;
+                  })()}</td>
+                  <td className="whitespace-nowrap text-right"><Button variant="ghost" onClick={() => startEdit(c)}>Edit</Button>{' '}<Button variant="ghost" onClick={async () => { if (await run(setMsg, () => adminSetCouponActive(c.couponid, !c.active), `${c.code} ${c.active ? 'disabled' : 'enabled'}`)) load(); }}>{c.active ? 'Disable' : 'Enable'}</Button>{' '}<Button variant="dangerGhost" onClick={async () => { if (confirm(`Delete coupon ${c.code}? Customers who were given it lose it.`) && await run(setMsg, () => adminDeleteCoupon(c.couponid), `${c.code} deleted`)) { if (editing?.couponid === c.couponid) { setEditing(null); setF(blank); } load(); } }}>Delete</Button></td>
                 </tr>
               ))}
             </tbody>

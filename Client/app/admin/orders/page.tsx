@@ -9,8 +9,11 @@ const STATUSES = ['', 'Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivere
 
 export default function AdminOrders() {
   const [page, setPage] = useState(1);
-  const [status, setStatus] = useState('');
-  const initial = useSearchParams().get('q') ?? '';
+  const params = useSearchParams();
+  // The header bell links here with ?status=Confirmed.
+  const asked = params.get('status') ?? '';
+  const [status, setStatus] = useState(STATUSES.includes(asked) ? asked : '');
+  const initial = params.get('q') ?? '';
   const [q, setQ] = useState(initial);
   const [query, setQuery] = useState(initial);
   const [data, setData] = useState<any>(null);

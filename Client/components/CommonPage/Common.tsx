@@ -31,9 +31,14 @@ const Common: React.FC<ParentComponentProps> = ({Component}) => {
             <VerifyBanner/>
             <CompareProvider>
               <ToastProvider>
-                <AnnouncementBar/>
-                <Navbar/>
-                <CurrencyBoundary><Component/></CurrencyBoundary>
+                <header className='w-full'>
+                  <AnnouncementBar/>
+                  <Navbar/>
+                </header>
+                {/* The nav stays outside <main> so the skip link actually skips it. */}
+                <main id='main-content' className='w-full flex-1 flex flex-col items-center'>
+                  <CurrencyBoundary><Component/></CurrencyBoundary>
+                </main>
               </ToastProvider>
               <CompareBar/>
             </CompareProvider>

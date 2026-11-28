@@ -7,13 +7,17 @@ async function affiliateCode(): Promise<string | undefined> {
   try { return (await cookies()).get('aff_ref')?.value?.slice(0, 32) || undefined; } catch { return undefined; }
 }
 
+// 4xx bodies explain themselves (out of stock, bad coupon); a 5xx body is the server's generic text, which means nothing to a shopper.
+const paymentStartError = (status:number, message?:string) =>
+  (status >= 500 && status !== 503) || !message ? 'We could not start card payment right now. Please try again, or choose Payment on delivery.' : message;
+
 export default async function paymentGatewayHandler(productID:string|string[],userID:number,colorID:string|string[],sizeID:string|string[],couponCode?:string|null,giftCardCode?:string|null,quantity?:number,currency?:string,shippingServiceId?:number|null) {
   try {
     const response = await (await userClient()).post(`/api/create/payment/create-payment-intent`,{ item:productID,userID,colorID,sizeID,quantity,couponCode:couponCode||undefined,giftCardCode:giftCardCode||undefined,currency:currency||undefined,shippingServiceId:shippingServiceId||undefined,affiliateCode: await affiliateCode() });
     return {status:response.status,clientSecret:response.data.clientSecret as string,customerSessionClientSecret:(response.data.customerSessionClientSecret as string|null) ?? undefined};
   } catch (error: any) {
     if (error.response) {
-      return { status: error.response.status, clientSecret: '', error: (error.response.data?.error as string|undefined) ?? 'We could not start the payment.' };
+      return { status: error.response.status, clientSecret: '', error: paymentStartError(error.response.status, error.response.data?.error) };
     }
     return { status: 500, clientSecret: '', error: 'We could not reach the payment service. Please try again.' };
   }
@@ -101,7 +105,7 @@ export async function paymentGatewayCartHandler(userID:number,couponCode?:string
     return {status:response.status,clientSecret:response.data.clientSecret as string,customerSessionClientSecret:(response.data.customerSessionClientSecret as string|null) ?? undefined};
   } catch (error: any) {
     if (error.response) {
-      return { status: error.response.status, clientSecret: '', error: (error.response.data?.error as string|undefined) ?? 'We could not start the payment.' };
+      return { status: error.response.status, clientSecret: '', error: paymentStartError(error.response.status, error.response.data?.error) };
     }
     return { status: 500, clientSecret: '', error: 'We could not reach the payment service. Please try again.' };
   }

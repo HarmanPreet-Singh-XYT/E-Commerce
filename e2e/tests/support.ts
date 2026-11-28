@@ -118,7 +118,8 @@ export async function cleanup() {
   await db.query(`DELETE FROM wishlistitems WHERE userid IN (${mine})`);
   await db.query(`DELETE FROM savedpaymentcards WHERE userid IN (${mine})`).catch(() => {});
   await db.query(`DELETE FROM users WHERE userid IN (${mine})`);
-  await db.query(`DELETE FROM products WHERE title LIKE 'E2E Widget %'`);
+  // The filter spec renames its widgets to E2EFILTER<timestamp> <price>, so match those too or they leak into the storefront.
+  await db.query(`DELETE FROM products WHERE title LIKE 'E2E Widget %' OR title LIKE 'E2EFILTER%' OR title LIKE 'E2E Many %'`);
   await db.query(`DELETE FROM coupons WHERE code LIKE 'E2E%'`);
   await db.query(`DELETE FROM giftcards WHERE cardcode LIKE 'E2E%' OR cardname LIKE 'E2E%'`);
 }

@@ -51,8 +51,8 @@ export default function BecomeRider() {
         {!signedOut && data && (!rider || rider.status === 'rejected') && (
           <Card title={rider ? 'Apply again' : 'Apply to deliver'}>
             <form onSubmit={apply} className="space-y-3">
-              <label className="block text-sm font-medium text-gray-900 dark:text-gray-100">Phone<input className={`${inputCls} mt-1 w-full`} maxLength={32} value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></label>
-              <label className="block text-sm font-medium text-gray-900 dark:text-gray-100">Vehicle<input className={`${inputCls} mt-1 w-full`} maxLength={40} placeholder="Bike, scooter, car…" value={f.vehicle} onChange={e => setF({ ...f, vehicle: e.target.value })} /></label>
+              <label className="block text-sm font-medium text-gray-900 dark:text-gray-100">Phone<input type="tel" required autoComplete="tel" className={`${inputCls} mt-1 w-full`} maxLength={32} value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></label>
+              <label className="block text-sm font-medium text-gray-900 dark:text-gray-100">Vehicle<input required minLength={2} className={`${inputCls} mt-1 w-full`} maxLength={40} placeholder="Bike, scooter, car…" value={f.vehicle} onChange={e => setF({ ...f, vehicle: e.target.value })} /></label>
               <label className="block text-sm font-medium text-gray-900 dark:text-gray-100">How should the store pay you?<textarea rows={3} maxLength={1000} className={`${inputCls} mt-1 w-full`} value={f.payout_details} onChange={e => setF({ ...f, payout_details: e.target.value })} /></label>
               <Button disabled={busy}>Send application</Button>
             </form>

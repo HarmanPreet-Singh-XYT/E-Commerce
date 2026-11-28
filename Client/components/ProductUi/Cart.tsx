@@ -12,6 +12,7 @@ import Loading from '../Loading';
 import Link from 'next/link';
 import { cartQuantityHandler } from '@/app/api/userUpdate';
 import { money } from '@/components/Admin/format';
+import FreeShippingProgress from './FreeShippingProgress';
 
 // Same per-line limit as the product page.
 const MAX_PER_ORDER = 9;
@@ -162,6 +163,7 @@ export default function Cart() {
                     </div>
 
                     <div className="border-t border-gray-200 px-4 py-6 sm:px-6">
+                      <FreeShippingProgress subtotal={total} />
                       <div className="flex justify-between text-base font-medium text-gray-900">
                         <p>Subtotal</p>
                         <p>{ctx ? formatCtx(shownSubtotal, ctx) : money(total)}</p>

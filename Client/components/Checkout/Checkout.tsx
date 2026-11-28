@@ -2,6 +2,7 @@ import { money } from '@/components/Admin/format';
 import { displayCtx, formatCtx, presentPricing } from '@/Helpers/presentment';
 import CurrencyNotice from './CurrencyNotice';
 import { selectedCode } from '@/Helpers/currencyStore';
+import { countryNames } from '@/Helpers/countries';
 import React,{useLayoutEffect,useState,useRef, useEffect} from 'react'
 import userData from '@/controllers/userData';
 import useAuth from '@/controllers/Authentication';
@@ -363,11 +364,13 @@ const Checkout = () => {
                 <div>
                 <label htmlFor="your_email" className="mb-2 block text-sm font-medium text-gray-900"> Your email* </label>
                 <input disabled={true} value={genUserData.current.email} type="email" id="your_email" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="you@example.com" required />
+                <p className="mt-1 text-xs text-gray-500">Receipts and updates go to your account email. Change it in Account settings.</p>
                 </div>
 
                 <div>
                 <label htmlFor="select-country-input-3" className="mb-2 block text-sm font-medium text-gray-900"> Country* </label>
-                <input value={addr.country} onChange={e => { setField('country', e.target.value); setShipCountry(e.target.value); }} type='text' placeholder='Country' id="select-country-input-3" autoComplete="country-name" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" required/>
+                <input value={addr.country} onChange={e => { setField('country', e.target.value); setShipCountry(e.target.value); }} type='text' placeholder='Country' id="select-country-input-3" list="country-options" autoComplete="country-name" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" required/>
+                <datalist id="country-options">{countryNames().map(n => <option key={n} value={n} />)}</datalist>
                 </div>
 
                 <div>
@@ -382,12 +385,12 @@ const Checkout = () => {
 
                 <div>
                 <label htmlFor="phone-input-3" className="mb-2 block text-sm font-medium text-gray-900"> Phone Number* </label>
-                <input value={String(addr.contactNumber ?? '')} onChange={e => setField('contactNumber', e.target.value)} type="tel" id="phone-input-3" autoComplete="tel" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="Phone number" required />
+                <input value={String(addr.contactNumber ?? '')} onChange={e => setField('contactNumber', e.target.value)} type="tel" id="phone-input-3" autoComplete="tel" inputMode="tel" pattern="\+?[0-9 ()\-]{6,20}" title="Enter a phone number using digits, spaces and + ( ) - only" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="Phone number" required />
                 </div>
 
                 <div>
                 <label htmlFor="pincode" className="mb-2 block text-sm font-medium text-gray-900"> Postal code* </label>
-                <input value={String(addr.postalCode ?? '')} onChange={e => setField('postalCode', e.target.value)} type="text" id="pincode" autoComplete="postal-code" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="Postal code" required />
+                <input value={String(addr.postalCode ?? '')} onChange={e => setField('postalCode', e.target.value)} type="text" id="pincode" autoComplete="postal-code" pattern="[A-Za-z0-9 \-]{3,10}" title="Enter a valid postal code (letters, digits, spaces and dashes)" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="Postal code" required />
                 </div>
 
                 <div>

@@ -3,6 +3,7 @@ import { displayCtx, formatCtx, presentLines, presentPricing } from '@/Helpers/p
 import CurrencyNotice from './CurrencyNotice';
 import { selectedCode } from '@/Helpers/currencyStore';
 import Link from 'next/link';
+import { countryNames } from '@/Helpers/countries';
 import React,{useEffect,useLayoutEffect,useState,useRef} from 'react'
 import userData from '@/controllers/userData';
 import useAuth from '@/controllers/Authentication';
@@ -58,6 +59,8 @@ const CartCheckout = () => {
     const {appState} = useApp();
     const loggedIn = appState.loggedIn;
     const [paymentCharge, setPaymentCharge] = useState(0);
+    // Set when the card provider says it is unavailable, so the page can move the shopper to Payment on delivery.
+    const [cardUnavailable, setCardUnavailable] = useState(false);
     const [loading, setloading] = useState(true);
     const [clientSecret, setClientSecret] = useState("");
     // Lets Stripe's form offer to save the card and re-offer saved ones (absent for guests or when unavailable).
@@ -234,9 +237,16 @@ const CartCheckout = () => {
     async function paymentGateway(userID:number){
         !loading && setloading(true);
         // A gift card that covers the whole order needs no card payment, so there is nothing to start.
-        const ClientS: {clientSecret:string,customerSessionClientSecret?:string,error?:string} = cp.coveredRef.current ? {clientSecret:''} : await paymentGatewayCartHandler(userID,cp.couponRef.current,cp.giftRef.current,selectedCode(),serviceIdRef.current);
+        const ClientS: {status?:number,clientSecret:string,customerSessionClientSecret?:string,error?:string} = cp.coveredRef.current ? {clientSecret:''} : await paymentGatewayCartHandler(userID,cp.couponRef.current,cp.giftRef.current,selectedCode(),serviceIdRef.current);
         // Say why card payment is unavailable (out of stock, bad coupon...) instead of showing an empty payment area.
         setCardError(ClientS.error ?? null);
+        if (ClientS.status === 503) {
+            // Card payments are down (not the shopper's fault): carry on with Payment on delivery rather than a stuck page.
+            setCardUnavailable(true);
+            setonlinePayment(false);
+            setPaymentCharge(15);
+            cp.refresh('cod');
+        }
         setClientSecret(ClientS.clientSecret);
         setCustomerSessionClientSecret(ClientS.customerSessionClientSecret);
         setloading(false);
@@ -361,41 +371,43 @@ const CartCheckout = () => {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                 <label htmlFor="your_name" className="mb-2 block text-sm font-medium text-gray-900"> Your name* </label>
-                <input value={addr.userName} onChange={e => setField('userName', e.target.value)} type="text" id="your_name" autoComplete="name" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="Suresh Kumar" required />
+                <input value={addr.userName} onChange={e => setField('userName', e.target.value)} type="text" id="your_name" autoComplete="name" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="Full name" required />
                 </div>
 
                 <div>
                 <label htmlFor="your_email" className="mb-2 block text-sm font-medium text-gray-900"> Your email* </label>
-                <input disabled={true} value={genUserData.current.email} type="email" id="your_email" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="suresh@gmail.com" required />
+                <input disabled={true} value={genUserData.current.email} type="email" id="your_email" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="you@example.com" required />
+                <p className="mt-1 text-xs text-gray-500">Receipts and updates go to your account email. Change it in Account settings.</p>
                 </div>
 
                 <div>
                 <div className="mb-2 flex items-center gap-2">
                     <label htmlFor="select-country-input-3" className="block text-sm font-medium text-gray-900"> Country* </label>
                 </div>
-                <input value={addr.country} onChange={e => { setField('country', e.target.value); setShipCountry(e.target.value); }} type='text' placeholder='India' id="select-country-input-3" autoComplete="country-name" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" required/>
+                <input value={addr.country} onChange={e => { setField('country', e.target.value); setShipCountry(e.target.value); }} type='text' placeholder='Country' id="select-country-input-3" list="country-options" autoComplete="country-name" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" required/>
+                <datalist id="country-options">{countryNames().map(n => <option key={n} value={n} />)}</datalist>
                 </div>
 
                 <div>
                 <div className="mb-2 flex items-center gap-2">
                     <label htmlFor="select-city-input-3" className="block text-sm font-medium text-gray-900"> City* </label>
                 </div>
-                <input value={addr.city} onChange={e => setField('city', e.target.value)} type='text' placeholder='Delhi' id="select-city-input-3" autoComplete="address-level2" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" required/>
+                <input value={addr.city} onChange={e => setField('city', e.target.value)} type='text' placeholder='City' id="select-city-input-3" autoComplete="address-level2" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" required/>
                 </div>
 
                 <div>
                 <label htmlFor="state-input" className="mb-2 block text-sm font-medium text-gray-900"> State / province* </label>
-                <input value={addr.state} onChange={e => setField('state', e.target.value)} type="text" id="state-input" autoComplete="address-level1" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="Delhi" required />
+                <input value={addr.state} onChange={e => setField('state', e.target.value)} type="text" id="state-input" autoComplete="address-level1" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="State / province" required />
                 </div>
 
                 <div>
                 <label htmlFor="phone-input-3" className="mb-2 block text-sm font-medium text-gray-900"> Phone Number* </label>
-                <input value={String(addr.contactNumber ?? '')} onChange={e => setField('contactNumber', e.target.value)} type="tel" id="phone-input-3" autoComplete="tel" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="+91 98765 43210" required />
+                <input value={String(addr.contactNumber ?? '')} onChange={e => setField('contactNumber', e.target.value)} type="tel" id="phone-input-3" autoComplete="tel" inputMode="tel" pattern="\+?[0-9 ()\-]{6,20}" title="Enter a phone number using digits, spaces and + ( ) - only" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="Phone number" required />
                 </div>
 
                 <div>
                 <label htmlFor="pincode" className="mb-2 block text-sm font-medium text-gray-900"> Postal code* </label>
-                <input value={String(addr.postalCode ?? '')} onChange={e => setField('postalCode', e.target.value)} type="text" id="pincode" autoComplete="postal-code" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="100111" required />
+                <input value={String(addr.postalCode ?? '')} onChange={e => setField('postalCode', e.target.value)} type="text" id="pincode" autoComplete="postal-code" pattern="[A-Za-z0-9 \-]{3,10}" title="Enter a valid postal code (letters, digits, spaces and dashes)" className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-primary-600 focus:ring-primary-600 disabled:bg-gray-50" placeholder="Postal code" required />
                 </div>
 
                 <div>
@@ -418,7 +430,7 @@ const CartCheckout = () => {
                 <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 ps-4">
                 <div className="flex items-start">
                     <div className="flex h-5 items-center">
-                    <input onClick={()=>{setonlinePayment(true);setPaymentCharge(0);cp.refresh('card')}} id="online-payment" aria-describedby="online-payment-text" type="radio" name="payment-method" value="" className="h-4 w-4 border-gray-300 bg-white text-primary-700 focus:ring-2 focus:ring-primary-600" defaultChecked />
+                    <input checked={onlinePayment} onChange={()=>{setonlinePayment(true);setPaymentCharge(0);setCardUnavailable(false);cp.refresh('card')}} id="online-payment" aria-describedby="online-payment-text" type="radio" name="payment-method" value="" className="h-4 w-4 border-gray-300 bg-white text-primary-700 focus:ring-2 focus:ring-primary-600" />
                     </div>
 
                     <div className="ms-4 text-sm">
@@ -431,7 +443,7 @@ const CartCheckout = () => {
                 <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 ps-4">
                 <div className="flex items-start">
                     <div className="flex h-5 items-center">
-                    <input onClick={()=>{setonlinePayment(false);setPaymentCharge(15);cp.refresh('cod')}} id="pay-on-delivery" aria-describedby="pay-on-delivery-text" type="radio" name="payment-method" value="" className="h-4 w-4 border-gray-300 bg-white text-primary-700 focus:ring-2 focus:ring-primary-600" />
+                    <input checked={!onlinePayment} onChange={()=>{setonlinePayment(false);setPaymentCharge(15);cp.refresh('cod')}} id="pay-on-delivery" aria-describedby="pay-on-delivery-text" type="radio" name="payment-method" value="" className="h-4 w-4 border-gray-300 bg-white text-primary-700 focus:ring-2 focus:ring-primary-600" />
                     </div>
 
                     <div className="ms-4 text-sm">
@@ -597,7 +609,8 @@ const CartCheckout = () => {
             
             <div className="space-y-3">
             <CurrencyNotice online={onlinePayment && !cp.covered} />
-            {(orderError || (onlinePayment && !cp.covered ? cardError : null)) && <p role='alert' className='text-sm font-medium text-red-600'>{orderError || cardError}</p>}
+            {cardUnavailable && !onlinePayment && <p role='status' className='text-sm text-amber-700'>Card payment is unavailable right now, so we switched you to Payment on delivery. <button type='button' onClick={()=>{setCardUnavailable(false);setonlinePayment(true);setPaymentCharge(0);cp.refresh('card');paymentGateway(genUserData.current.userID)}} className='underline'>Try card again</button></p>}
+            {(orderError || (onlinePayment && !cp.covered ? cardError : null)) && <p role='alert' className='text-sm font-medium text-red-600'>{orderError || cardError}{!orderError && <button type='button' onClick={()=>paymentGateway(genUserData.current.userID)} className='ml-2 underline'>Try again</button>}</p>}
             {(!onlinePayment || cp.covered) && <button form='informational-form' disabled={!loggedIn} type="submit" className="flex w-full items-center justify-center rounded-lg bg-primary-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-800 focus:outline-hidden focus:ring-4  focus:ring-primary-300">Place Order</button>}
             </div>
             <div id='payment-integration' className={`payment-integration`}>

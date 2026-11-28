@@ -9,10 +9,8 @@ import FreeShippingBanner from './FreeShippingBanner';
 import { useMenu } from '@/Helpers/MenuContext';
 import Product from './DropdownMenu/Product';
 import Category from './DropdownMenu/Category';
-import { useRouter } from 'next/navigation'
 import { HeartIcon,ShoppingBagIcon } from '@heroicons/react/24/outline';
 const Navbar = () => {
-    const router = useRouter()
     const socialMedia = ['facebook','twitter','instagram','linkedin'];
     const { toggleCart, toggleFav } = useMenu();
     const [isDropdownVisible, setDropdownVisible] = useState<boolean>(false);
@@ -39,7 +37,7 @@ const Navbar = () => {
             <div className='flex justify-evenly items-center w-full flex-col sm:flex-row gap-2 sm:gap-0'>
                 <div className='w-[80%] flex justify-between items-center flex-col sm:flex-row sm:gap-0'>
                     <div>
-                        <Link className='mr-2.5 text-[26px] font-bold' href={"/"}><span className='text-[36px]'>H</span>-Comm</Link>
+                        <Link className='mr-2.5 text-[26px] font-bold whitespace-nowrap' href={"/"} aria-label='H-Comm home'><span className='text-[36px]' aria-hidden>H</span><span aria-hidden>-Comm</span></Link>
                     </div>
                     <SearchBox />
                     <div className='gap-5 text-davysilver my-8 hidden sm:flex sm:items-center'>
@@ -55,7 +53,9 @@ const Navbar = () => {
             <div className='flex'>
                 {navBtns.map((btn,index)=>
                 <div key={index} onMouseEnter={()=>{setDropdownVisible(true);setselectIndex(index)}} onMouseLeave={()=>{setDropdownVisible(false);setselectIndex(null)}} className="relative items-center">
-                    <button onClick={() => router.push(btn.catLink)} key={index} className='button-with-border text-[16px] m-6 text-gray-700 font-semibold tracking-wide hover:text-primary-700'>{btn.name.toUpperCase()}</button>
+                    {btn.catLink
+                        ? <Link href={btn.catLink} className='button-with-border inline-block whitespace-nowrap text-[16px] m-6 text-gray-700 font-semibold tracking-wide hover:text-primary-700'>{btn.name.toUpperCase()}</Link>
+                        : <button type='button' aria-haspopup='true' className='button-with-border whitespace-nowrap text-[16px] m-6 text-gray-700 font-semibold tracking-wide hover:text-primary-700'>{btn.name.toUpperCase()}</button>}
                     {selectIndex === index && isDropdownVisible && btn.name==='Categories' && (<Category/>)}
                     {selectIndex === index && btn.isExtendable && isDropdownVisible && (
                     <Product options={btn.extendables} />

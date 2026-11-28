@@ -105,13 +105,15 @@ router.get('/stats', async (_req, res) => {
       client.query(`SELECT productid, title, stock FROM products WHERE stock <= $1 ORDER BY stock, productid LIMIT 20`, [cfg.lowStockThreshold]),
       client.query(`SELECT p.productid, p.title, pp.sold FROM productparams pp JOIN products p ON p.productid = pp.productid
                     ORDER BY pp.sold DESC NULLS LAST LIMIT 5`),
-      client.query(`SELECT COUNT(*)::int AS n FROM users WHERE role = 'customer'`),
+      client.query(`SELECT COUNT(*)::int AS n FROM users WHERE NOT is_guest AND deleted_at IS NULL`), // same people the Customers page lists
       client.query(`SELECT COUNT(*)::int AS n FROM return_requests WHERE status IN ('Requested','Approved','Received')`),
       client.query(`SELECT COUNT(*)::int AS n FROM contact_queries WHERE handled_at IS NULL`),
       client.query(`SELECT COUNT(*)::int AS n FROM sellers WHERE status = 'pending'`),
     ]);
     const r = revenue.rows[0];
+    const lastOrderAt = (await client.query(`SELECT max(createdat) AS at FROM orders WHERE orderstatus NOT IN ('Failed','Cancelled')`)).rows[0].at;
     res.json({
+      lastOrderAt,
       revenue: { gross: Number(r.gross), refunded: Number(r.refunded), net: Number(r.gross) - Number(r.refunded), orders: Number(r.orders) },
       pendingSellers: sellersPending.rows[0].n,
       ordersByStatus: byStatus.rows,
@@ -122,6 +124,104 @@ router.get('/stats', async (_req, res) => {
       customers: customers.rows[0].n,
       openReturns: returnsOpen.rows[0].n,
       openMessages: messagesOpen.rows[0].n,
+    });
+  } catch (err) { fail(res, err); }
+});
+
+/** One search box for the header: a few matching orders, customers and products. */
+router.get('/find', async (req, res) => {
+  const q = String(req.query.q ?? '').trim().slice(0, 100);
+  // One letter would match nearly everything; a short order number is still a precise lookup.
+  if (q.length < 2 && !/^\d$/.test(q)) return res.json({ orders: [], customers: [], products: [] });
+  const like = `%${q.replace(/[%_\\]/g, m => `\\${m}`)}%`;
+  const id = /^#?\d{1,9}$/.test(q) ? Number(q.replace('#', '')) : null;
+  try {
+    const [orders, customers, products] = await Promise.all([
+      client.query(
+        `SELECT o.orderid, o.totalamount, o.orderstatus, u.username FROM orders o JOIN users u ON u.userid = o.userid
+         WHERE ($2::int IS NOT NULL AND o.orderid = $2) OR u.email ILIKE $1 OR u.username ILIKE $1
+         ORDER BY o.createdat DESC LIMIT 5`, [like, id]),
+      client.query(
+        `SELECT userid, username, email FROM users WHERE NOT is_guest AND deleted_at IS NULL AND (username ILIKE $1 OR email ILIKE $1) ORDER BY userid DESC LIMIT 5`, [like]),
+      client.query(
+        `SELECT productid, title, stock FROM products WHERE archived_at IS NULL AND title ILIKE $1 ORDER BY productid DESC LIMIT 5`, [like]),
+    ]);
+    res.json({ orders: orders.rows, customers: customers.rows, products: products.rows });
+  } catch (err) { fail(res, err); }
+});
+
+/** What is waiting for a person: the numbers behind the header bell. */
+router.get('/attention', async (_req, res) => {
+  const one = async (sql: string, args: unknown[] = []) => (await client.query(sql, args)).rows[0].n as number;
+  try {
+    const [newOrders, returns, messages, riders, sellers, access, lowStock] = await Promise.all([
+      one(`SELECT COUNT(*)::int AS n FROM orders WHERE orderstatus = 'Confirmed'`),
+      one(`SELECT COUNT(*)::int AS n FROM return_requests WHERE status = 'Requested'`),
+      one(`SELECT COUNT(*)::int AS n FROM contact_queries WHERE handled_at IS NULL`),
+      one(`SELECT COUNT(*)::int AS n FROM riders WHERE status = 'pending'`),
+      one(`SELECT COUNT(*)::int AS n FROM sellers WHERE status = 'pending'`),
+      one(`SELECT COUNT(*)::int AS n FROM seller_access_requests WHERE status = 'pending'`),
+      one(`SELECT COUNT(*)::int AS n FROM products WHERE archived_at IS NULL AND stock <= $1`, [getConfig().lowStockThreshold]),
+    ]);
+    const items = [
+      { key: 'orders', label: 'Orders to process', count: newOrders, href: '/admin/orders?status=Confirmed' },
+      { key: 'returns', label: 'Return requests', count: returns, href: '/admin/returns' },
+      { key: 'messages', label: 'Unanswered messages', count: messages, href: '/admin/messages' },
+      { key: 'riders', label: 'Rider applications', count: riders, href: '/admin/riders' },
+      { key: 'sellers', label: 'Seller applications', count: sellers, href: '/admin/sellers' },
+      { key: 'access', label: 'Seller access requests', count: access, href: '/admin/access-requests' },
+      { key: 'stock', label: 'Products low on stock', count: lowStock, href: '/admin/products' },
+    ].filter(i => i.count > 0);
+    res.json({ total: items.reduce((n, i) => n + (i.key === 'stock' ? 0 : i.count), 0), items });
+  } catch (err) { fail(res, err); }
+});
+
+/** The dashboard for a chosen window: this period against the one before it, a gap-free daily series, and what sold. */
+router.get('/stats/overview', async (req, res) => {
+  const days = [7, 30, 90, 365].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
+  const live = `o.orderstatus NOT IN ('Failed','Cancelled')`;
+  try {
+    const period = async (from: string, to: string) => {
+      const r = (await client.query(
+        `SELECT COUNT(*)::int AS orders, COALESCE(SUM(o.totalamount),0) AS revenue,
+                COUNT(DISTINCT o.userid)::int AS buyers
+         FROM orders o WHERE ${live} AND o.createdat >= ${from} AND o.createdat < ${to}`)).rows[0];
+      const fresh = (await client.query(
+        `SELECT COUNT(*)::int AS n FROM users WHERE NOT is_guest AND deleted_at IS NULL AND createdat >= ${from} AND createdat < ${to}`)).rows[0].n;
+      return { orders: r.orders, revenue: Number(r.revenue), buyers: r.buyers, newCustomers: fresh, average: r.orders ? Number(r.revenue) / r.orders : 0 };
+    };
+    const now = `now()`;
+    const startThis = `now() - interval '${days} days'`;
+    const startPrev = `now() - interval '${days * 2} days'`;
+    const [current, previous, daily, byStatus, byMethod, top, recent] = await Promise.all([
+      period(startThis, now), period(startPrev, startThis),
+      client.query(
+        `SELECT d::date AS day, COALESCE(x.orders,0)::int AS orders, COALESCE(x.revenue,0) AS revenue
+         FROM generate_series((now() - interval '${days - 1} days')::date, now()::date, interval '1 day') d
+         LEFT JOIN (SELECT date_trunc('day', createdat)::date AS day, COUNT(*) AS orders, SUM(totalamount) AS revenue
+                    FROM orders o WHERE ${live} AND createdat >= now() - interval '${days} days' GROUP BY 1) x ON x.day = d::date
+         ORDER BY d`),
+      client.query(`SELECT orderstatus AS status, COUNT(*)::int AS count FROM orders WHERE createdat >= now() - interval '${days} days' GROUP BY 1 ORDER BY 2 DESC`),
+      client.query(
+        `SELECT p.paymentmethod AS method, COUNT(*)::int AS count FROM orders o JOIN payments p ON p.orderid = o.orderid
+         WHERE ${live} AND o.createdat >= now() - interval '${days} days' GROUP BY 1 ORDER BY 2 DESC`),
+      client.query(
+        `SELECT pr.productid, pr.title, SUM(oi.quantity)::int AS units
+         FROM orderitems oi JOIN orders o ON o.orderid = oi.orderid JOIN products pr ON pr.productid = oi.productid
+         WHERE ${live} AND o.createdat >= now() - interval '${days} days'
+         GROUP BY pr.productid, pr.title ORDER BY units DESC, pr.productid LIMIT 5`),
+      client.query(
+        `SELECT o.orderid, o.totalamount, o.orderstatus, o.createdat, u.username, p.paymentmethod,
+                (SELECT pr.title FROM orderitems oi JOIN products pr ON pr.productid = oi.productid WHERE oi.orderid = o.orderid ORDER BY oi.orderitemid LIMIT 1) AS title,
+                (SELECT COUNT(*)::int FROM orderitems oi WHERE oi.orderid = o.orderid) AS items,
+                (SELECT i.imglink FROM orderitems oi JOIN productimages i ON i.productid = oi.productid AND i.isprimary WHERE oi.orderid = o.orderid ORDER BY oi.orderitemid LIMIT 1) AS imglink
+         FROM orders o JOIN users u ON u.userid = o.userid LEFT JOIN payments p ON p.orderid = o.orderid
+         ORDER BY o.createdat DESC LIMIT 8`),
+    ]);
+    res.json({
+      days, current, previous,
+      daily: daily.rows.map(r => ({ day: r.day, orders: r.orders, revenue: Number(r.revenue) })),
+      byStatus: byStatus.rows, byMethod: byMethod.rows, topProducts: top.rows, recentOrders: recent.rows,
     });
   } catch (err) { fail(res, err); }
 });
@@ -163,7 +263,7 @@ router.get('/orders/:id', adminIdParam, async (req: Request, res: Response) => {
   try {
     const order = await client.query(
       `SELECT o.*, u.username, u.email, u.mobile_number, p.paymentmethod, p.paymentstatus, p.paymentgateway_id,
-              p.refunded_amount, s.trackingnumber, s.carrier, s.shippedat, s.deliveredat AS estimated_delivery, s.shippingcost,
+              p.refunded_amount, p.amount AS paid_amount, s.trackingnumber, s.carrier, s.shippedat, s.deliveredat AS estimated_delivery, s.shippingcost,
               a.addressline1, a.addressline2, a.city, a.state, a.country, a.postalcode
        FROM orders o JOIN users u ON u.userid = o.userid
        JOIN payments p ON p.orderid = o.orderid LEFT JOIN shipping s ON s.orderid = o.orderid
@@ -185,7 +285,10 @@ router.get('/orders/:id', adminIdParam, async (req: Request, res: Response) => {
          LEFT JOIN products pr ON pr.productid = oi.productid
          WHERE c.orderid = $1 GROUP BY c.consignmentid, s.company_name ORDER BY c.consignmentid`, [id]),
     ]);
-    res.json({ order: order.rows[0], items: items.rows, shipments: await orderShipments(id), history: history.rows, returns: returns.rows, consignments: consignments.rows });
+    const delivery = (await client.query(
+      `SELECT a.assignmentid, a.status, a.cash_due, a.cash_collected, a.note, a.delivered_at, u.username AS rider, r.phone, r.vehicle
+       FROM delivery_assignments a JOIN riders r ON r.riderid = a.rider_id JOIN users u ON u.userid = r.userid WHERE a.orderid = $1`, [id])).rows[0] ?? null;
+    res.json({ order: order.rows[0], delivery, items: items.rows, shipments: await orderShipments(id), history: history.rows, returns: returns.rows, consignments: consignments.rows });
   } catch (err) { fail(res, err); }
 });
 
@@ -220,8 +323,9 @@ router.get('/products', adminProductsQuery, async (req: Request, res: Response) 
   try {
     const total = await client.query(`SELECT COUNT(*)::int AS n FROM products p ${w}`, args);
     const rows = await client.query(
-      `SELECT p.productid, p.title, p.price, p.discount, p.stock, p.archived_at, COALESCE(pp.sold,0) AS sold
-       FROM products p LEFT JOIN productparams pp ON pp.productid = p.productid
+      `SELECT p.productid, p.title, p.price, p.discount, p.stock, p.archived_at, COALESCE(pp.sold,0) AS sold, c.name AS category,
+              (SELECT i.imglink FROM productimages i WHERE i.productid = p.productid AND i.isprimary LIMIT 1) AS imglink
+       FROM products p LEFT JOIN productparams pp ON pp.productid = p.productid LEFT JOIN categories c ON c.categoryid = p.categoryid
        ${w} ORDER BY p.productid LIMIT ${limit} OFFSET ${offset}`, args);
     res.json({ page, limit, total: total.rows[0].n, products: rows.rows });
   } catch (err) { fail(res, err); }

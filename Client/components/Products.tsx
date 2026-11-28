@@ -116,7 +116,7 @@ const ProductCard = ({ product }:{ product:Product }) => {
         {product.boosted && product.boost_campaignid ? <BoostBadge campaignId={product.boost_campaignid} productId={product.productid} /> : null}
         <Link href={`/product/${product.productid}`}><p className='tracking-[1px] text-silver hover:text-davysilver'>{product.title}</p></Link>
         <div className='flex items-center gap-2'>
-          <Stars stars={product.stars}/>
+          <Stars stars={product.stars} reviews={product.reviewCount}/>
           {product.reviewCount > 0 && <p className=' text-silver'>{product.reviewCount}</p>}
         </div>
         <div className='flex mb-5 items-center justify-between gap-4'>

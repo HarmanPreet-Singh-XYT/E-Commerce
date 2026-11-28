@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { STORE_NAME, SOCIALS } from '@/Helpers/store';
+import { STORE_NAME, SOCIALS, SUPPORT_EMAIL } from '@/Helpers/store';
 import { SupportLink } from '../PolicyPage/ContactBlock';
 import React from 'react'
 import ContactForm from './ContactForm'
@@ -22,12 +22,12 @@ const Contact = () => {
                 </div>
                 <div>
                     <h4 className="text-lg font-semibold mb-1">Email:</h4>
-                    <p>For general inquiries, order status, and support:
-                        <SupportLink/>
-                    </p>
-                    <p>For returns and refunds:
-                        <SupportLink/>
-                    </p>
+                    {SUPPORT_EMAIL
+                        ? <>
+                            <p>For general inquiries, order status, and support: <SupportLink/></p>
+                            <p>For returns and refunds: <SupportLink/></p>
+                        </>
+                        : <p>Use the form below and we will reply by email.</p>}
                 </div>
                 {SOCIALS.length > 0 && <div>
                     <h4 className="text-lg font-semibold mb-1">Social Media:</h4>

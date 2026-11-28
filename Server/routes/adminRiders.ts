@@ -2,6 +2,7 @@ import express, { Request, Response } from 'express';
 import { checkSchema, matchedData, validationResult } from 'express-validator';
 import { client } from '../data/DB';
 import { toHttp } from '../lib/errors';
+import { syncOrderWithDelivery } from '../lib/orders';
 import { accountMail } from '../lib/mailer';
 import { siteUrl } from '../lib/store';
 
@@ -32,6 +33,13 @@ router.post('/riders/:id/decision', checkSchema({
   if (!ok(req)) return res.status(400).json({ error: 'Invalid decision' });
   const d = matchedData(req);
   try {
+    if (d.status === 'approved') {
+      // A rider the dispatcher cannot phone is no use on the road; older applications may predate the required fields.
+      const app = (await client.query(`SELECT phone, vehicle FROM riders WHERE riderid = $1`, [d.id])).rows[0];
+      if (app && (!String(app.phone ?? '').trim() || !String(app.vehicle ?? '').trim())) {
+        return res.status(409).json({ error: 'This application has no phone number or vehicle. Ask the rider to apply again with both before approving.' });
+      }
+    }
     const r = await client.query(
       `UPDATE riders SET status = $2, decision_note = $3, decided_at = now() WHERE riderid = $1 RETURNING userid, status`, [d.id, d.status, d.note ?? null]);
     if (!r.rowCount) return res.status(404).json({ error: 'Rider not found' });
@@ -139,6 +147,10 @@ router.patch('/assignments/:id', checkSchema({
   if (!ok(req)) return res.status(400).json({ error: 'Invalid assignment update' });
   const d = matchedData(req);
   try {
+    if (d.status === 'picked_up' || d.status === 'delivered') {
+      const a = (await client.query(`SELECT orderid FROM delivery_assignments WHERE assignmentid = $1`, [d.id])).rows[0];
+      if (a) await syncOrderWithDelivery(a.orderid, d.status, req.userId);
+    }
     const r = await client.query(
       `UPDATE delivery_assignments SET status = $2::varchar, cash_collected = COALESCE($3, cash_collected), note = COALESCE($4, note),
               delivered_at = CASE WHEN $2::text = 'delivered' THEN now() ELSE delivered_at END

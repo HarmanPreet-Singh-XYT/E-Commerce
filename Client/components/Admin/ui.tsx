@@ -10,8 +10,9 @@ const STATUS_STYLES: Record<string, string> = {
   Failed: 'bg-red-100 text-red-700', Refunded: 'bg-purple-100 text-purple-700', 'Partially Refunded': 'bg-purple-100 text-purple-700',
   Requested: 'bg-blue-100 text-blue-700', Approved: 'bg-primary-100 text-primary-700', Rejected: 'bg-red-100 text-red-700', Received: 'bg-amber-100 text-amber-800',
 };
-export const Badge = ({ value }: { value: string }) => (
-  <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLES[value] ?? 'bg-gray-100 text-gray-700'}`}>{value}</span>
+/** `value` picks the colour; `label` (when different) is the wording, so "Confirmed" green can read "Active" or "Paid". */
+export const Badge = ({ value, label }: { value: string; label?: string }) => (
+  <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLES[value] ?? 'bg-gray-100 text-gray-700'}`}>{label ?? value}</span>
 );
 
 export const Card = ({ title, children, action }: { title?: string; children: React.ReactNode; action?: React.ReactNode }) => (
@@ -29,8 +30,8 @@ export const Stat = ({ label, value, hint }: { label: string; value: React.React
   </div>
 );
 
-export const Button = ({ variant = 'primary', ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'ghost' | 'danger' }) => {
-  const styles = { primary: 'bg-primary-600 text-white hover:bg-primary-500', ghost: 'border border-gray-300 text-gray-700 hover:bg-gray-50', danger: 'bg-red-600 text-white hover:bg-red-500' }[variant];
+export const Button = ({ variant = 'primary', ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'ghost' | 'danger' | 'dangerGhost' }) => {
+  const styles = { primary: 'bg-primary-600 text-white hover:bg-primary-500', ghost: 'border border-gray-300 text-gray-700 hover:bg-gray-50', danger: 'bg-red-600 text-white hover:bg-red-500', dangerGhost: 'border border-red-200 text-red-700 hover:bg-red-50' }[variant];
   return <button {...p} className={`rounded-md px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${styles} ${p.className ?? ''}`} />;
 };
 

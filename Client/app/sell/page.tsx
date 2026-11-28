@@ -70,10 +70,10 @@ export default function Sell() {
             <BotTrap />
             <h2 className="text-lg font-semibold text-gray-900">Apply to sell</h2>
             {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-            <label className="block text-sm font-medium text-gray-900">Business name *<input required minLength={2} maxLength={255} className={`${inputCls} mt-1 w-full`} value={f.company_name} onChange={set('company_name')} /></label>
+            <label className="block text-sm font-medium text-gray-900">Business name *<input autoComplete="organization" placeholder="Your business name" required minLength={2} maxLength={255} className={`${inputCls} mt-1 w-full`} value={f.company_name} onChange={set('company_name')} /></label>
             <label className="block text-sm font-medium text-gray-900">What do you sell?<textarea rows={4} maxLength={2000} className={`${inputCls} mt-1 w-full`} value={f.business_description} onChange={set('business_description')} /></label>
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block text-sm font-medium text-gray-900">Phone<input className={`${inputCls} mt-1 w-full`} value={f.phone_number} onChange={set('phone_number')} /></label>
+              <label className="block text-sm font-medium text-gray-900">Phone<input type="tel" autoComplete="tel" placeholder="Phone number" className={`${inputCls} mt-1 w-full`} value={f.phone_number} onChange={set('phone_number')} /></label>
               <label className="block text-sm font-medium text-gray-900">Website<input type="url" className={`${inputCls} mt-1 w-full`} value={f.store_url} onChange={set('store_url')} placeholder="https://…" /></label>
             </div>
             <label className="block text-sm font-medium text-gray-900">How should we pay you?<textarea rows={3} maxLength={1000} className={`${inputCls} mt-1 w-full`} value={f.payout_details} onChange={set('payout_details')} placeholder="Bank account or PayPal email. Only our admins see this." /></label>

@@ -2,9 +2,10 @@ import React from 'react'
 import { footerCategories, footerSections } from '@/app/data'
 import Link from 'next/link'
 import NewsletterForm from './NewsletterForm'
+import { STORE_NAME } from '@/Helpers/store'
 const Footer = () => {
   return (
-    <div className='bg-footerblack  w-full flex flex-col'>
+    <footer className='bg-footerblack  w-full flex flex-col'>
         <div className='flex flex-col justify-center items-center border-b border-b-silver mt-16 pb-16'>
             <div className='ml-4 mr-4'>
             <p className='text-primary-400 font-semibold text-base tracking-wide'>BRAND DIRECTORY</p>
@@ -46,9 +47,9 @@ const Footer = () => {
                 <Link href='/become-a-rider' className='text-silver hover:text-gray-300'>Deliver with us</Link>
             </div>
             <img height={50} src='/assets/payment.png' alt='Accepted payment methods'/>
-            <p className='text-silver font-semibold tracking-[2px] lg:pb-0'>Copyright &copy; Anon All Rights Reserved.</p>
+            <p className='text-silver font-semibold tracking-[2px] lg:pb-0'>Copyright &copy; {new Date().getFullYear()} {STORE_NAME}. All rights reserved.</p>
         </div>
-    </div>
+    </footer>
   )
 }
 

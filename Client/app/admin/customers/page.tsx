@@ -32,7 +32,7 @@ export default function AdminCustomers() {
             <tbody className="divide-y divide-gray-100">
               {data.customers.map((c: any) => (
                 <tr key={c.userid}>
-                  <td className="py-2 pr-4"><a className="font-medium text-primary-700 hover:underline" href={`/admin/customers/${c.userid}`}>{c.username}</a>{c.role === 'admin' && <span className="ml-2"><Badge value="Processing" /></span>}<div className="text-xs text-gray-500">{c.email}</div></td>
+                  <td className="py-2 pr-4"><a className="font-medium text-primary-700 hover:underline" href={`/admin/customers/${c.userid}`}>{c.username}</a>{c.role === 'admin' && <span className="ml-2"><Badge value="Admin" /></span>}<div className="text-xs text-gray-500">{c.email}</div></td>
                   <td className="pr-4 whitespace-nowrap">{new Date(c.createdat).toLocaleDateString()}</td>
                   <td className="pr-4"><Badge value={c.verified ? 'Confirmed' : 'Pending'} /> <span className="text-xs text-gray-500">{c.verified ? 'Confirmed' : 'Unconfirmed'}</span></td>
                   <td className="pr-4">{c.orders}</td>

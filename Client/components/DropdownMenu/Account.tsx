@@ -27,12 +27,13 @@ const Account = () => {
     signOutHandler();
     router.push('/signed-out');
   }
+  // Hovering already opens the menu, so a click must not toggle it shut again; leaving, Escape and blur close it.
   return (
     <div onMouseEnter={()=>setDropdownVisible(true)} onMouseLeave={()=>setDropdownVisible(false)}
       onFocus={()=>setDropdownVisible(true)} onBlur={(e)=>{ if(!e.currentTarget.contains(e.relatedTarget as Node)) setDropdownVisible(false); }}
       onKeyDown={(e)=>{ if(e.key==='Escape') setDropdownVisible(false); }}
       className="relative mx-auto my-auto">
-      <button className='mb-2' aria-label='Account menu' aria-haspopup='menu' aria-expanded={isDropdownVisible} onClick={()=>setDropdownVisible(v=>!v)}>
+      <button className='mb-2' aria-label='Account menu' aria-haspopup='menu' aria-expanded={isDropdownVisible} onClick={()=>setDropdownVisible(true)}>
         <span className="relative inline-block"><UserIcon width={40} aria-hidden/>{unread > 0 && <span className="absolute right-0 top-0 h-3 w-3 rounded-full bg-primary-600 ring-2 ring-white" aria-hidden />}</span>
       </button>
       {(isDropdownVisible && appState.loggedIn) && (

@@ -50,21 +50,21 @@ export default function BalancePay({ orderID }: { orderID: number }) {
   }, [orderID]);
 
   if (done) return (
-    <main className="mx-auto max-w-md px-4 py-16 text-center">
+    <div className="mx-auto max-w-md px-4 py-16 text-center">
       <h1 className="text-2xl font-semibold text-gray-900">Balance paid</h1>
       <p className="mt-2 text-sm text-gray-600">Thank you. Your pre-order balance is settled and the order can be fulfilled.</p>
       <Link href="/orders" className="mt-6 inline-block rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-medium text-white">My orders</Link>
-    </main>
+    </div>
   );
   if (error) return (
-    <main className="mx-auto max-w-md px-4 py-16 text-center">
+    <div className="mx-auto max-w-md px-4 py-16 text-center">
       <h1 className="text-2xl font-semibold text-gray-900">Could not pay the balance</h1>
       <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>
       <Link href="/orders" className="mt-6 inline-block rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-medium text-white">My orders</Link>
-    </main>
+    </div>
   );
   return (
-    <main className="mx-auto max-w-md px-4 py-14">
+    <div className="mx-auto max-w-md px-4 py-14">
       <h1 className="text-2xl font-semibold text-gray-900">Pre-order balance</h1>
       <p className="mt-1 text-sm text-gray-600">Order #{orderID}{amount !== null ? ` · ${amount.toFixed(2)} due` : ''}</p>
       <div className="mt-6 rounded-xl border border-gray-200 bg-white p-5">
@@ -74,6 +74,6 @@ export default function BalancePay({ orderID }: { orderID: number }) {
           </Elements>
         )}
       </div>
-    </main>
+    </div>
   );
 }

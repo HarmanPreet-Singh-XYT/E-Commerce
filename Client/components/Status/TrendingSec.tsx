@@ -31,7 +31,7 @@ const TrendingPrimary = (props:DataPattern) => {
         >
           <Link href={`/product/${each.productid}`}>
             <img
-              className="ml-2 w-[75px] h-[60px] rounded-md"
+              className="ml-2 w-[75px] h-[75px] shrink-0 rounded-md bg-gray-100 object-contain"
               {...imgProps(each.imglink, '75px')}
               alt={each.title}
             />

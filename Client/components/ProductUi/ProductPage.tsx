@@ -1,4 +1,4 @@
-import { imgProps } from '@/Helpers/images';
+import ProductGallery from './ProductGallery';
 import { trackAddToCart, trackViewItem } from '@/Helpers/analytics';
 import { recordView, RecentlyViewed } from '@/components/RecentlyViewed';
 import React,{ useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -139,6 +139,9 @@ const ProductPage = () => {
   const router = useRouter();
   const isLogged = appState.loggedIn;
     const [btnLoading, setbtnLoading] = useState(false);
+    // The sticky add-to-cart bar shows once the real buttons have scrolled off the top of the screen.
+    const buyRowRef = useRef<HTMLDivElement>(null);
+    const [stickyBar, setStickyBar] = useState(false);
     const [wishLoading, setWishLoading] = useState(false);
     const ref = useRef<any>(null);
     const colRef = useRef<string>('Default');
@@ -191,6 +194,13 @@ const ProductPage = () => {
     const [notice, setNotice] = useState<{kind:'ok'|'error',text:string}|null>(null);
     const params = useParams<{ productID: string }>()
     const [dataChecked, setdataChecked] = useState<boolean>(false);
+    useEffect(() => {
+      const el = buyRowRef.current;
+      if (!el || typeof IntersectionObserver === 'undefined') return;
+      const io = new IntersectionObserver(([e]) => setStickyBar(!e.isIntersecting && e.boundingClientRect.top < 0));
+      io.observe(el);
+      return () => io.disconnect();
+    }, [dataChecked, found.current]);
     const [loading, setloading] = useState<boolean>(false);
     // Report the product view once the data has arrived, and again when the selected
     // variant changes (that is what "viewed this variant" means to a pixel).
@@ -244,12 +254,14 @@ const ProductPage = () => {
       }
     async function setUpData(){
       if(data != undefined){
-        data.colors.length > 0 && setSelectedColor(colorsView.find(c => c.instock) ?? data.colors[0]);
-        data.sizes.length > 0 && setSelectedSize(data.sizes.find(sz => sz.instock) ?? data.sizes[0]);
+        const firstColor = colorsView.find(c => c.instock) ?? data.colors[0];
+        const firstSize = data.sizes.find(sz => sz.instock) ?? data.sizes[0];
+        data.colors.length > 0 && setSelectedColor(firstColor);
+        data.sizes.length > 0 && setSelectedSize(firstSize);
         setselectedImage({imgLink:data.imglink,imgAlt:data.imgalt})
         if(data.sizes.length > 0 && data.colors.length > 0){
-          cartItemData.productColor = data.colors[0].colorname;
-          cartItemData.productSize = data.sizes[0].sizename;
+          cartItemData.productColor = firstColor.colorname;
+          cartItemData.productSize = firstSize.sizename;
         }
       }
     };
@@ -334,25 +346,10 @@ const ProductPage = () => {
             </div>
         </div>
         <div className='flex justify-center gap-10 flex-col items-center lg:flex-row'>
-            <div className='flex img-wrapper flex-col gap-5 w-[90%] md:w-[60%] px-2 lg:w-[600px] lg:h-[600px] rounded-xl items-center'>
-                <img className='border rounded-xl w-full lg:w-[600px] lg:h-[600px] hover-zoom' {...imgProps(selectedImage.imgLink || data.imglink, '(min-width:1024px) 600px, 90vw', { eager: true })} alt={selectedImage.imgAlt || data.imgalt}/>
-                <div className='flex gap-5 justify-center'>
-                {data.imgcollection.map((each, index) => (
-                    <button type='button' key={index} aria-label={`Show picture ${index + 1}`} className='p-0 border-0 bg-transparent' onClick={() => {
-                            const imageDetails = { imgLink: each.imglink, imgAlt: each.imgalt };
-                            setselectedImage(imageDetails);
-                        }}>
-                    <img
-                        {...imgProps(each.imglink, '75px')}
-                        alt={each.imgalt}
-                        height={75}
-                        width={75}
-                        className="rounded-md border hover:shadow-sm mb-6"
-                    />
-                    </button>
-                ))}
-                </div>
-            </div>
+            <ProductGallery
+                images={data.imgcollection}
+                selected={{imglink: selectedImage.imgLink || data.imglink, imgalt: selectedImage.imgAlt || data.imgalt}}
+                onSelect={img => setselectedImage({imgLink: img.imglink, imgAlt: img.imgalt})} />
             <div className='flex flex-col gap-5 border py-10 px-10 max-w-[90%] rounded-xl lg:max-w-[50%] w-auto'>
                 <div className='border-b pb-5 mb-2'>
                     {data.brand && data.brandslug && <p className='text-sm uppercase tracking-wide'><Link href={`/brands/${data.brandslug}`} className='text-primary-700 hover:underline'>{data.brand}</Link></p>}
@@ -388,9 +385,9 @@ const ProductPage = () => {
                 <div className='flex gap-10 items-center'>
                     <p>Quantity</p>
                     <div className='flex items-center justify-center rounded-xl bg-gray-100'>
-                        <button onClick={()=>changeValue('decrease')} className='w-[50px] text-4xl bg-gray-100 rounded-l-lg'>-</button>
+                        <button type='button' aria-label='Decrease quantity' onClick={()=>changeValue('decrease')} className='w-[50px] text-4xl bg-gray-100 rounded-l-lg'>-</button>
                         <p className='bg-gray-100 w-[20px]'>{quantity}</p>
-                        <button onClick={()=>changeValue('increase')} className='w-[40px] text-4xl bg-gray-100 rounded-r-lg'>+</button>
+                        <button type='button' aria-label='Increase quantity' onClick={()=>changeValue('increase')} className='w-[40px] text-4xl bg-gray-100 rounded-r-lg'>+</button>
                     </div>
                     
                 </div>
@@ -399,7 +396,7 @@ const ProductPage = () => {
                 {/*  */}
                 {priceOnRequest
                   ? <RequestQuote productId={data.productid} suggestedQty={quantity} />
-                  : <div className='flex gap-5'>
+                  : <div ref={buyRowRef} className='flex gap-5'>
                       <button disabled={btnLoading || !buyable} onClick={()=>itemStateUpdate('cart')} className='w-[200px] h-[50px] bg-yellow-400 rounded-lg hover:border-yellow-400 hover:border-2 hover:bg-white transition-colors duration-300 font-semibold'>
                       {btnLoading ? <div className="relative"><div className=''>
           <div className='shadow-sm rounded-xl w-[120px] mx-auto'>
@@ -491,6 +488,20 @@ const ProductPage = () => {
           <RecentlyViewed excludeId={data.productid} />
         </div></>
         }</>}
+        {(dataChecked && found.current && !priceOnRequest && stickyBar) && (
+          <div role='region' aria-label='Quick add to cart' className='fixed inset-x-0 bottom-0 z-30 border-t bg-white/95 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] backdrop-blur'>
+            <div className='mx-auto flex max-w-5xl items-center gap-4 px-4 py-3'>
+              <img src={selectedImage.imgLink || data.imglink} alt='' className='hidden h-12 w-12 rounded-md border object-contain bg-white sm:block' />
+              <div className='min-w-0 flex-1'>
+                <p className='truncate text-sm font-medium text-gray-900'>{data.title}</p>
+                <p className='text-sm text-gray-600'>{money(shownPrice)}{[selectedColor.colorname, selectedSize.sizename].filter(x => x && x !== 'Default').length > 0 && <span> · {[selectedColor.colorname, selectedSize.sizename].filter(x => x && x !== 'Default').join(' / ')}</span>}</p>
+              </div>
+              <button disabled={btnLoading || !buyable} onClick={()=>itemStateUpdate('cart')} className='h-[44px] shrink-0 rounded-lg bg-yellow-400 px-6 text-sm font-semibold hover:bg-yellow-300 transition-colors disabled:opacity-60'>
+                {btnLoading ? 'ADDING…' : !buyable ? 'SOLD OUT' : preorder && data.stock <= 0 ? 'PRE-ORDER' : 'ADD TO CART'}
+              </button>
+            </div>
+          </div>
+        )}
         {(dataChecked && !found.current) && <ProductNotFound/>}
     </div>
     </>

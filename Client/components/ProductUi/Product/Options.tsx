@@ -38,7 +38,7 @@ const Options = ({sizes,colors,selectedColor,setSelectedColor,selectedSize,setSe
         <form>
         {/* Colors */}
         {colors.length > 0 && <fieldset aria-label="Choose a color">
-            <legend className="text-sm font-medium text-gray-900">Color</legend>
+            <legend className="text-sm font-medium text-gray-900">Color{selectedColor?.colorname && selectedColor.colorname !== 'Default' ? <span className="font-normal text-gray-600">: {selectedColor.colorname}</span> : null}</legend>
 
             <RadioGroup
             value={selectedColor}

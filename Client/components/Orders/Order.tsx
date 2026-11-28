@@ -37,11 +37,14 @@ const Order = () => {
     const dataVar = useRef<orderDataflow[]>([])
     const data = dataVar.current;
     const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
     const toggleMenu = (index:number)=>{
         if(typeof(menu)==='number') setmenu(null);
         else setmenu(index);
     };
     async function orderData(){
+        setFailed(false);
+        setLoading(true);
         const temp_data = await ordersHandler();
         switch (temp_data.status) {
             case 200:
@@ -56,6 +59,7 @@ const Order = () => {
                 setLoading(false);
                 break;
             default:
+                setFailed(true);
                 setLoading(false);
                 break;
         }
@@ -81,7 +85,11 @@ const Order = () => {
             <p className='text-silver text-sm'>Check the status of recent orders, manage returns, and discover similar products.</p>
         </section>
         <section className='flex gap-8 flex-col mb-10 relative'>
-            {(loggedIn.current && !loading && data.length===0) && <NoOrders/>}
+            {(loggedIn.current && !loading && !failed && data.length===0) && <NoOrders/>}
+            {failed && !loading && <div role='alert' className='mx-auto text-center'>
+                <p className='font-medium text-gray-900'>We couldn&apos;t load your orders.</p>
+                <button type='button' onClick={orderData} className='mt-3 rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-800'>Try again</button>
+            </div>}
             {(!loggedIn.current && !loading) && <NotLoggedin/>}
             {loading && <div className='h-[300px]'></div>}
             {loading && <div className='absolute left-0 right-0 z-50'><Loading/></div>}

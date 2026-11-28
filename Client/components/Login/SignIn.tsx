@@ -11,6 +11,8 @@ const SignIn = () => {
     const [enabled, setEnabled] = useState(false)
     const {checkLogin,checkAuthLogin} = useAuth();
     const [loading, setloading] = useState(false);
+    const [showPassword, setShowPassword] = useState(false);
+    const [formError, setFormError] = useState<string|null>(null);
     const [resendNote, setResendNote] = useState<string|null>(null);
     // After the password is accepted for an account with two-step sign-in, the form asks for the code.
     const [twoFactor, setTwoFactor] = useState<null | { wrong: boolean }>(null);
@@ -22,8 +24,9 @@ const SignIn = () => {
     }
     async function login(e:any,remember:boolean){
         e.preventDefault();
+        setFormError(null);
         setloading(true);
-        await checkLogin({email:e.target.email.value,password:e.target.password.value,code:e.target.code?.value},remember,setloading,(wrong)=>setTwoFactor({wrong}));
+        await checkLogin({email:e.target.email.value,password:e.target.password.value,code:e.target.code?.value},remember,setloading,(wrong)=>setTwoFactor({wrong}),()=>setFormError('Your email address or password is incorrect. Please check them and try again.'));
     }
     const responseGoogle = async (authResult:any) => {
 		try {
@@ -112,7 +115,8 @@ const SignIn = () => {
                                     </div>
                                     <div data-validate = "Enter Password">
                                         <label className="block mb-2 text-sm font-medium text-gray-900">Password</label>
-                                        <input aria-label="Password" autoComplete="current-password" minLength={8} maxLength={32} required type="password" name="password" id="password" placeholder="••••••••" className="bg-gray-50 border border-gray-300 text-gray-900 sm:text-sm rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5"/>
+                                        <input aria-label="Password" autoComplete="current-password" minLength={8} maxLength={32} required type={showPassword ? 'text' : 'password'} name="password" id="password" placeholder="••••••••" className="bg-gray-50 border border-gray-300 text-gray-900 sm:text-sm rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5"/>
+                                        <button type="button" onClick={()=>setShowPassword(v=>!v)} aria-pressed={showPassword} className="mt-1 text-xs font-medium text-gray-600 hover:underline">{showPassword ? 'Hide password' : 'Show password'}</button>
                                     </div>
                                     {twoFactor && (
                                         <div>
@@ -140,6 +144,7 @@ const SignIn = () => {
                                         </div>
                                         <Link href="/forgot-password" className="text-sm font-medium text-primary-700 hover:underline">Forgot password?</Link>
                                     </div>
+                                    {formError && <p role="alert" className="text-sm font-medium text-red-600">{formError}</p>}
                                     <div>
                                         <button type="button" onClick={resendConfirmation} className="text-sm text-gray-600 hover:underline">Just signed up? Send the confirmation link again</button>
                                         {resendNote && <p role="status" className="mt-1 text-sm text-gray-600">{resendNote}</p>}

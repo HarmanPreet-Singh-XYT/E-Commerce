@@ -1,5 +1,8 @@
+"use client"
 import React from 'react'
-import ReactStars from 'react-stars'
+import dynamic from 'next/dynamic'
+// react-stars invents a random class name per render, so server and client HTML never match; render it client-only.
+const ReactStars = dynamic(() => import('react-stars'), { ssr: false });
 const FilterSidebar = ({dataChecked,filterSubmit,toggleClear,mobileMode}:{dataChecked:boolean,filterSubmit:(e:any)=>void,toggleClear:()=>void,mobileMode:boolean}) => {
   return (
     // <form action="#" method="get" id="drawer-example"
@@ -80,7 +83,13 @@ const FilterSidebar = ({dataChecked,filterSubmit,toggleClear,mobileMode}:{dataCh
                     </h6>
 
                     <div className="flex items-center">
-                        <input id="five-stars" aria-label="5 stars and up" type="radio"  name="rating" value={5} defaultChecked
+                        <input id="any-rating" type="radio" name="rating" value={0} defaultChecked
+                            className="w-4 h-4 bg-gray-100 accent-primary-500 border-gray-300 text-primary-700 focus:ring-primary-600 focus:ring-2"/>
+                        <label htmlFor="any-rating" className="ml-2 text-sm text-gray-700">Any rating</label>
+                    </div>
+
+                    <div className="flex items-center">
+                        <input id="five-stars" aria-label="5 stars and up" type="radio"  name="rating" value={5}
                             className="w-4 h-4 bg-gray-100 accent-primary-500 border-gray-300 text-primary-700 focus:ring-primary-600 focus:ring-2"/>
                         <label className="flex items-center ml-2">
                         <ReactStars

@@ -62,7 +62,7 @@ export default function ComparePage() {
   ];
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 py-10">
+    <div className="mx-auto w-full max-w-6xl px-4 py-10">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Compare products</h1>
@@ -126,6 +126,6 @@ export default function ComparePage() {
           </table>
         </div>
       )}
-    </main>
+    </div>
   );
 }

@@ -3,6 +3,7 @@ import { checkSchema, matchedData, validationResult } from 'express-validator';
 import { client } from '../data/DB';
 import { requireUser } from '../lib/auth';
 import { toHttp } from '../lib/errors';
+import { syncOrderWithDelivery } from '../lib/orders';
 
 /** Rider sign-up and the rider's own deliveries. Mounted at /rider. */
 const router = express.Router();
@@ -28,11 +29,11 @@ router.get('/me', requireUser, async (req: Request, res: Response) => {
 });
 
 router.post('/apply', requireUser, checkSchema({
-  phone: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, isLength: { options: { max: 32 } } },
-  vehicle: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, isLength: { options: { max: 40 } } },
+  phone: { in: ['body'], isString: true, trim: true, matches: { options: [/^\+?[0-9][0-9 ()-]{5,30}$/] }, errorMessage: 'Enter a valid phone number' },
+  vehicle: { in: ['body'], isString: true, trim: true, isLength: { options: { min: 2, max: 40 } }, errorMessage: 'Say what vehicle you will use' },
   payout_details: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, isLength: { options: { max: 1000 } } },
 }), async (req: Request, res: Response) => {
-  if (!ok(req)) return res.status(400).json({ error: 'Check the details and try again.' });
+  if (!ok(req)) return res.status(400).json({ error: validationResult(req).array()[0]?.msg === 'Invalid value' ? 'Check the details and try again.' : String(validationResult(req).array()[0]?.msg) });
   const d = matchedData(req);
   try {
     const existing = (await client.query(`SELECT status FROM riders WHERE userid = $1`, [req.userId])).rows[0];
@@ -59,6 +60,8 @@ router.patch('/assignments/:id', requireUser, checkSchema({
     const next = d.status as string;
     const allowed = current.status === 'assigned' ? ['picked_up', 'failed'] : current.status === 'picked_up' ? ['delivered', 'failed'] : [];
     if (!allowed.includes(next)) return res.status(409).json({ error: `Cannot move this delivery from ${current.status} to ${next}.` });
+    // The order follows its delivery, and goes first: if it cannot (e.g. it was cancelled) the delivery must not move either.
+    if (next === 'picked_up' || next === 'delivered') await syncOrderWithDelivery(current.orderid, next, req.userId);
     const collected = next === 'delivered' ? Math.min(Number(current.cash_due), Number(d.cash_collected ?? current.cash_due)) : Number(current.cash_collected);
     await client.query(
       `UPDATE delivery_assignments SET status = $2::varchar, cash_collected = $3, note = COALESCE($4, note), delivered_at = CASE WHEN $2::text = 'delivered' THEN now() ELSE delivered_at END WHERE assignmentid = $1`,

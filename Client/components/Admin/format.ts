@@ -41,7 +41,11 @@ export const moneyAt = (n: number | string, code?: string | null, rate?: number 
   return fmt(Number(n) * Number(rate), c, locale());
 };
 
-export const when = (d: string) => new Date(d).toLocaleString();
+/** The database stores UTC. A timestamp that arrives without a zone ("2026-11-16 04:22:35") is read as UTC, not as the browser's own time, so every screen shows the same moment. */
+export const when = (d: string) => {
+  const zoneless = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(d);
+  return new Date(zoneless ? `${d.replace(' ', 'T')}Z` : d).toLocaleString();
+};
 
 /** Whole-number percentage saved when something sells at `sale` instead of `list`; 0 if it isn't actually cheaper. */
 export const percentOff = (list: number | string, sale: number | string) => {

@@ -56,7 +56,7 @@ export default function AdminAffiliates() {
           {['pending', 'approved', 'suspended', 'rejected'].map(s => <option key={s} value={s}>{s}</option>)}
         </select>
       }>
-        {!list ? <Empty>Loading&hellip;</Empty> : list.length === 0 ? <Empty>No affiliates{filter ? ` with status “${filter}”` : ''} yet.</Empty> : (
+        {!list ? <Empty>Loading&hellip;</Empty> : list.length === 0 ? <Empty><p className="font-medium text-gray-700">No affiliates{filter ? ` with status “${filter}”` : ''} yet</p><p className="mt-1">People who apply to promote the store, and what they earn, appear here.</p></Empty> : (
           <div className="overflow-x-auto"><table className="w-full text-left text-sm">
             <thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">Person</th><th className="pr-4">Code</th><th className="pr-4">Status</th><th className="pr-4">Clicks</th><th className="pr-4">Orders</th><th className="pr-4">Earned</th><th className="pr-4">Paid</th><th /></tr></thead>
             <tbody className="divide-y divide-gray-100">

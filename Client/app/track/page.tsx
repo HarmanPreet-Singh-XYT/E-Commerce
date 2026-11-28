@@ -26,21 +26,21 @@ function Lookup() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-md px-4 py-14">
+    <div className="mx-auto w-full max-w-md px-4 py-14">
       <h1 className="text-2xl font-semibold text-gray-900">Track your order</h1>
       <p className="mt-1 text-sm text-gray-600">Enter your order number and the email or phone you used at checkout. Guest orders can be tracked here.</p>
       <form onSubmit={submit} className="mt-6 space-y-4">
         <label className="block text-sm font-medium text-gray-800">Order number
-          <input inputMode="numeric" value={orderNumber} onChange={e => setOrderNumber(e.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-600 focus:outline-hidden focus:ring-1 focus:ring-primary-600" placeholder="e.g. 1042" required />
+          <input inputMode="numeric" value={orderNumber} onChange={e => setOrderNumber(e.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-600 focus:outline-hidden focus:ring-1 focus:ring-primary-600" placeholder="Order number, e.g. 16176577" required />
         </label>
         <label className="block text-sm font-medium text-gray-800">Email or phone
-          <input value={contact} onChange={e => setContact(e.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-600 focus:outline-hidden focus:ring-1 focus:ring-primary-600" placeholder="you@example.com" required />
+          <input autoComplete="email" value={contact} onChange={e => setContact(e.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-600 focus:outline-hidden focus:ring-1 focus:ring-primary-600" placeholder="you@example.com" required />
         </label>
         {error && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <button disabled={busy} className="w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50">{busy ? 'Looking…' : 'Find my order'}</button>
       </form>
       <p className="mt-6 text-sm text-gray-500">Ordered with an account? <Link href="/sign-in" className="font-medium text-primary-700 hover:underline">Sign in</Link> and open My orders. Have the link from your email? It opens the order directly.</p>
-    </main>
+    </div>
   );
 }
 

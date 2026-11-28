@@ -23,14 +23,14 @@ function Confirm() {
   }, [token]);
 
   return (
-    <main className="mx-auto w-full max-w-md px-4 py-16 text-center">
+    <div className="mx-auto w-full max-w-md px-4 py-16 text-center">
       <h1 className="text-2xl font-semibold text-gray-900">{state === 'ok' ? 'You are subscribed' : state === 'error' ? 'Could not confirm' : 'One moment'}</h1>
       <p role={state === 'error' ? 'alert' : 'status'} className={`mt-3 text-sm ${state === 'error' ? 'text-red-700' : 'text-gray-600'}`}>{message}</p>
       <Link href="/" className="mt-6 inline-block rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-700">Continue shopping</Link>
-    </main>
+    </div>
   );
 }
 
 export default function Page() {
-  return <Common Component={() => <Suspense fallback={<main className="p-10 text-center text-sm text-gray-500">Loading…</main>}><Confirm/></Suspense>} />;
+  return <Common Component={() => <Suspense fallback={<div className="p-10 text-center text-sm text-gray-500">Loading…</div>}><Confirm/></Suspense>} />;
 }

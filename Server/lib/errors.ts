@@ -22,6 +22,13 @@ export const toHttp = (err: unknown): { status: number; body: { error: string; c
   if (err instanceof CheckoutError) {
     return { status: err.status, body: { error: err.message, code: err.code, details: err.details } };
   }
+  // The card provider rejecting our key or being unreachable is a configuration/outage problem, not a bug in the request:
+  // still logged for the operator, but answered as "unavailable" so the page can offer another way to pay.
+  const stripeType = (err as { type?: string } | null)?.type;
+  if (stripeType === 'StripeAuthenticationError' || stripeType === 'StripeConnectionError' || stripeType === 'StripePermissionError') {
+    log.error('card payment provider unavailable', err);
+    return { status: 503, body: { error: 'Card payments are temporarily unavailable. Please choose Payment on delivery or try again later.', code: 'PAYMENT_UNAVAILABLE' } };
+  }
   // A 500 is the one case where the operator needs the stack: log it structured so it
   // can be found by request id rather than as an untagged console line.
   log.error('unhandled error', err);

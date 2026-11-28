@@ -1,7 +1,7 @@
 "use client"
 import { useCallback, useEffect, useState } from 'react';
 import { adminAdjustStock, adminArchiveProduct, adminDuplicateProduct, adminProducts, adminUpdateProduct } from '@/app/api/admin';
-import { Button, Card, Empty, Notice, Pager, inputCls, money, run } from '@/components/Admin/ui';
+import { Badge, Button, Card, Empty, Notice, Pager, inputCls, money, run } from '@/components/Admin/ui';
 
 function Row({ p, onChanged, setMsg }: { p: any; onChanged: () => void; setMsg: (m: any) => void }) {
   const [price, setPrice] = useState(String(p.discount ?? ''));
@@ -13,7 +13,16 @@ function Row({ p, onChanged, setMsg }: { p: any; onChanged: () => void; setMsg: 
   const go = async (fn: () => Promise<any>, ok: string) => { setBusy(true); if (await run(setMsg, fn, ok)) { setDelta(''); onChanged(); } setBusy(false); };
   return (
     <tr>
-      <td className="py-2 pr-4 max-w-xs truncate" title={p.title}><a className="text-primary-700 hover:underline" href={`/admin/products/${p.productid}`}>{p.title}</a></td>
+      <td className="py-2 pr-4 max-w-xs">
+        <div className="flex items-center gap-3">
+          {p.imglink ? <img src={p.imglink} alt="" className="h-10 w-10 shrink-0 rounded-md border border-gray-200 bg-white object-contain" /> : <span className="h-10 w-10 shrink-0 rounded-md border border-dashed border-gray-300" aria-hidden />}
+          <div className="min-w-0">
+            <a className="block truncate text-primary-700 hover:underline" title={p.title} href={`/admin/products/${p.productid}`}>{p.title}</a>
+            {p.category && <span className="block truncate text-xs text-gray-500">{p.category}</span>}
+          </div>
+        </div>
+      </td>
+      <td className="pr-4"><Badge value={p.archived_at ? 'Pending' : p.stock === 0 ? 'Failed' : p.stock <= 10 ? 'Shipped' : 'Delivered'} label={p.archived_at ? 'Archived' : p.stock === 0 ? 'Out of stock' : p.stock <= 10 ? 'Low stock' : 'Active'} /></td>
       <td className="pr-4 text-gray-500">{money(p.price)}</td>
       <td className="pr-4">
         <div className="flex items-center gap-1">
@@ -25,7 +34,7 @@ function Row({ p, onChanged, setMsg }: { p: any; onChanged: () => void; setMsg: 
       <td className="pr-4 text-gray-500">{p.sold}</td>
       <td>
         <div className="flex items-center gap-1">
-          <input aria-label={`Stock change for ${p.title}`} type="number" step="1" className={`${inputCls} w-24`} placeholder="+/- qty" value={delta} onChange={e => setDelta(e.target.value)} />
+          <input aria-label={`Stock change for ${p.title}`} type="number" step="1" className={`${inputCls} w-24`} placeholder="+/- units" value={delta} onChange={e => setDelta(e.target.value)} />
           <Button disabled={busy || !delta || !Number.isInteger(Number(delta)) || Number(delta) === 0} onClick={() => go(() => adminAdjustStock(p.productid, Number(delta)), `Stock adjusted for ${p.title}`)}>Apply</Button>
           <Button variant="ghost" disabled={busy} onClick={copy}>Duplicate</Button>
           <Button variant="ghost" disabled={busy} onClick={() => { if (p.archived_at || confirm(`Archive "${p.title}"? It disappears from the store but keeps its order history.`)) go(() => adminArchiveProduct(p.productid, !p.archived_at), p.archived_at ? `${p.title} restored` : `${p.title} archived`); }}>{p.archived_at ? 'Restore' : 'Archive'}</Button>
@@ -63,7 +72,7 @@ export default function AdminProducts() {
       <Card>
         {!data ? <Empty>Loading&hellip;</Empty> : data.products.length === 0 ? <Empty>No products match.</Empty> : (
           <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">Product</th><th className="pr-4">List price</th><th className="pr-4">Selling price</th><th className="pr-4">In stock</th><th className="pr-4">Sold</th><th>Adjust stock</th></tr></thead>
+            <thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">Product</th><th className="pr-4">Status</th><th className="pr-4">List price</th><th className="pr-4">Selling price</th><th className="pr-4">In stock</th><th className="pr-4">Sold</th><th>Adjust stock</th></tr></thead>
             <tbody className="divide-y divide-gray-100">{data.products.map((p: any) => <Row key={p.productid} p={p} onChanged={load} setMsg={setMsg} />)}</tbody>
           </table></div>
         )}

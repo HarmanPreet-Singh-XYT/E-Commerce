@@ -28,7 +28,7 @@ export default function AccessRequests() {
       </div>
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
       <Card>
-        {!data ? <Empty>Loading&hellip;</Empty> : data.length === 0 ? <Empty>No requests.</Empty> : (
+        {!data ? <Empty>Loading&hellip;</Empty> : data.length === 0 ? <Empty><p className="font-medium text-gray-700">No access requests</p><p className="mt-1">When a seller asks for a capability their shop does not have yet, it appears here for you to approve or decline.</p></Empty> : (
           <ul className="space-y-2">
             {data.map(r => (
               <li key={r.requestid} className="rounded-md border border-gray-200 p-3 text-sm">

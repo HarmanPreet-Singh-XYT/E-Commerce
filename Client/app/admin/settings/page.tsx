@@ -3,26 +3,26 @@ import { useEffect, useState } from 'react';
 import { adminSaveSettings, adminSettings } from '@/app/api/admin';
 import { Button, Card, Notice, inputCls, run } from '@/components/Admin/ui';
 
-const FIELDS: { key: string; label: string; help: string; step?: string; blankMeans?: string }[] = [
+const FIELDS: { key: string; label: string; help: string; step?: string; blankMeans?: string; max?: string; toggle?: boolean }[] = [
   { key: 'shippingFlat', label: 'Flat shipping charge', help: 'Charged on every order unless a shipping rate for the country, a coupon, or the free-shipping threshold applies.', step: '0.01' },
   { key: 'freeShippingThreshold', label: 'Free shipping over', help: 'Orders at or above this amount (after discounts) ship free.', step: '0.01', blankMeans: 'Never' },
   { key: 'codFee', label: 'Cash on delivery fee', help: 'Added to cash-on-delivery orders.', step: '0.01' },
-  { key: 'taxRatePercent', label: 'Sales tax (%)', help: 'Added to every order, e.g. 8.5.', step: '0.01' },
+  { key: 'taxRatePercent', label: 'Sales tax (%)', help: 'Added to every order, e.g. 8.5.', step: '0.01', max: '100' },
   { key: 'returnWindowDays', label: 'Return window (days)', help: 'How long after delivery a customer can request a return.', step: '1' },
   { key: 'deliveryDays', label: 'Delivery estimate (days)', help: 'Used for the estimated delivery date on new orders.', step: '1' },
-  { key: 'fxMarkupPercent', label: 'Currency conversion markup (%)', help: 'Added to the exchange rate when a customer pays in another currency, to cover the card network’s conversion cost. 0 charges the plain rate.', step: '0.1' },
-  { key: 'commissionPercent', label: 'Seller commission (%)', help: 'The share of each seller item’s price the store keeps. A seller can have their own rate, and a change only affects new orders.', step: '0.01' },
+  { key: 'fxMarkupPercent', label: 'Currency conversion markup (%)', help: 'Added to the exchange rate when a customer pays in another currency, to cover the card network’s conversion cost. 0 charges the plain rate.', step: '0.1', max: '100' },
+  { key: 'commissionPercent', label: 'Seller commission (%)', help: 'The share of each seller item’s price the store keeps. A seller can have their own rate, and a change only affects new orders.', step: '0.01', max: '100' },
   { key: 'lowStockThreshold', label: 'Low-stock warning at', help: 'Products at or below this many units show up under “Low stock”.', step: '1' },
-  { key: 'vendorRegistrationOpen', label: 'Seller applications open (1 = yes, 0 = no)', help: '0 closes the “Sell on this store” application form. Existing sellers keep working.', step: '1' },
-  { key: 'vendorRequirePlan', label: 'Require a vendor plan when applying (1 = yes, 0 = no)', help: 'When on, applicants must choose a plan before their application is accepted.', step: '1' },
-  { key: 'affiliateCommissionPercent', label: 'Affiliate commission (%)', help: 'The default share of a referred order’s goods value an affiliate earns. Each affiliate can have their own rate.', step: '0.01' },
+  { key: 'vendorRegistrationOpen', label: 'Seller applications open', help: '0 closes the “Sell on this store” application form. Existing sellers keep working.', step: '1', toggle: true },
+  { key: 'vendorRequirePlan', label: 'Require a vendor plan when applying', help: 'When on, applicants must choose a plan before their application is accepted.', step: '1', toggle: true },
+  { key: 'affiliateCommissionPercent', label: 'Affiliate commission (%)', help: 'The default share of a referred order’s goods value an affiliate earns. Each affiliate can have their own rate.', step: '0.01', max: '100' },
   { key: 'affiliateCookieDays', label: 'Affiliate referral window (days)', help: 'How long a referral link keeps credit if the visitor orders later.', step: '1' },
   { key: 'referralRewardCredit', label: 'Referrer store credit', help: 'Credit the referrer earns when a friend’s first order reaches the minimum.', step: '0.01' },
   { key: 'referralFriendCredit', label: 'Friend store credit', help: 'Credit the new customer gets after that same first order.', step: '0.01' },
   { key: 'referralMinOrder', label: 'Referral minimum order', help: 'The friend’s first order (goods value) must reach this before rewards are given.', step: '0.01' },
-  { key: 'storeCreditMaxPercent', label: 'Store credit limit (% of order)', help: 'The most of an order that can be paid with store credit. 0 turns credit off at checkout.', step: '0.01' },
+  { key: 'storeCreditMaxPercent', label: 'Store credit limit (% of order)', help: 'The most of an order that can be paid with store credit. 0 turns credit off at checkout.', step: '0.01', max: '100' },
   { key: 'settlementScheduleDays', label: 'Automatic settlement runs (days)', help: '0 keeps runs manual. A number creates a draft settlement run every N days for the previous N days.', step: '1' },
-  { key: 'maintenanceMode', label: 'Maintenance mode (1 = on, 0 = off)', help: 'When on, shoppers see a maintenance screen. The admin area and API keep working.', step: '1' },
+  { key: 'maintenanceMode', label: 'Maintenance mode', help: 'When on, shoppers see a maintenance screen. The admin area and API keep working.', step: '1', toggle: true },
 ];
 
 export default function AdminSettings() {
@@ -85,7 +85,9 @@ export default function AdminSettings() {
           <div key={x.key}>
             <label className="block text-sm font-medium text-gray-800" htmlFor={x.key}>{x.label}</label>
             <div className="mt-1 flex items-center gap-3">
-              <input id={x.key} type="number" min="0" step={x.step} className={`${inputCls} w-40`} value={f[x.key] ?? ''} placeholder={x.blankMeans ?? ''} onChange={e => setF({ ...f, [x.key]: e.target.value })} />
+              {x.toggle
+                ? <input id={x.key} type="checkbox" role="switch" className="h-5 w-5 accent-primary-600" checked={f[x.key] === '1'} onChange={e => setF({ ...f, [x.key]: e.target.checked ? '1' : '0' })} />
+                : <input id={x.key} type="number" min="0" max={x.max} step={x.step} className={`${inputCls} w-40`} value={f[x.key] ?? ''} placeholder={x.blankMeans ?? ''} onChange={e => setF({ ...f, [x.key]: e.target.value })} />}
               <span className="text-xs text-gray-500">{data[x.key].source === 'admin' ? 'Set here' : data[x.key].source === 'environment' ? 'From server config' : 'Default'}</span>
               {data[x.key].source === 'admin' && <button type="button" className="text-xs font-medium text-primary-700 hover:underline" onClick={() => reset(x.key)}>Use server default</button>}
             </div>

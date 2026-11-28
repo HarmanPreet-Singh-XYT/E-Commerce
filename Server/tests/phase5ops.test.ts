@@ -28,7 +28,8 @@ describe('riders and dispatch', () => {
     const riderUser = await makeUser();
     const applied = await api.post('/api/rider/apply', { phone: '1234567890', vehicle: 'Bike' }, riderUser.token);
     expect(applied.status).toBe(201);
-    expect((await api.post('/api/rider/apply', {}, riderUser.token)).status).toBe(409);
+    expect((await api.post('/api/rider/apply', {}, riderUser.token)).status).toBe(400); // phone and vehicle are required
+    expect((await api.post('/api/rider/apply', { phone: '1234567890', vehicle: 'Bike' }, riderUser.token)).status).toBe(409);
     expect((await api.post(`/api/admin/riders/${applied.body.rider.riderid}/decision`, { status: 'approved' }, admin.token)).status).toBe(200);
 
     const zone = await api.post('/api/admin/delivery-zones', { name: 'TEST Zone', city: 'Testville', fee: 3 }, admin.token);
@@ -53,6 +54,9 @@ describe('riders and dispatch', () => {
     const delivered = await api.patch(`/api/rider/assignments/${assignmentId}`, { status: 'delivered', cash_collected: mine.body.assignments[0].cash_due }, riderUser.token);
     expect(delivered.status, JSON.stringify(delivered.body)).toBe(200);
 
+    // The order follows its delivery.
+    expect((await db.query(`SELECT orderstatus FROM orders WHERE orderid = $1`, [order.body.orderid])).rows[0].orderstatus).toBe('Delivered');
+
     const board = await api.get('/api/admin/dispatch', admin.token);
     expect(board.body.assignments.find((a: any) => a.assignmentid === assignmentId)).toMatchObject({ status: 'delivered' });
     expect(Number(board.body.assignments.find((a: any) => a.assignmentid === assignmentId).cash_collected)).toBe(Number(mine.body.assignments[0].cash_due));
@@ -62,8 +66,8 @@ describe('riders and dispatch', () => {
     const admin = await makeUser('admin', false);
     const riderA = await makeUser();
     const riderB = await makeUser();
-    const a = await api.post('/api/rider/apply', {}, riderA.token);
-    const b = await api.post('/api/rider/apply', {}, riderB.token);
+    const a = await api.post('/api/rider/apply', { phone: '1234567890', vehicle: 'Bike' }, riderA.token);
+    const b = await api.post('/api/rider/apply', { phone: '0987654321', vehicle: 'Scooter' }, riderB.token);
     await api.post(`/api/admin/riders/${a.body.rider.riderid}/decision`, { status: 'approved' }, admin.token);
     await api.post(`/api/admin/riders/${b.body.rider.riderid}/decision`, { status: 'approved' }, admin.token);
     const cat = Number((await db.query(`SELECT categoryid FROM categories LIMIT 1`)).rows[0].categoryid);

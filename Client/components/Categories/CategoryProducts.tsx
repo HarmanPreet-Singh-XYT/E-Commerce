@@ -129,7 +129,7 @@ const CategoryProducts = ({ dataChecked,products,loading }:{ dataChecked:boolean
   return (
     <div className='sm:ml-4 ml-auto mr-auto pb-8 max-w-[980px] flex flex-col flex-1'>
       <ListToolbar
-        total={list.total} sort={list.sort} setSort={list.setSort} filters={list.filters} setFilters={list.setFilters} all={list.all} brands={list.brands}
+        total={list.total} sort={list.sort} setSort={list.setSort} filters={list.filters} setFilters={list.setFilters} all={list.all} brands={list.brands} facets={list.facets}
         view={list.view} setView={list.setView as (v: ListView) => void}
         density={list.density} setDensity={list.setDensity as (d: Density) => void}
         mode={list.mode} setMode={list.setMode}

@@ -47,8 +47,10 @@ const App = () => {
             <VerifyBanner/>
             <CompareProvider>
               <CampaignStrip/>
-              <AnnouncementBar/>
-              <Navbar/>
+              <header className='w-full'>
+                <AnnouncementBar/>
+                <Navbar/>
+              </header>
               <main id='main-content' className='min-h-screen w-full flex items-center flex-col overflow-x-hidden'>
                 <h1 className='sr-only'>{STORE_NAME}: shop new arrivals, best sellers and deals</h1>
                 <Banner/>

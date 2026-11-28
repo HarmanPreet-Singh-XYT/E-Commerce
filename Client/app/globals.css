@@ -1,5 +1,22 @@
 @import 'tailwindcss';
 
+/* Swatch colours are stored in the database as class names (e.g. "bg-gray-400"), so Tailwind never sees them in the source. */
+@source inline("bg-{red,orange,amber,yellow,lime,green,emerald,teal,cyan,sky,blue,indigo,violet,purple,fuchsia,pink,rose,slate,gray,zinc,neutral,stone}-{100,200,300,400,500,600,700,800,900}");
+@source inline("bg-{white,black}");
+
+/* Tailwind v4 resets buttons to the default arrow; clickable things should show the hand. */
+@layer base {
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  summary,
+  select,
+  input[type='checkbox'],
+  input[type='radio'],
+  label[for] {
+    cursor: pointer;
+  }
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme {

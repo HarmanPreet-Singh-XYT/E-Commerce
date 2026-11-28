@@ -114,6 +114,18 @@ const getImage = async (productID:number) => {
         return {imageid:0,imglink:'',imgalt:''};
     }
 };
+// Product counts per category, for the home page tiles (so they never advertise items that aren't there).
+router.get('/category-counts', async (_req: Request, res: Response) => {
+    try {
+        const r = await client.query(
+            `SELECT c.maincategory, c.name, COUNT(p.productid)::int AS count
+             FROM ${categoryTable} c LEFT JOIN products p ON p.categoryid = c.categoryid
+             GROUP BY c.maincategory, c.name`);
+        res.status(200).json({ data: r.rows });
+    } catch (error) {
+        res.status(500).json({ error: 'Server Error' });
+    }
+});
 router.get('/category/:category',categorySchema,async (req:Request, res:Response) => {
     if(validationResult(req).isEmpty()){
         const { category } = matchedData(req);

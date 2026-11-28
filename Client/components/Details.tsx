@@ -9,7 +9,7 @@ const Details = () => {
         <div>
             <p className='tracking-base text-xl font-semibold text-eblack border-b pb-3 border-b-gray-200'>Testimonial</p>
             <div className='rounded-xl w-80 h-[375px] border mt-8 flex justify-center items-center flex-col gap-4'>
-                <img height={80} width={80} src={testimonial.imgLink} alt={testimonial.name} className=' rounded-full'/>
+                <img height={80} width={80} src={testimonial.imgLink} alt={testimonial.name} className=' rounded-full object-cover'/>
                 <p className=' text-silver font-bold text-lg tracking-wide'>{testimonial.name} </p>
                 <p className=' text-onyx'>{testimonial.position} </p>
                 <img width={30} src='/assets/quotes.svg' alt='' aria-hidden/>

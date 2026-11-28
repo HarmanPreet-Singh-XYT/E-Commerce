@@ -106,7 +106,7 @@ const ProductCard = ({ product }:{ product:Product }) => {
         <Link href={`/product/${product.productid}`}><p className='text-[14px] text-primary-700'>{product.category}</p></Link>
         <Link href={`/product/${product.productid}`}><p className='tracking-[1px] text-silver hover:text-davysilver'>{product.title}</p></Link>
         <div className='flex items-center gap-2'>
-          <Stars stars={product.stars}/>
+          <Stars stars={product.stars} reviews={product.reviewCount}/>
           {product.reviewCount > 0 && <p className=' text-silver'>{product.reviewCount}</p>}
         </div>
         <div className='flex mb-5 items-center gap-4'>
@@ -122,7 +122,7 @@ const SubProducts = ({ dataChecked,products,loading }:{ dataChecked:boolean,prod
   const list = useProductList(products);
   return (
     <div className='sm:ml-4 ml-auto mr-auto pb-8 max-w-[980px] flex flex-col flex-1'>
-      <ListToolbar total={list.total} sort={list.sort} setSort={list.setSort} filters={list.filters} setFilters={list.setFilters} all={list.all} brands={list.brands}/>
+      <ListToolbar total={list.total} sort={list.sort} setSort={list.setSort} filters={list.filters} setFilters={list.setFilters} all={list.all} brands={list.brands} facets={list.facets}/>
       <div className='flex flex-wrap mt-8 gap-5 justify-center xl:w-[980px] lg:w-[720px] max-w-[980px] flex-1 relative'>
       {loading && <div className='w-full h-[300px]'>{loading && <div className='absolute left-0 right-0 top-0 z-50'><Loading/></div>}</div> }
         {(dataChecked && products.length === 0) && <NoProduct/>}

@@ -5,7 +5,7 @@ import { api, db, makeCoupon, makeProduct, makeUser, resetData, stockOf } from '
 beforeEach(resetData);
 
 const ADMIN_ROUTES: [string, string][] = [
-  ['get', '/api/admin/me'], ['get', '/api/admin/stats'], ['get', '/api/admin/orders'], ['get', '/api/admin/orders/1'],
+  ['get', '/api/admin/me'], ['get', '/api/admin/stats'], ['get', '/api/admin/stats/overview'], ['get', '/api/admin/find?q=ab'], ['get', '/api/admin/attention'], ['get', '/api/admin/orders'], ['get', '/api/admin/orders/1'],
   ['patch', '/api/admin/orders/1/status'], ['post', '/api/admin/orders/1/refund'], ['get', '/api/admin/products'],
   ['patch', '/api/admin/products/1'], ['post', '/api/admin/products/1/stock'], ['get', '/api/admin/returns'],
   ['patch', '/api/admin/returns/1'], ['get', '/api/admin/coupons'], ['post', '/api/admin/coupons'],
@@ -72,6 +72,20 @@ describe('dashboard stats', () => {
     expect(res.body.lowStock.map((p: any) => p.productid)).toContain(low.productid);
     expect(res.body.lowStock.map((p: any) => p.productid)).not.toContain(fine.productid);
     expect(res.body.topProducts.length).toBeGreaterThan(0);
+
+    // The windowed dashboard: this period, the one before, a gap-free daily series, and what actually sold in it.
+    const ov = await api.get('/api/admin/stats/overview?days=7', admin.token);
+    expect(ov.status).toBe(200);
+    expect(ov.body.days).toBe(7);
+    expect(ov.body.current.orders).toBe(2);
+    expect(ov.body.current.revenue).toBe(90);
+    expect(ov.body.previous.orders).toBe(0);
+    expect(ov.body.daily).toHaveLength(7);
+    expect(ov.body.topProducts.map((p: any) => p.units)).toEqual([1, 1]);
+    expect(ov.body.recentOrders).toHaveLength(2);
+    expect(ov.body.byMethod.map((m: any) => m.method)).toContain('Payment on Delivery');
+    // An unsupported window falls back to 30 days rather than building an arbitrary query.
+    expect((await api.get('/api/admin/stats/overview?days=9999', admin.token)).body.days).toBe(30);
   });
 });
 
@@ -189,5 +203,37 @@ describe('coupon management', () => {
     const admin = await makeUser('admin', false);
     const c = await makeCoupon();
     expect((await api.post(`/api/admin/coupons/${c.couponid}/assign`, { userid: 999999999 }, admin.token)).status).toBe(404);
+  });
+});
+
+describe('admin header search and bell', () => {
+  it('finds orders, customers and products from one box, and treats % and _ literally', async () => {
+    const admin = await makeUser('admin', false);
+    const customer = await makeUser();
+    const product = await makeProduct({ stock: 50, price: 20 });
+    const order = await api.post('/api/payment-on-delivery/create-order', { userid: customer.userid, ...product }, customer.token);
+    await db.query(`UPDATE products SET title = 'TEST Zebra Mug' WHERE productid = $1`, [product.productid]);
+
+    const byTitle = await api.get('/api/admin/find?q=zebra', admin.token);
+    expect(byTitle.status).toBe(200);
+    expect(byTitle.body.products.map((p: any) => p.productid)).toContain(product.productid);
+
+    const byId = await api.get(`/api/admin/find?q=${order.body.orderid}`, admin.token);
+    expect(byId.body.orders.map((o: any) => o.orderid)).toContain(order.body.orderid);
+
+    expect((await api.get('/api/admin/find?q=a', admin.token)).body).toEqual({ orders: [], customers: [], products: [] });
+    // A bare wildcard must not match everything.
+    expect((await api.get('/api/admin/find?q=%25%25', admin.token)).body.products).toEqual([]);
+  });
+
+  it('counts what is waiting, and leaves out what is not', async () => {
+    const admin = await makeUser('admin', false);
+    const customer = await makeUser();
+    const product = await makeProduct({ stock: 50, price: 20 });
+    await api.post('/api/payment-on-delivery/create-order', { userid: customer.userid, ...product }, customer.token);
+    const res = await api.get('/api/admin/attention', admin.token);
+    expect(res.status).toBe(200);
+    expect(res.body.items.find((i: any) => i.key === 'orders')).toMatchObject({ count: 1, href: '/admin/orders?status=Confirmed' });
+    expect(res.body.items.find((i: any) => i.key === 'returns')).toBeUndefined();
   });
 });

@@ -9,6 +9,7 @@ export type PageMode = 'pages' | 'more';
 type Sortable = { productid: number; discount: string; stars?: number; stock?: number; brand?: string | null };
 
 export type Filters = { min: string; max: string; rating: number; inStock: boolean; brand: string };
+export type Facets = { inStock: number; rating: Record<number, number>; brands: Record<string, number> };
 export const NO_FILTERS: Filters = { min: '', max: '', rating: 0, inStock: false, brand: '' };
 export const filtersActive = (f: Filters) => f.min !== '' || f.max !== '' || f.rating > 0 || f.inStock || f.brand !== '';
 const passes = (p: Sortable, f: Filters) => {
@@ -98,8 +99,19 @@ export function useProductList<T extends Sortable>(products: T[]) {
   };
   const loadMore = () => setLoaded(l => Math.min(sorted.length, l + PAGE_SIZE));
   const brands = useMemo(() => [...new Set(products.map(p => p.brand).filter((b): b is string => !!b))].sort(), [products]);
+  // How many products each choice would leave, given every OTHER active filter (so a count never contradicts the list).
+  const facets = useMemo<Facets>(() => {
+    const count = (f: Filters) => products.filter(p => passes(p, f)).length;
+    const brandCounts: Record<string, number> = {};
+    for (const b of brands) brandCounts[b] = count({ ...filters, brand: b });
+    return {
+      inStock: count({ ...filters, inStock: true }),
+      rating: { 4: count({ ...filters, rating: 4 }), 3: count({ ...filters, rating: 3 }), 2: count({ ...filters, rating: 2 }) },
+      brands: brandCounts,
+    };
+  }, [products, filters, brands]);
   return {
-    visible, brands, total: sorted.length, all: products.length, sort, setSort, filters, setFilters, page: current, pages, goTo,
+    visible, brands, facets, total: sorted.length, all: products.length, sort, setSort, filters, setFilters, page: current, pages, goTo,
     view, setView, density, setDensity, mode, setMode, hasMore: loaded < sorted.length, loadMore,
   };
 }
@@ -113,8 +125,8 @@ const Segmented = ({ label, value, options, onChange }: { label: string; value: 
   </div>
 );
 
-export const ListToolbar = ({ total, sort, setSort, filters, setFilters, all, brands = [], view, setView, density, setDensity, mode, setMode }: {
-  total: number; sort: SortKey; setSort: (s: SortKey) => void; filters?: Filters; setFilters?: (f: Filters) => void; all?: number; brands?: string[];
+export const ListToolbar = ({ total, sort, setSort, filters, setFilters, all, brands = [], facets, view, setView, density, setDensity, mode, setMode }: {
+  total: number; sort: SortKey; setSort: (s: SortKey) => void; filters?: Filters; setFilters?: (f: Filters) => void; all?: number; brands?: string[]; facets?: Facets;
   view?: ListView; setView?: (v: ListView) => void; density?: Density; setDensity?: (d: Density) => void; mode?: PageMode; setMode?: (m: PageMode) => void;
 }) => (
   <div id="product-list-top" className="border-b pb-2">
@@ -144,15 +156,33 @@ export const ListToolbar = ({ total, sort, setSort, filters, setFilters, all, br
       <label className="flex flex-col">Max price<input type="number" min={0} inputMode="decimal" value={filters.max} onChange={e => setFilters({ ...filters, max: e.target.value })} className="w-24 rounded-md border border-gray-300 px-2 py-1" /></label>
       <label className="flex flex-col">Rating
         <select value={filters.rating} onChange={e => setFilters({ ...filters, rating: Number(e.target.value) })} className="rounded-md border border-gray-300 bg-white px-2 py-1">
-          <option value={0}>Any</option><option value={4}>4 stars &amp; up</option><option value={3}>3 stars &amp; up</option><option value={2}>2 stars &amp; up</option>
+          <option value={0}>Any</option>
+          {[4, 3, 2].map(n => <option key={n} value={n}>{n} stars &amp; up{facets ? ` (${facets.rating[n]})` : ''}</option>)}
         </select></label>
       {brands.length > 0 && <label className="flex flex-col">Brand
         <select value={filters.brand} onChange={e => setFilters({ ...filters, brand: e.target.value })} className="rounded-md border border-gray-300 bg-white px-2 py-1">
-          <option value="">All brands</option>{brands.map(b => <option key={b} value={b}>{b}</option>)}
+          <option value="">All brands</option>{brands.map(b => <option key={b} value={b}>{b}{facets ? ` (${facets.brands[b] ?? 0})` : ''}</option>)}
         </select></label>}
-      <label className="flex items-center gap-2 pb-1"><input type="checkbox" checked={filters.inStock} onChange={e => setFilters({ ...filters, inStock: e.target.checked })} /> In stock only</label>
+      <label className="flex items-center gap-2 pb-1"><input type="checkbox" checked={filters.inStock} onChange={e => setFilters({ ...filters, inStock: e.target.checked })} /> In stock only{facets && !filters.inStock ? ` (${facets.inStock})` : ''}</label>
       {filtersActive(filters) && <button type="button" onClick={() => setFilters(NO_FILTERS)} className="pb-1 text-primary-700 underline">Clear filters</button>}
     </form>
+   )}
+   {filters && setFilters && filtersActive(filters) && (
+    <ul aria-label="Active filters" className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+      {([
+        filters.min !== '' && ['Min price ' + filters.min, { ...filters, min: '' }],
+        filters.max !== '' && ['Max price ' + filters.max, { ...filters, max: '' }],
+        filters.rating > 0 && [`${filters.rating} stars & up`, { ...filters, rating: 0 }],
+        filters.inStock && ['In stock', { ...filters, inStock: false }],
+        filters.brand !== '' && [filters.brand, { ...filters, brand: '' }],
+      ].filter(Boolean) as [string, Filters][]).map(([label, next]) => (
+        <li key={label}>
+          <button type="button" onClick={() => setFilters(next)} aria-label={`Remove filter: ${label}`} className="inline-flex items-center gap-1 rounded-full border border-primary-200 bg-primary-50 px-3 py-1 text-primary-800 hover:bg-primary-100">
+            {label}<span aria-hidden className="text-base leading-none">&times;</span>
+          </button>
+        </li>
+      ))}
+    </ul>
    )}
   </div>
 );

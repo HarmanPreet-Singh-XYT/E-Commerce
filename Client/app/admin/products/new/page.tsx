@@ -1,7 +1,7 @@
 "use client"
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { adminCategories, adminCreateProduct, adminVariantPresets } from '@/app/api/admin';
+import { adminAi, adminAiGenerate, adminCategories, adminCreateProduct, adminVariantPresets } from '@/app/api/admin';
 import { Button, Card, Notice, inputCls } from '@/components/Admin/ui';
 import ProductRules, { NO_RULES, rulesBody, type Rules } from '@/components/Admin/ProductRules';
 import ImageUpload from '@/components/Admin/ImageUpload';
@@ -36,11 +36,15 @@ export default function NewProduct() {
   const [presets, setPresets] = useState<{ kind: string; name: string; value: string | null }[]>([]);
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  // "Write with AI" only works once the store has an AI key; until then the button says why it is off.
+  const [aiReady, setAiReady] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
   const [created, setCreated] = useState<number | null>(null);
 
   useEffect(() => {
     adminCategories().then(r => r.status === 200 && setCategories(r.data.categories));
     adminVariantPresets().then(r => r.status === 200 && setPresets(r.data.presets));
+    adminAi().then(r => setAiReady(r.status === 200 && !!r.data?.configured));
   }, []);
 
   const grouped = categories.reduce<Record<string, typeof categories>>((acc, c) => { (acc[c.maincategory ?? 'Other'] ??= []).push(c); return acc; }, {});
@@ -70,13 +74,26 @@ export default function NewProduct() {
   return (
     <form onSubmit={submit} className="max-w-3xl space-y-4">
       <h1 className="text-2xl font-semibold text-gray-900">Add product</h1>
+      <p className="text-xs text-gray-500">Fields marked * are required.</p>
       {msg && <Notice kind={msg.kind}>{msg.text} {created && msg.kind === 'ok' && <Link className="underline" href={`/product/${created}`}>View in store</Link>}</Notice>}
 
       <Card title="Basics">
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="text-sm text-gray-700 sm:col-span-2">Title<input required minLength={2} maxLength={255} className={`${inputCls} mt-1 w-full`} value={f.title} onChange={e => setF({ ...f, title: e.target.value })} /></label>
-          <label className="text-sm text-gray-700 sm:col-span-2">Description<textarea required rows={4} maxLength={10000} className={`${inputCls} mt-1 w-full`} value={f.description} onChange={e => setF({ ...f, description: e.target.value })} /></label>
-          <label className="text-sm text-gray-700">Category
+          <label className="text-sm text-gray-700 sm:col-span-2">Title *<input required minLength={2} maxLength={255} className={`${inputCls} mt-1 w-full`} value={f.title} onChange={e => setF({ ...f, title: e.target.value })} /></label>
+          <label className="text-sm text-gray-700 sm:col-span-2">
+            <span className="flex items-center justify-between">Description *
+              <button type="button" disabled={!aiReady || aiBusy || f.title.trim().length < 3} title={!aiReady ? 'Add OPENAI_API_KEY to the server to turn this on' : f.title.trim().length < 3 ? 'Enter a title first' : undefined}
+                onClick={async () => {
+                  setAiBusy(true); setMsg(null);
+                  const cat = categories.find(c => String(c.categoryid) === f.categoryID)?.name;
+                  const r = await adminAiGenerate(`Product: ${f.title.trim()}${cat ? `\nCategory: ${cat}` : ''}${f.tags ? `\nTags: ${f.tags}` : ''}\nWrite a short, honest product description for the store page.`, 'product description');
+                  if (r.status === 200) setF(cur => ({ ...cur, description: r.data.text })); else setMsg({ kind: 'error', text: r.error ?? 'Could not write a description' });
+                  setAiBusy(false);
+                }}
+                className="rounded-md border border-gray-300 px-2 py-0.5 text-xs font-medium text-primary-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50">{aiBusy ? 'Writing…' : 'Write with AI'}</button>
+            </span>
+            <textarea required rows={4} maxLength={10000} className={`${inputCls} mt-1 w-full`} value={f.description} onChange={e => setF({ ...f, description: e.target.value })} /></label>
+          <label className="text-sm text-gray-700">Category *
             <select required className={`${inputCls} mt-1 w-full`} value={f.categoryID} onChange={e => setF({ ...f, categoryID: e.target.value })}>
               <option value="">Choose&hellip;</option>
               {Object.entries(grouped).map(([main, list]) => <optgroup key={main} label={main}>{list.map(c => <option key={c.categoryid} value={c.categoryid}>{c.name}</option>)}</optgroup>)}
@@ -91,10 +108,10 @@ export default function NewProduct() {
 
       <Card title="Price & stock">
         <div className="grid gap-3 sm:grid-cols-3">
-          <label className="text-sm text-gray-700">List price ($)<input required type="number" min="0" step="0.01" className={`${inputCls} mt-1 w-full`} value={f.price} onChange={e => setF({ ...f, price: e.target.value })} /></label>
-          <label className="text-sm text-gray-700">Selling price ($)<input required type="number" min="0" step="0.01" className={`${inputCls} mt-1 w-full`} value={f.discount} onChange={e => setF({ ...f, discount: e.target.value })} />
+          <label className="text-sm text-gray-700">List price ($) *<input required type="number" min="0" step="0.01" className={`${inputCls} mt-1 w-full`} value={f.price} onChange={e => setF({ ...f, price: e.target.value })} /></label>
+          <label className="text-sm text-gray-700">Selling price ($) *<input required type="number" min="0" step="0.01" className={`${inputCls} mt-1 w-full`} value={f.discount} onChange={e => setF({ ...f, discount: e.target.value })} />
             <span className="mt-1 block text-xs text-gray-500">{savings ? `${savings}% off the list price` : 'What customers pay'}</span></label>
-          <label className="text-sm text-gray-700">Units in stock<input required type="number" min="0" step="1" className={`${inputCls} mt-1 w-full`} value={f.stock} onChange={e => setF({ ...f, stock: e.target.value })} /></label>
+          <label className="text-sm text-gray-700">Units in stock *<input required type="number" min="0" step="1" className={`${inputCls} mt-1 w-full`} value={f.stock} onChange={e => setF({ ...f, stock: e.target.value })} /></label>
         </div>
         {Number(f.discount) > Number(f.price) && f.price !== '' && <p className="mt-2 text-xs text-amber-700">The selling price is higher than the list price.</p>}
       </Card>
@@ -189,7 +206,9 @@ export default function NewProduct() {
       )}
 
       <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={f.isNew} onChange={e => setF({ ...f, isNew: e.target.checked })} /> Mark as new arrival</label>
-      <Button disabled={busy}>{busy ? 'Creating…' : 'Create product'}</Button>
+      <div className="sticky bottom-0 -mx-4 border-t border-gray-200 bg-gray-50/95 px-4 py-3 backdrop-blur md:-mx-8 md:px-8">
+        <Button disabled={busy}>{busy ? 'Creating…' : 'Create product'}</Button>
+      </div>
     </form>
   );
 }

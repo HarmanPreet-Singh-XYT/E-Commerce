@@ -40,7 +40,7 @@ export default function RiderDashboard() {
                   <p className="mt-1 text-xs text-gray-500">{a.paymentmethod} · order {money(a.totalamount)} · cash due {money(a.cash_due)}</p>
                   {a.status !== 'delivered' && a.status !== 'failed' && (
                     <div className="mt-2 flex flex-wrap items-end gap-2">
-                      <label className="text-xs text-gray-600">Cash collected<input type="number" min="0" step="0.01" className={`${inputCls} mt-1 w-32`} value={cash[a.assignmentid] ?? String(a.cash_due)} onChange={e => setCash({ ...cash, [a.assignmentid]: e.target.value })} /></label>
+                      <label className="flex flex-col whitespace-nowrap text-xs text-gray-600">Cash collected<input type="number" min="0" step="0.01" className={`${inputCls} mt-1 w-32`} value={cash[a.assignmentid] ?? String(a.cash_due)} onChange={e => setCash({ ...cash, [a.assignmentid]: e.target.value })} /></label>
                       {a.status === 'assigned' && <Button variant="ghost" onClick={async () => { if (await run(setMsg, () => riderUpdateAssignment(a.assignmentid, { status: 'picked_up' }), 'Marked as picked up')) load(); }}>Picked up</Button>}
                       <Button onClick={async () => { if (await run(setMsg, () => riderUpdateAssignment(a.assignmentid, { status: 'delivered', cash_collected: Number(cash[a.assignmentid] ?? a.cash_due) }), 'Delivery completed')) load(); }}>Delivered</Button>
                       <Button variant="danger" onClick={async () => { if (confirm('Mark this delivery as failed?') && await run(setMsg, () => riderUpdateAssignment(a.assignmentid, { status: 'failed' }), 'Delivery marked failed')) load(); }}>Failed</Button>

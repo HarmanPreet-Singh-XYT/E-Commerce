@@ -1,6 +1,7 @@
 "use client"
 import { useCallback, useEffect, useState } from 'react';
 import { adminAuditLog, adminEmailLog, adminResendEmail } from '@/app/api/admin';
+import { describeAction } from '@/components/Admin/describeAction';
 import { Badge, Card, Empty, Notice, Pager, inputCls, when } from '@/components/Admin/ui';
 
 export default function AdminActivity() {
@@ -43,9 +44,12 @@ export default function AdminActivity() {
           <div className="overflow-x-auto"><table className="w-full text-left text-sm">
             <thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">When</th><th className="pr-4">Admin</th><th className="pr-4">Action</th><th className="pr-4">Result</th><th>Details</th></tr></thead>
             <tbody className="divide-y divide-gray-100">{data.entries.map((e: any) => (
-              <tr key={e.auditid}><td className="whitespace-nowrap py-2 pr-4">{when(e.createdat)}</td><td className="pr-4">{e.admin ?? '—'}</td><td className="whitespace-nowrap pr-4 font-mono text-xs">{e.method} {e.path}</td>
-                <td className="pr-4"><Badge value={e.status < 400 ? 'Confirmed' : 'Failed'} /> <span className="text-xs text-gray-500">{e.status}</span></td>
-                <td className="max-w-xs truncate font-mono text-xs text-gray-600" title={JSON.stringify(e.body)}>{JSON.stringify(e.body)}</td></tr>
+              <tr key={e.auditid}><td className="whitespace-nowrap py-2 pr-4">{when(e.createdat)}</td><td className="pr-4">{e.admin ?? 'System'}</td>
+                <td className="pr-4"><span className="font-medium text-gray-900">{describeAction(e.method, e.path)}</span><span className="block font-mono text-xs text-gray-400">{e.method} {e.path}</span></td>
+                <td className="pr-4"><Badge value={e.status < 400 ? 'Delivered' : 'Failed'} label={e.status < 400 ? 'Done' : 'Rejected'} /> <span className="text-xs text-gray-500">{e.status}</span></td>
+                <td className="max-w-xs text-xs text-gray-600">{e.body && Object.keys(e.body).length > 0
+                  ? <details><summary className="cursor-pointer text-primary-700">Details</summary><pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap font-mono">{JSON.stringify(e.body, null, 2)}</pre></details>
+                  : <span className="text-gray-400">None</span>}</td></tr>
             ))}</tbody></table></div>
         ) : (
           <div className="overflow-x-auto"><table className="w-full text-left text-sm">

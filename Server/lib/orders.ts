@@ -572,6 +572,24 @@ const lockOrder = async (conn: PoolClient, orderid: number) => {
 const record = (conn: PoolClient, orderid: number, status: string, note?: string, by?: number) =>
   conn.query(`INSERT INTO order_status_history (orderid, status, note, changed_by) VALUES ($1,$2,$3,$4)`, [orderid, status, note ?? null, by ?? null]);
 
+/**
+ * Keeps the order in step with its delivery: a rider picking the parcel up ships the order, and handing it over delivers it.
+ * Orders that are already past the target (or no longer open) are left alone; a cancelled order cannot be delivered.
+ */
+export const syncOrderWithDelivery = async (orderid: number, delivery: 'picked_up' | 'delivered', by?: number): Promise<void> => {
+  const o = (await client.query(`SELECT orderstatus FROM orders WHERE orderid = $1`, [orderid])).rows[0];
+  if (!o) return;
+  const status = o.orderstatus as OrderStatus;
+  if (delivery === 'picked_up') {
+    if (status === 'Confirmed' || status === 'Processing') await advanceOrder(orderid, 'Shipped', { by, note: 'Picked up by rider' });
+    return;
+  }
+  if (status === 'Confirmed' || status === 'Processing') await advanceOrder(orderid, 'Shipped', { by, note: 'Picked up by rider' });
+  const now = (await client.query(`SELECT orderstatus FROM orders WHERE orderid = $1`, [orderid])).rows[0].orderstatus as OrderStatus;
+  if (now === 'Shipped') await advanceOrder(orderid, 'Delivered', { by, note: 'Delivered by rider' });
+  else if (now !== 'Delivered') throw new CheckoutError('INVALID_STATE', `This order is ${now} and cannot be marked delivered.`);
+};
+
 /** Admin-driven forward progress (Processing, Shipped, Delivered, ...). Cancellation goes through cancelOrder. */
 export const advanceOrder = async (
   orderid: number,

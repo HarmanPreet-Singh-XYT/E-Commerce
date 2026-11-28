@@ -143,8 +143,8 @@ const MainSubCategorySchema = checkSchema({
         isString: true,
         notEmpty: true,
         isLength:{options:{min:3,max:50}},
-        errorMessage: 'Sub Category must be a non-empty string',
-        escape:true
+        errorMessage: 'Sub Category must be a non-empty string'
+        // No escape(): it would turn "&" into "&amp;" and break "Dress & Frock"; the lookup is a parameterized query.
     }
 });
 const categoryFilterSchema = checkSchema({

@@ -58,7 +58,7 @@ export default function AdminRisk() {
 
       <Card title="Flagged orders" action={
         <div className="flex items-center gap-2">
-          <select className={inputCls} value={level} onChange={e => setLevel(e.target.value)}>
+          <select aria-label="Risk level" className={inputCls} value={level} onChange={e => setLevel(e.target.value)}>
             <option value="">All levels</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
           </select>
           <label className="flex items-center gap-1 text-sm text-gray-700">

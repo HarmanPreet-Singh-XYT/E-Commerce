@@ -29,6 +29,15 @@ const qs = (params: Record<string, string | number | boolean | undefined>) => {
 export async function adminMe() {
   return adminRequest('get', '/me');
 }
+export async function adminOverview(days: number) {
+  return adminRequest('get', `/stats/overview?days=${days}`);
+}
+export async function adminFind(q: string) {
+  return adminRequest('get', `/find?q=${encodeURIComponent(q)}`);
+}
+export async function adminAttention() {
+  return adminRequest('get', '/attention');
+}
 export async function adminStats() {
   return adminRequest('get', '/stats');
 }

@@ -19,7 +19,7 @@ const useAuth = () => {
   const router = useRouter();
   const dispatch = useAppDispatch();
 
-  const checkLogin = async (form: { email: string; password: string; code?: string }, remember: boolean,setloading:React.Dispatch<React.SetStateAction<boolean>>, onTwoFactor?: (wrongCode: boolean) => void) => {
+  const checkLogin = async (form: { email: string; password: string; code?: string }, remember: boolean,setloading:React.Dispatch<React.SetStateAction<boolean>>, onTwoFactor?: (wrongCode: boolean) => void, onIncorrect?: () => void) => {
     try {
       // const res = await axios.post('/api/signin', { email: form.email, password: form.password, remember });
       const res = await signInHandler({email:form.email,password:form.password,remember,code:form.code})
@@ -52,7 +52,7 @@ const useAuth = () => {
         case 205:
           setloading(false);
           if ((res.data as any)?.code === 'TWO_FACTOR_INVALID') { onTwoFactor?.(true); break; }
-          toggleIsIncorrect();
+          if (onIncorrect) onIncorrect(); else toggleIsIncorrect();
           break;
         case 429:
           setloading(false);

@@ -17,7 +17,7 @@ export default function NewsletterForm() {
     <form onSubmit={submit} aria-label="Newsletter" className="flex w-full max-w-md flex-col gap-2 px-4">
       <p className="font-bold tracking-wide text-white">Get news and offers</p>
       <div className="flex gap-2">
-        <input type="email" required maxLength={128} value={email} onChange={e => setEmail(e.target.value)} aria-label="Email address" placeholder="Your email address"
+        <input type="email" autoComplete="email" required maxLength={128} value={email} onChange={e => setEmail(e.target.value)} aria-label="Email address" placeholder="Your email address"
           className="min-w-0 flex-1 rounded-md border border-silver bg-transparent px-3 py-2 text-sm text-white placeholder:text-footergray" />
         <button disabled={state.kind === 'busy'} className="rounded-md bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-500 disabled:opacity-60">Subscribe</button>
       </div>

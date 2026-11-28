@@ -41,7 +41,7 @@ const SidebarS = () => {
     }, [])
     return (
         <>
-            <div className='hidden lg:flex-col lg:flex ml-auto'>
+            <div className='hidden lg:flex-col lg:flex ml-auto pl-4'>
                 <div className='border rounded-xl h-auto w-[220px] xl:w-[320px] p-[15px]'>
                     <p className='tracking-[2px] font-semibold text-davysilver mb-4'>CATEGORY</p>
                     {leftStatus.map((stat, index) =>
@@ -84,7 +84,7 @@ const SidebarS = () => {
                         {data.current.map((each, index) =>
                             <div key={index} className='flex mt-5'>
                                 <Link href={`/product/${each.productid}`}>
-                                    <img className='w-[80px] h-[80px] rounded-md' src={each.imglink} alt={each.title} />
+                                    <img className='w-[80px] h-[80px] shrink-0 rounded-md bg-gray-100 object-contain' src={each.imglink} alt={each.title} />
                                 </Link>
                                 <div className='ml-5 max-w-[250px]'>
                                     <Link href={`/product/${each.productid}`} className='tracking-[1px] text-[16px] text-davysilver hover:text-black'>

@@ -13,7 +13,7 @@ export default function Newsletter() {
       {error && <Notice kind="error">{error}</Notice>}
       {!d ? <Empty>Loading&hellip;</Empty> : <>
         <Stat label="Confirmed subscribers" value={d.active} hint="Pending addresses that have not clicked the confirmation link are not counted." />
-        <Card>{d.subscribers.length === 0 ? <Empty>Nobody has subscribed yet.</Empty> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-2">Email</th><th>Joined</th><th>Status</th></tr></thead>
+        <Card>{d.subscribers.length === 0 ? <Empty><p className="font-medium text-gray-700">No subscribers yet</p><p className="mt-1">Visitors who use the sign-up box in the store footer appear here once they confirm their email.</p></Empty> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-2">Email</th><th>Joined</th><th>Status</th></tr></thead>
           <tbody className="divide-y divide-gray-100">{d.subscribers.map((s: any) => <tr key={s.subscriberid}><td className="py-2">{s.email}</td><td>{when(s.subscribed_at)}</td><td>{s.unsubscribed_at ? <Badge value="Cancelled" /> : s.status === 'pending' ? <Badge value="Requested" /> : <Badge value="Confirmed" />}</td></tr>)}</tbody></table></div>}</Card>
       </>}
     </div>
