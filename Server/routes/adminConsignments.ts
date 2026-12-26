@@ -1,5 +1,5 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client } from '../data/DB';
 import { toHttp } from '../lib/errors';
 import { renderLabelPdf } from '../lib/label';
@@ -18,6 +18,19 @@ router.patch('/consignments/:id', checkSchema({
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Validation error' });
   const d = matchedData(req);
   const b = req.body ?? {};
+  if (d.status) {
+    const cur = (await client.query(`SELECT status FROM consignments WHERE consignmentid = $1`, [d.id])).rows[0];
+    if (!cur) return res.status(404).json({ error: 'Consignment not found' });
+    const next: Record<string, string[]> = {
+      pending: ['ready', 'shipped', 'delivered', 'cancelled'],
+      ready: ['shipped', 'delivered', 'cancelled'],
+      shipped: ['delivered', 'cancelled'],
+      delivered: [], cancelled: [],
+    };
+    if (d.status !== cur.status && !(next[cur.status] ?? []).includes(d.status as string)) {
+      return res.status(409).json({ error: `Cannot move a consignment from ${cur.status} to ${d.status}.` });
+    }
+  }
   const sets: string[] = [];
   const args: unknown[] = [d.id];
   if (d.status) { args.push(d.status); sets.push(`status = $${args.length}`); }

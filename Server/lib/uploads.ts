@@ -105,7 +105,13 @@ export const removeUploadIfOrphan = async (ref: string | null | undefined): Prom
   if (!ref || !UPLOAD_REF.test(ref)) return;
   try {
     const used = await client.query(
-      `SELECT 1 FROM productimages WHERE imglink = $1 UNION ALL SELECT 1 FROM banners WHERE imglink = $1 UNION ALL SELECT 1 FROM articles WHERE imglink = $1 LIMIT 1`, [ref]);
+      `SELECT 1 FROM productimages WHERE imglink = $1
+       UNION ALL SELECT 1 FROM banners WHERE imglink = $1
+       UNION ALL SELECT 1 FROM articles WHERE imglink = $1
+       UNION ALL SELECT 1 FROM conversation_messages WHERE image = $1
+       UNION ALL SELECT 1 FROM sellers WHERE profile_image_url = $1 OR banner_url = $1
+       UNION ALL SELECT 1 FROM campaign_banners WHERE image_url = $1
+       LIMIT 1`, [ref]);
     if (used.rowCount) return;
     const base = path.basename(ref).replace(/\.[a-z]+$/, '');
     await getStorage().remove(['.webp', '.jpg', '.png', '.gif', '_w400.webp', '_w800.webp', '_og.jpg'].map(suffix => `${base}${suffix}`));

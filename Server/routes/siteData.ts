@@ -1,7 +1,7 @@
 import express, { Request, Response } from 'express';
 import { client } from '../data/DB';
-import { categoryFilterSchema, categorySchema, filterSchema, getCategorySchema, getProductNameSchema, MainSubCategorySchema } from '../validators/siteDataValidation';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { categoryFilterSchema, categorySchema, filterSchema, getCategorySchema, getProductNameSchema, MainSubCategorySchema, ProductFilterSchema } from '../validators/siteDataValidation';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { clientIp, keyedLimiter } from '../middleware/rateLimit';
 import { escapeLike, searchMatch, searchMatchAnyWord, searchRank } from '../lib/search';
 const router = express.Router();
@@ -9,12 +9,12 @@ const articleTable = 'articles';
 const categoryTable = 'categories';
 const productTable = 'products';
 router.get('/articles',async (req:Request,res:Response)=>{
-    const query = `SELECT * FROM ${articleTable}`
+    const query = `SELECT article_id, category, title, imglink, imgalt, author, published_date, content FROM ${articleTable} WHERE published_date IS NOT NULL ORDER BY published_date DESC`;
     try {
         const response = await client.query(query);
         res.status(200).json({data:response.rows});
     } catch (error) {
-        res.status(404).json({error:'Server Error'});
+        res.status(500).json({error:'Server Error'});
     }
 });
 const fetchProducts = async (categoryid:number) => {
@@ -146,7 +146,7 @@ router.get('/category/:category',categorySchema,async (req:Request, res:Response
         } catch (error) {
             res.status(500).json({ error: 'Server Error' });
         }
-    }else res.status(500).json({error:'Validation Error'})
+    }else res.status(400).json({error:'Validation Error'})
 });
 const fetchFilteredProducts = async (minPrice:string,maxPrice:string,categoryID:number,minRating:string) => {
     const query = `SELECT products.productid,products.title,categories.name AS category,(SELECT b.name FROM brands b WHERE b.brandid = products.brandid) AS brand,products.price,products.discount,products.stock,productparams.stars,productparams.isnew,productparams.issale,productparams.isdiscount FROM products 
@@ -229,7 +229,7 @@ router.get('/filter/category/:minPrice/:maxPrice/:categoryID/:minRating/:categor
             res.status(500).json({error:'failed'});
         }
     }else {
-        res.status(500).json({error:'Validation Error'})
+        res.status(400).json({error:'Validation Error'})
     }
     
 });
@@ -277,7 +277,7 @@ router.get('/filter/category-only/:categoryID/:categoryName',getCategorySchema,a
         } catch (error) {
             res.status(500).json({error:'Failed'});
         }
-    }else res.status(500).json({error:'Validation Error'})
+    }else res.status(400).json({error:'Validation Error'})
     
 });
 async function searchProducts(productName:string){
@@ -436,9 +436,9 @@ router.get('/search/product/:productName',getProductNameSchema, async(req:Reques
         } catch (error) {
             res.status(500).json({error:'Server Error'})
         }
-    }else res.status(500).json({error:'Validation Error'})
+    }else res.status(400).json({error:'Validation Error'})
 });
-router.get('/search/filtered-product/:productName/:minPrice/:maxPrice/:rating',async(req:Request,res:Response)=>{
+router.get('/search/filtered-product/:productName/:minPrice/:maxPrice/:rating',ProductFilterSchema,async(req:Request,res:Response)=>{
     if(validationResult(req).isEmpty()){
         const {productName,minPrice,maxPrice,rating} = req.params as {productName:string,minPrice:string,maxPrice:string,rating:string};
         try {
@@ -449,7 +449,7 @@ router.get('/search/filtered-product/:productName/:minPrice/:maxPrice/:rating',a
         } catch (error) {
             return res.sendStatus(500);
         }
-    }else res.status(500).json({error:'Validation Error'})
+    }else res.status(400).json({error:'Validation Error'})
     
 });
 // Helper function to capitalize the first letter of a string
@@ -487,7 +487,7 @@ router.get('/sub-category/:mainCategory/:subCategory',MainSubCategorySchema, asy
           console.error('Error fetching data:', error);
           return res.status(500).json({ error: 'Failed to fetch data' });
         }
-    }else res.status(500).json({error:'Validation Error'})
+    }else res.status(400).json({error:'Validation Error'})
 });
 router.get('/sub-category/filtered-product/:categoryID/:minPrice/:maxPrice/:rating',categoryFilterSchema,async(req:Request,res:Response)=>{
     if(validationResult(req).isEmpty()){
@@ -498,6 +498,6 @@ router.get('/sub-category/filtered-product/:categoryID/:minPrice/:maxPrice/:rati
         } catch (error) {
             res.status(500).json({error:'Server Error'})
         }
-    }else res.status(500).json({error:'Validation Error'})
+    }else res.status(400).json({error:'Validation Error'})
 });
 export default router;

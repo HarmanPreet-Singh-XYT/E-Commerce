@@ -14,14 +14,21 @@ const OrderActions = ({ orderId, onChanged }: { orderId: number | string; onChan
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
   const [returning, setReturning] = useState(false);
   const [reason, setReason] = useState('');
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const r = await orderTimelineHandler(orderId);
-    if (r.status === 200) setT(r.data);
+    if (r.status === 200) { setT(r.data); setLoadError(null); }
+    else setLoadError(r.status === 401 ? 'Please sign in to see your order progress.' : 'Could not load the order progress right now.');
   }, [orderId]);
   useEffect(() => { load(); }, [load]);
 
-  if (!t) return null;
+  if (!t) return loadError ? (
+    <div className="mt-8 rounded-xl border px-6 py-5 text-sm">
+      <p role="alert" className="text-gray-700">{loadError}</p>
+      <button type="button" onClick={load} className="mt-2 text-primary-700 underline">Try again</button>
+    </div>
+  ) : null;
 
   const cancel = async () => {
     if (!confirm('Cancel this order? Any card payment will be refunded.')) return;

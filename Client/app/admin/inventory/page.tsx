@@ -51,6 +51,8 @@ export default function AdminInventory() {
   const createTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (items.length === 0) { setMsg({ kind: 'error', text: 'Add at least one product to the transfer' }); return; }
+    if (!t.fromLocationId || !t.toLocationId) { setMsg({ kind: 'error', text: 'Choose the from and to locations' }); return; }
+    if (t.fromLocationId === t.toLocationId) { setMsg({ kind: 'error', text: 'Choose two different locations for a transfer.' }); return; }
     setBusy(true);
     const ok = await run(setMsg, () => adminCreateTransfer({ fromLocationId: Number(t.fromLocationId), toLocationId: Number(t.toLocationId), note: t.note.trim() || undefined, items }), 'Transfer created');
     if (ok) { setT(blankTransfer); setItems([]); await load(); }
@@ -58,6 +60,9 @@ export default function AdminInventory() {
   };
 
   const levelOf = (p: any, locationid: number) => (p.levels ?? []).find((x: any) => x.locationid === locationid)?.stock;
+  // When filtering to one location the server only returns that location's levels; show that column alone
+  // rather than a grid of other locations that would misleadingly read as zero.
+  const columns = loc ? locs.filter(l => String(l.locationid) === loc) : locs;
 
   return (
     <div className="space-y-5">
@@ -105,20 +110,22 @@ export default function AdminInventory() {
         </form>
         {!inv ? <Empty>Loading&hellip;</Empty> : inv.products.length === 0 ? <Empty>No products match.</Empty> : (
           <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase text-gray-500"><tr><th className="py-2">Product</th><th>Total</th>{locs.map(l => <th key={l.locationid}>{l.name}</th>)}</tr></thead>
+            <thead className="text-xs uppercase text-gray-500"><tr><th className="py-2">Product</th><th>Total</th>{columns.map(l => <th key={l.locationid}>{l.name}</th>)}</tr></thead>
             <tbody className="divide-y divide-gray-100">
               {inv.products.map((p: any) => (
                 <tr key={p.productid}>
                   <td className="py-2"><span className="font-medium">{p.title}</span>{p.sku && <span className="block text-xs text-gray-500">{p.sku}</span>}</td>
                   <td className="font-medium">{p.stock}</td>
-                  {locs.map(l => (
+                  {columns.map(l => (
                     <td key={l.locationid} className="py-1">
                       <input type="number" min={0} max={1000000} aria-label={`${p.title} at ${l.name}`} key={`${p.productid}-${l.locationid}-${levelOf(p, l.locationid)}`}
                         defaultValue={levelOf(p, l.locationid) ?? 0} className={`${inputCls} w-24`}
                         onBlur={async e => {
+                          const before = levelOf(p, l.locationid) ?? 0;
                           const v = Number(e.target.value);
-                          if (!Number.isInteger(v) || v < 0 || v === (levelOf(p, l.locationid) ?? 0)) { e.target.value = String(levelOf(p, l.locationid) ?? 0); return; }
-                          if (await run(setMsg, () => adminSetInventoryLevel(p.productid, l.locationid, v), 'Stock saved')) load();
+                          if (!Number.isInteger(v) || v < 0 || v === before) { e.target.value = String(before); return; }
+                          const ok = await run(setMsg, () => adminSetInventoryLevel(p.productid, l.locationid, v), 'Stock saved');
+                          if (!ok) e.target.value = String(before);
                         }} />
                     </td>
                   ))}

@@ -38,44 +38,45 @@ const SettingDialogs = ({addresses,dialogType,setdialogType,menuType,userID,setL
         setLoading(true);
         const updateValue = e.target.updateValue.value
         const currentPassword = e.target.currentPassword?.value
-        const explain = (status:number|undefined) => status===403 ? 'Your current password was incorrect, so nothing was changed.' : status===409 ? 'That email is already in use.' : 'Something went wrong. Nothing was changed.';
+        const authenticatorCode = e.target.code?.value?.trim() || undefined
+        const explain = (res: {status:number, data?: any}) => res.data?.code === 'TWO_FACTOR_REQUIRED' ? 'Enter the 6-digit code from your authenticator app (or a recovery code) and try again.' : res.status===403 ? 'Your current password was incorrect, so nothing was changed.' : res.status===409 ? (res.data?.error ?? 'That email or phone number is already in use.') : 'Something went wrong. Nothing was changed.';
         switch (Dialog) {
             case 'name':
                 await userUpdateHandler({ userID,userName:updateValue, email:false, mobile_number:false, dob:false,password:false }).then((res)=>{
                     if(res.status===200) dispatch(setDefaultAccount({ ...defaultAccount, userID, userName: updateValue }));
-                    else setProfileError(explain(res.status));
+                    else setProfileError(explain(res as any));
                 })
                 setLoading(false);
                 break;
             case 'date of birth':
                 await userUpdateHandler({ userID,userName:false, email:false, mobile_number:false, dob:updateValue,password:false  }).then((res)=>{
                     if(res.status===200) dispatch(setDefaultAccount({ ...defaultAccount, userID, dob: updateValue }));
-                    else setProfileError(explain(res.status));
+                    else setProfileError(explain(res as any));
                 })
                 setLoading(false);
                 break;
             case 'email':
-                await userUpdateHandler({ userID,userName:false, email:updateValue, mobile_number:false, dob:false,password:false,currentPassword  }).then((res)=>{
+                await userUpdateHandler({ userID,userName:false, email:updateValue, mobile_number:false, dob:false,password:false,currentPassword,code:authenticatorCode }).then((res)=>{
                     if(res.status===200) dispatch(setDefaultAccount({ 
                         ...defaultAccount, 
                         userID, 
-                        email: updateValue 
+                        email: updateValue.toLowerCase()
                     }));
-                    else setProfileError(explain(res.status));
+                    else setProfileError(explain(res as any));
                 })
                 setLoading(false);
                 break;
             case 'number':
                 await userUpdateHandler({ userID,userName:false, email:false, mobile_number:updateValue, dob:false,password:false  }).then((res)=>{
                     if(res.status===200) dispatch(setDefaultAccount({ ...defaultAccount, userID, mobile_number: updateValue }));
-                    else setProfileError(explain(res.status));
+                    else setProfileError(explain(res as any));
                 })
                 setLoading(false);
                 break;
             case 'password':
-                await userUpdateHandler({ userID,userName:false, email:false, mobile_number:false, dob:false,password:updateValue,currentPassword  }).then((res)=>{
+                await userUpdateHandler({ userID,userName:false, email:false, mobile_number:false, dob:false,password:updateValue,currentPassword,code:authenticatorCode }).then((res)=>{
                     if(res.status===200) setProfileOk('Your password was changed.');
-                    else setProfileError(explain(res.status));
+                    else setProfileError(explain(res as any));
                 })
                 setLoading(false);
                 break;
@@ -128,8 +129,11 @@ const SettingDialogs = ({addresses,dialogType,setdialogType,menuType,userID,setL
     }
     async function deleteAddress(userID:number,addressID:number){
         setLoading(true);
-        await userAddressDeleteHandler(addressID,userID).then((res)=>res.status===200 ? dispatch(removeAddress(addressID)) : setProfileError((res as any).data?.message ?? 'We could not delete that address. Please try again.'));
+        setAddressError(null);
+        const res = await userAddressDeleteHandler(addressID,userID);
         setLoading(false);
+        if (res.status===200) { dispatch(removeAddress(addressID)); setdialogType(null); }
+        else setAddressError((res as any).data?.message ?? (res as any).data?.error ?? 'We could not delete that address. Please try again.');
     }
     return (
     <>
@@ -147,8 +151,10 @@ const SettingDialogs = ({addresses,dialogType,setdialogType,menuType,userID,setL
                     {(dialogType==='email' || dialogType==='password') && <>
                         <label htmlFor='currentPassword' className='text-sm'>Confirm your current password</label>
                         <input id='currentPassword' name='currentPassword' required type='password' autoComplete='current-password' maxLength={128} className='border w-[200px] rounded-md py-1 mx-auto'/>
+                        <label htmlFor='code' className='text-sm'>Authenticator code (if two-step sign-in is on)</label>
+                        <input id='code' name='code' type='text' inputMode='numeric' autoComplete='one-time-code' maxLength={20} placeholder='6-digit code or recovery code' className='border w-[200px] rounded-md py-1 mx-auto'/>
                     </>}
-                    {dialogType==='number' && <input id='updateValue' type='tel' required minLength={10} maxLength={10} className='border w-[150px] rounded-md py-1 mx-auto'/>}
+                    {dialogType==='number' && <input id='updateValue' type='tel' required pattern='\+?[0-9][0-9 ()\-]{5,18}[0-9]' title='7-15 digits, an optional leading +' minLength={7} maxLength={20} className='border w-[200px] rounded-md py-1 mx-auto'/>}
                     {dialogType==='password' && <input id='updateValue' type='password' required minLength={8} maxLength={32} className='border w-[150px] rounded-md py-1 mx-auto'/>}
                     <div className="flex justify-center gap-4">
                     <button type='button' className='btn-outline' onClick={() => setdialogType(null)}>Cancel</button>
@@ -260,9 +266,10 @@ const SettingDialogs = ({addresses,dialogType,setdialogType,menuType,userID,setL
             <DialogPanel className="max-w-lg space-y-4 border  p-6 rounded-xl text-center shadow-sm bg-red-400 text-white">
                 <DialogTitle className="font-bold">Confirmation</DialogTitle>
                 <Description>Are you sure, you want to delete the Address?</Description>
+                {addressError && <p role='alert' className='text-sm bg-white text-red-600 rounded px-2 py-1'>{addressError}</p>}
                 <div className="flex justify-center gap-4">
                 <button className='border-[1.5px] text-black hover:bg-red-200 bg-white transition-colors duration-300 hover:text-black py-2 px-6 rounded-xl' onClick={() => setdialogType(null)}>Cancel</button>
-                    <button className='border-[1.5px] hover:bg-white transition-colors duration-300 hover:text-black py-2 px-6 rounded-xl' onClick={() => {deleteAddress(userID,selectedAddress.addressID);setdialogType(null)}}>Delete</button>
+                    <button className='border-[1.5px] hover:bg-white transition-colors duration-300 hover:text-black py-2 px-6 rounded-xl' onClick={() => deleteAddress(userID,selectedAddress.addressID)}>Delete</button>
                 </div>
             </DialogPanel>
             </div>

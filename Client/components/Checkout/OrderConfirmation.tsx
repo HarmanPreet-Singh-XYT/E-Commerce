@@ -52,7 +52,7 @@ const OrderConfirmation = () => {
     useEffect(() => {
         let tries = 0;
         const timer = setInterval(async () => {
-            if (!paymentPending.current || ++tries > 45) return;
+            if (!paymentPending.current || ++tries > 45) { clearInterval(timer); return; }
             const r = await orderStatusDataHandler({orderID:params.orderID});
             if (r.status === 200) { paymentPending.current = false; if (r.data) trackPurchase(r.data as any); setTick(t => t + 1); }
             else if (r.status === 400 || r.status === 210) { paymentPending.current = false; found.current = false; error.current = true; setTick(t => t + 1); }

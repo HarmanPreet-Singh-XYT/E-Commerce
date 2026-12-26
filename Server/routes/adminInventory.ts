@@ -1,5 +1,5 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client, withTransaction } from '../data/DB';
 import { toHttp } from '../lib/errors';
 import { sendCsv } from '../lib/csv';
@@ -116,7 +116,8 @@ router.put('/inventory/level', checkSchema({
   const d = matchedData(req);
   try {
     const out = await withTransaction(async conn => {
-      if (!(await conn.query(`SELECT 1 FROM products WHERE productid = $1`, [d.productid])).rowCount) throw Object.assign(new Error('Product not found'), { status: 404 });
+      // Lock the product first, in the same order checkout uses, so concurrent sales and level edits cannot deadlock.
+      if (!(await conn.query(`SELECT 1 FROM products WHERE productid = $1 FOR UPDATE`, [d.productid])).rowCount) throw Object.assign(new Error('Product not found'), { status: 404 });
       if (!(await conn.query(`SELECT 1 FROM locations WHERE locationid = $1`, [d.locationid])).rowCount) throw Object.assign(new Error('Location not found'), { status: 404 });
       await conn.query(`INSERT INTO inventory_levels (productid, locationid, stock) VALUES ($1,$2,$3)
                         ON CONFLICT (productid, locationid) DO UPDATE SET stock = EXCLUDED.stock`, [d.productid, d.locationid, d.stock]);

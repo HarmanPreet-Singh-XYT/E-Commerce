@@ -10,15 +10,17 @@ const badge = (s: string) => s === 'approved' ? 'Confirmed' : s === 'pending' ? 
 export default function BecomeRider() {
   const [data, setData] = useState<any>(null);
   const [signedOut, setSignedOut] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [f, setF] = useState({ phone: '', vehicle: '', payout_details: '' });
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
+    setFailed(false);
     const r = await riderMe();
     if (r.status === 401) setSignedOut(true);
     else if (r.status === 200) setData(r.data);
-    else setMsg({ kind: 'error', text: r.error ?? 'Could not load your rider account' });
+    else { setFailed(true); setMsg({ kind: 'error', text: r.error ?? 'Could not load your rider account' }); }
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -40,7 +42,8 @@ export default function BecomeRider() {
         </div>
         {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
         {signedOut && <Card title="Sign in to apply"><Link href="/sign-in?next=/become-a-rider" className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700">Sign in</Link></Card>}
-        {!signedOut && !data && <p className="text-sm text-gray-500">Loading&hellip;</p>}
+        {!signedOut && !data && !failed && <p className="text-sm text-gray-500">Loading&hellip;</p>}
+        {!signedOut && !data && failed && <Card title="Could not load"><Button onClick={load}>Try again</Button></Card>}
         {!signedOut && data && rider && rider.status !== 'rejected' && (
           <Card title="Your rider account">
             <div className="flex flex-wrap items-center gap-2"><Badge value={badge(rider.status)} /><span className="text-sm capitalize text-gray-600 dark:text-gray-400">{rider.status}</span></div>

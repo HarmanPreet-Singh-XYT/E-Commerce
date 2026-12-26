@@ -39,8 +39,7 @@ const Order = () => {
     const [loading, setLoading] = useState(true);
     const [failed, setFailed] = useState(false);
     const toggleMenu = (index:number)=>{
-        if(typeof(menu)==='number') setmenu(null);
-        else setmenu(index);
+        setmenu(prev => prev === index ? null : index);
     };
     async function orderData(){
         setFailed(false);
@@ -55,6 +54,7 @@ const Order = () => {
                 setLoading(false);
                 break;
             case 250:
+            case 401:
                 loggedIn.current = false;
                 setLoading(false);
                 break;
@@ -154,11 +154,9 @@ const Order = () => {
                         }
                         <div className='mt-3 mb-3 h-px bg-gray-200 w-full flex sm:hidden'></div>
                         <div className='w-full justify-evenly flex sm:w-auto'>
-                            <Link href={`/product/${order.productid}`}><button className='sm:border-r sm:px-4 text-sm font-medium text-primary-700'>View product</button></Link>
+                            <Link href={`/product/${order.productid}`} className='sm:border-r sm:px-4 text-sm font-medium text-primary-700'>View product</Link>
                             <div className='h-[20px] border-r bg-gray-200 w-px flex sm:hidden'></div>
-                            {['Pending','Confirmed','Processing'].includes(order.orderstatus) && <><Link href={`/order-detail/${order.orderid}`}><button className='px-4 text-sm font-medium text-primary-700'>Cancel order</button></Link><div className='h-[20px] border-r bg-gray-200 w-px flex sm:hidden'></div></>}
-                            {order.orderstatus==='Delivered' && <><Link href={`/order-detail/${order.orderid}`}><button className='px-4 text-sm font-medium text-primary-700'>Return item</button></Link><div className='h-[20px] border-r bg-gray-200 w-px flex sm:hidden'></div></>}
-                            <Link href={`/product/${order.productid}`}><button className='px-4 text-sm font-medium text-primary-700'>Buy again</button></Link>
+                            <Link href={`/order-detail/${order.orderid}`} className='px-4 text-sm font-medium text-primary-700'>View order</Link>
                         </div>
                     </div>
                 </div>

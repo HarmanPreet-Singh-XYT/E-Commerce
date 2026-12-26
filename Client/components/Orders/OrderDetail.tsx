@@ -114,6 +114,7 @@ const OrderDetail = () => {
     // Every amount on this page is shown in the currency (and at the rate) the order was placed with.
     const money = (n: number | string) => moneyAt(n, data.currency, data.fx_rate);
     const [loading, setloading] = useState(true);
+    const [loadFailed, setLoadFailed] = useState(false);
     const found = useRef<boolean>(false)
     const dataChecked = useRef(false);
     const loggedIn = useRef(true);
@@ -144,6 +145,8 @@ const OrderDetail = () => {
     const itemTotals = view && data.items ? presentLines(data.items.map(it => parseFloat(it.unit_price) * it.quantity), view.subtotal, orderCurrency) : null;
     const params = useParams<{ orderid: string }>()
     async function fetchData(){
+      setLoadFailed(false);
+      setloading(true);
       const response = await orderDetailHandler(params.orderid);
       switch (response.status) {
         case 200:
@@ -153,27 +156,45 @@ const OrderDetail = () => {
             dataChecked.current = true;
             if(response.data.data.paymentmethod==='Payment on Delivery') paymentCharge.current=15;
             setloading(false);
-          };
+          } else {
+            dataChecked.current = true;
+            setLoadFailed(true);
+            setloading(false);
+          }
+          break;
+        case 401:
+        case 210:
+        case 250:
+          loggedIn.current = false;
+          setloading(false);
           break;
         case 404:
           dataChecked.current = true;
           setloading(false);
           break;
-        case 500:
-          loggedIn.current = false;
+        default:
+          dataChecked.current = true;
+          setLoadFailed(true);
           setloading(false);
           break;
       }
     }
     useLayoutEffect(() => {
+      dataChecked.current = false;
+      found.current = false;
+      loggedIn.current = true;
       fetchData();
-    }, [])
+    }, [params.orderid])
     return (
       <div>
       {loading && <div className='w-full h-[500px]'>{loading && <div className='absolute left-0 right-0 top-[30%] z-50'><Loading/></div>}</div> }
       {(!loggedIn.current) && <NotLoggedin/>}
-      {(dataChecked.current && !found.current && loggedIn.current) && <OrderNotFound/>}
-      {(dataChecked.current && found.current && loggedIn.current) && <div className="2xl:w-4/6 mx-auto p-4 bg-white rounded-lg mt-10 mb-10">
+      {(!loading && loadFailed && loggedIn.current) && <div role="alert" className="mx-auto mt-16 max-w-md text-center">
+        <p className="font-medium text-gray-900">We could not load this order right now.</p>
+        <button type="button" onClick={fetchData} className="mt-3 rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-800">Try again</button>
+      </div>}
+      {(dataChecked.current && !found.current && !loadFailed && loggedIn.current) && <OrderNotFound/>}
+      {(dataChecked.current && found.current && loggedIn.current && !loadFailed) && <div className="2xl:w-4/6 mx-auto p-4 bg-white rounded-lg mt-10 mb-10">
         <h2 className="text-4xl font-medium mb-12">Your Order Details</h2>
         <div className="text-lg font-medium mb-4">Order <span className='font-semibold'>#{data.orderid}</span></div>
         <div className="text-gray-700 mb-8 text-lg">Thank you for shopping with us!</div>

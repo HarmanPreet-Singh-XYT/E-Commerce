@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { adminDeleteReview, adminReplyReview, adminReviews } from '@/app/api/admin';
 import { Button, Card, Empty, Notice, Pager, inputCls, run, when } from '@/components/Admin/ui';
+import { useStaffRole } from '@/components/Admin/useStaffRole';
 
 /** One public reply per review. Saving an empty reply removes it. */
 function ReplyEditor({ review, reload, setMsg }: { review: any; reload: () => void; setMsg: (m: { kind: 'error' | 'ok'; text: string } | null) => void }) {
@@ -20,6 +21,7 @@ function ReplyEditor({ review, reload, setMsg }: { review: any; reload: () => vo
 }
 
 export default function AdminReviews() {
+  const support = useStaffRole() === 'support';
   const [page, setPage] = useState(1);
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
@@ -51,9 +53,9 @@ export default function AdminReviews() {
                   <div className="text-sm"><span className="font-semibold">{'★'.repeat(r.rating)}<span className="text-gray-300">{'★'.repeat(5 - r.rating)}</span></span> <span className="font-medium">{r.title}</span></div>
                   <p className="mt-1 whitespace-pre-line break-words text-sm text-gray-700">{r.comment}</p>
                   <p className="mt-1 text-xs text-gray-500">{r.username} ({r.email}) on <a className="text-primary-700 hover:underline" href={`/admin/products/${r.productid}`}>{r.product}</a> · {when(r.createdat)}</p>
-                  <ReplyEditor review={r} reload={load} setMsg={setMsg} />
+                  {!support && <ReplyEditor review={r} reload={load} setMsg={setMsg} />}
                 </div>
-                <Button variant="danger" onClick={async () => { if (confirm('Delete this review?') && await run(setMsg, () => adminDeleteReview(r.reviewid), 'Review deleted')) load(); }}>Delete</Button>
+                {!support && <Button variant="danger" onClick={async () => { if (confirm('Delete this review?') && await run(setMsg, () => adminDeleteReview(r.reviewid), 'Review deleted')) load(); }}>Delete</Button>}
               </li>
             ))}
           </ul>

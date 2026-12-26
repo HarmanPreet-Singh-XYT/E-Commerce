@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useState,useRef, useEffect } from 'react'
+import Link from 'next/link';
 import { HomeIcon, ChevronDoubleRightIcon } from '@heroicons/react/24/outline'
 import SearchProducts from './SearchProducts';
 import { useParams } from "next/navigation"
@@ -50,7 +51,6 @@ const Search = () => {
     // The route param arrives percent-encoded ("red%20shirt"); decode it for display.
     let specificCategory:any = categoryCapture.productName;
     try { specificCategory = decodeURIComponent(String(specificCategory)); } catch {}
-    const currDirectory = ['Search',specificCategory];
     const [loading, setloading] = useState(true)
     const productsData = useRef<Product[]>([]);
     const dataChecked = useRef(false);
@@ -81,21 +81,23 @@ const Search = () => {
       fetchData();
       // What was searched for, for the pixels (the server logs its own copy for Search insights).
       if (specificCategory) trackSearch(specificCategory.split('-').join(' '));
-    }, [clear]);
+    }, [clear, specificCategory]);
     const formatedName = specificCategory.split('-').join(' ');
   return (
     <>
     <section className='flex flex-col gap-6'>
         {/* <CategoryBanner banners={filterOut[0]}/> */}
-        <div className='flex items-center gap-5'>
-            <HomeIcon width={35}/>
-            {currDirectory.map((each,index)=>
-            <div className='flex gap-5' key={index}>
+        <nav aria-label='Breadcrumb' className='flex items-center gap-5'>
+            <Link href='/' aria-label='Home'><HomeIcon width={35}/></Link>
+            <div className='flex gap-5'>
                 <ChevronDoubleRightIcon width={20}/>
-                <p className='font-medium capitalize'>{each===specificCategory ? formatedName : each}</p>
+                <p className='font-medium'>Search</p>
             </div>
-            )}
-        </div>
+            <div className='flex gap-5'>
+                <ChevronDoubleRightIcon width={20}/>
+                <p className='font-medium capitalize'>{formatedName}</p>
+            </div>
+        </nav>
         <section className='flex'>
             {failed
               ? <div role='alert' className='mx-auto my-10 text-center'>

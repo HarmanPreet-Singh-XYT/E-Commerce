@@ -42,7 +42,7 @@ export default function AbandonedCheckouts() {
                     <td>{c.status === 'open' ? 'Open' : c.status === 'recovered' ? 'Recovered' : 'Dismissed'}</td>
                     <td className="space-x-2 whitespace-nowrap">
                       {c.status === 'open' && <>
-                        <Button variant="ghost" onClick={async () => { if (await run(setMsg, () => adminRemindAbandoned(c.id), 'Reminder queued')) load(); }}>Send reminder</Button>
+                        <Button variant="ghost" onClick={async () => { if (confirm(`Send a reminder email for this checkout${c.email ? ` to ${c.email}` : ''}? Only opted-in customers receive it.`) && await run(setMsg, () => adminRemindAbandoned(c.id), 'Reminder queued')) load(); }}>Send reminder</Button>
                         <Button variant="ghost" onClick={async () => { if (await run(setMsg, () => adminDismissAbandoned(c.id), 'Dismissed')) load(); }}>Dismiss</Button>
                       </>}
                     </td>

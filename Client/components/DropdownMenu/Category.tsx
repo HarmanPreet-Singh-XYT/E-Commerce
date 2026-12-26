@@ -1,4 +1,5 @@
 import React, {useState, useEffect} from 'react'
+import Link from 'next/link';
 import { categoryDropDown } from '@/app/data'
 const Category = () => {
     const [margin, setMargin] = useState(10);
@@ -22,14 +23,16 @@ const Category = () => {
         {categoryDropDown.map((each,index)=>
             <div key={index}>
                 <div className='border-b pb-3'>
-                <a href={`/categories/${each.catLink}`} className='font-semibold text-base'>{each.title}</a>
+                <Link href={`/categories/${each.catLink}`} className='font-semibold text-base'>{each.title}</Link>
                 </div>
                 <div className='flex flex-col gap-2 mb-8 mt-5'>
                     {each.subCategories.map((each,index)=>
-                        <a href={each.link} className='text-silver hover:text-primary-700' key={index}>{each.title}</a>
+                        <Link href={each.link} className='text-silver hover:text-primary-700' key={index}>{each.title}</Link>
                     )}
                 </div>
-                <a href={each.imgRedirectLink}><img height={80} width={300} className='rounded-lg' src={each.imgLink} alt={each.title ?? ''}/></a>
+                {each.imgRedirectLink
+                  ? <Link href={each.imgRedirectLink}><img height={80} width={300} className='rounded-lg' src={each.imgLink} alt={each.title ?? ''}/></Link>
+                  : <img height={80} width={300} className='rounded-lg' src={each.imgLink} alt={each.title ?? ''}/>}
             </div>
         )}
     </div>

@@ -11,6 +11,7 @@ const CartConfirmation = () => {
     const error = useRef(false);
     const paymentPending = useRef(false);
     const [loading, setloading] = useState(true);
+    const [orderID, setOrderID] = useState('');
     async function sync(){
         switch (params.status) {
             case '200':
@@ -31,6 +32,7 @@ const CartConfirmation = () => {
     }
     useEffect(() => {
         sync();
+        try { setOrderID(new URLSearchParams(window.location.search).get('order') ?? ''); } catch { /* ignore */ }
     }, [])
     
   return (
@@ -85,13 +87,13 @@ const CartConfirmation = () => {
             />
           </svg>
         </div>
-        <h2 className="text-2xl font-bold mb-2">Your cart orders are Confirmed!</h2>
+        <h2 className="text-2xl font-bold mb-2">{orderID ? `Order #${orderID} confirmed!` : 'Your order is confirmed!'}</h2>
         <p className="mb-6">
-          Your Cart orders will be processed within 24 hours during working days. We will notify you by email once your order has been shipped.
+          Your order will be processed within 24 hours during working days. We will notify you by email once it has been shipped.
         </p>
         <div className="flex justify-center space-x-4 gap-10">
-          <button onClick={()=>router.push(`/orders`)} className="bg-primary-600 hover:bg-primary-700 text-sm text-white font-medium py-4 px-6 rounded-xl">
-            Track your orders
+          <button onClick={()=>router.push(orderID ? `/order-detail/${orderID}` : '/orders')} className="bg-primary-600 hover:bg-primary-700 text-sm text-white font-medium py-4 px-6 rounded-xl">
+            {orderID ? 'View your order' : 'View your orders'}
           </button>
           <button onClick={()=>router.push('/')} className="bg-gray-600 hover:bg-gray-800 text-sm text-white font-medium py-4 px-6 rounded-xl">
             Return to shopping

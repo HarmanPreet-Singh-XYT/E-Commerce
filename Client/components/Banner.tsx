@@ -1,4 +1,5 @@
 import { imgProps } from '@/Helpers/images';
+import Link from 'next/link';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { bannerDataHandler } from '@/app/api/homeData';
 import Loading from './Loading';
@@ -67,27 +68,35 @@ const Banner = () => {
                     {each.bottomtitle}{' '}
                     <span className='lg:text-4xl font-bold'>{each.startprice}</span>
                   </p>
-                  <button className='sm:p-2 p-1 bg-primary-600 text-white px-5 sm:w-[130px] w-[120px] text-sm sm:text-base rounded-md font-semibold'>
-                    {each.buttontitle}
-                  </button>
+                  {each.redirect_link && (
+                    <Link href={each.redirect_link} className='inline-block text-center sm:p-2 p-1 bg-primary-600 text-white px-5 sm:w-[130px] w-[120px] text-sm sm:text-base rounded-md font-semibold'>
+                      {each.buttontitle}
+                    </Link>
+                  )}
                 </div>
               </div>
             </div>
           ))}
         </div>
       </div>
-      <button
-        className='absolute left-4 top-1/2 transform -translate-y-1/2 bg-black/50 text-white px-2 py-1 rounded-sm focus:outline-hidden'
-        onClick={prevSlide}
-      >
-        &#10094;
-      </button>
-      <button
-        className='absolute right-4 top-1/2 transform -translate-y-1/2 bg-black/50 text-white px-2 py-1 rounded-sm focus:outline-hidden'
-        onClick={nextSlide}
-      >
-        &#10095;
-      </button>
+      {data.current.length > 1 && <>
+        <button
+          type='button'
+          aria-label='Previous slide'
+          className='absolute left-4 top-1/2 transform -translate-y-1/2 bg-black/50 text-white px-2 py-1 rounded-sm focus:outline-hidden'
+          onClick={prevSlide}
+        >
+          &#10094;
+        </button>
+        <button
+          type='button'
+          aria-label='Next slide'
+          className='absolute right-4 top-1/2 transform -translate-y-1/2 bg-black/50 text-white px-2 py-1 rounded-sm focus:outline-hidden'
+          onClick={nextSlide}
+        >
+          &#10095;
+        </button>
+      </>}
     </div>
   );
 };

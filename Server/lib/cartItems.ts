@@ -22,16 +22,20 @@ export const addItemsToCart = async (conn: PoolClient, userid: number, items: Ca
   for (const it of items.slice(0, MAX_CART_LINES)) {
     const qty = Math.min(Math.max(Math.trunc(Number(it.quantity)) || 0, 0), MAX_LINE_QUANTITY);
     const { rows } = await conn.query(
-      `SELECT p.productid,
+      `SELECT p.productid, p.track_inventory, p.allow_backorder, p.preorder_enabled,
               (SELECT COUNT(*) FROM productcolors WHERE productid = p.productid)::int AS ncolors,
               (SELECT COUNT(*) FROM productsizes  WHERE productid = p.productid)::int AS nsizes,
               EXISTS (SELECT 1 FROM productcolors WHERE productid = p.productid AND colorid = $2) AS color_ok,
-              EXISTS (SELECT 1 FROM productsizes  WHERE productid = p.productid AND sizeid  = $3) AS size_ok
-       FROM products p WHERE p.productid = $1 AND p.archived_at IS NULL AND p.stock > 0`, [it.productID, it.colorID, it.sizeID]);
+              EXISTS (SELECT 1 FROM productsizes  WHERE productid = p.productid AND sizeid  = $3) AS size_ok,
+              COALESCE((SELECT instock FROM productsizes  WHERE productid = p.productid AND sizeid  = $3), false) AS size_instock
+       FROM products p
+       WHERE p.productid = $1 AND p.archived_at IS NULL
+         AND (p.stock > 0 OR NOT p.track_inventory OR p.allow_backorder OR p.preorder_enabled)`, [it.productID, it.colorID, it.sizeID]);
     const p = rows[0];
-    // A product with options needs a valid choice; one without must not be given a made-up one.
+    const mayOversell = p && (p.track_inventory === false || p.allow_backorder === true || p.preorder_enabled === true);
+    // A product with options needs a valid, available choice; one without must not be given a made-up one.
     const colorOk = p && (p.ncolors > 0 ? p.color_ok : !it.colorID);
-    const sizeOk = p && (p.nsizes > 0 ? p.size_ok : !it.sizeID);
+    const sizeOk = p && (p.nsizes > 0 ? p.size_ok && (p.size_instock || mayOversell) : !it.sizeID);
     if (!p || !colorOk || !sizeOk || qty < 1) { skipped++; continue; }
     const colorID = p.ncolors > 0 ? it.colorID : null;
     const sizeID = p.nsizes > 0 ? it.sizeID : null;

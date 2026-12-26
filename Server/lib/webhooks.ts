@@ -77,9 +77,9 @@ export const createEndpoint = async (db: Db, p: { url: string; description?: str
   const secret = `whsec_${randomBytes(24).toString('base64url')}`;
   const events = p.events?.length ? p.events.join(',') : '*';
   const row = (await db.query(
-    `INSERT INTO webhook_endpoints (url, description, events, secret_hash, secret_hint)
-     VALUES ($1,$2,$3,$4,$5) RETURNING endpointid`,
-    [p.url, p.description ?? null, events, hashSecret(secret), secret.slice(0, 12)])).rows[0];
+    `INSERT INTO webhook_endpoints (url, description, events, secret, secret_hash, secret_hint)
+     VALUES ($1,$2,$3,$4,$5,$6) RETURNING endpointid`,
+    [p.url, p.description ?? null, events, secret, hashSecret(secret), secret.slice(0, 12)])).rows[0];
   return { endpointid: row.endpointid, secret };
 };
 
@@ -103,6 +103,17 @@ export const enqueue = async (db: Db, event: WebhookEvent, data: Record<string, 
       [t.endpointid, event, payload]);
   }
   return targets.length;
+};
+
+/** Queues one event for one endpoint only (used by the admin "send test" action). */
+export const enqueueForEndpoint = async (db: Db, endpointid: number, event: WebhookEvent, data: Record<string, unknown>): Promise<void> => {
+  const payload = JSON.stringify({
+    id: `evt_${randomBytes(12).toString('hex')}`,
+    event,
+    created: new Date().toISOString(),
+    data,
+  });
+  await db.query(`INSERT INTO webhook_deliveries (endpointid, event, payload) VALUES ($1,$2,$3)`, [endpointid, event, payload]);
 };
 
 /** Fire-and-forget: a failure here must never break the action that caused it. */
@@ -142,15 +153,14 @@ const TIMEOUT_MS = 10_000;
 
 const one = async (delivery: any): Promise<'delivered' | 'failed' | 'abandoned'> => {
   const endpoint = (await client.query(
-    `SELECT url, secret_hash, active FROM webhook_endpoints WHERE endpointid = $1`, [delivery.endpointid])).rows[0];
+    `SELECT url, secret, secret_hash, active FROM webhook_endpoints WHERE endpointid = $1`, [delivery.endpointid])).rows[0];
   if (!endpoint || !endpoint.active) {
     await client.query(`UPDATE webhook_deliveries SET status = 'abandoned', last_error = 'The endpoint was removed or switched off' WHERE deliveryid = $1`, [delivery.deliveryid]);
     return 'abandoned';
   }
   const body = typeof delivery.payload === 'string' ? delivery.payload : JSON.stringify(delivery.payload);
-  // The receiver cannot see our secret, so the signature is sent alongside the raw body.
-  // A receiver that stores the secret can recompute it and reject anything forged.
-  const signature = signPayload(endpoint.secret_hash, body);
+  // The receiver has the signing secret, so it can recompute this HMAC over the raw body and reject forgeries.
+  const signature = signPayload(endpoint.secret ?? endpoint.secret_hash, body);
   const eventId = (() => { try { return JSON.parse(body).id as string; } catch { return ''; } })();
 
   if (await resolvesInternally(endpoint.url)) return await fail(delivery, 'The endpoint resolves to an internal address', null);

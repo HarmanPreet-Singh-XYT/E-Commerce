@@ -172,8 +172,10 @@ export const quote = async (
   const goodsAfterCoupon = Math.max(0, subtotal - (coupon?.discount ?? 0));
   // Leave a little to collect, so points can never make a cash/card order impossible to pay.
   const pointsCap = Math.max(0, goodsAfterCoupon - (p.method === 'cod' ? 1 : MIN_CARD_CHARGE_CENTS / 100));
-  const pointsUsed = pointsBalance >= loyaltyCfg.min_redeem && loyaltyCfg.point_value > 0
+  let pointsUsed = pointsBalance >= loyaltyCfg.min_redeem && loyaltyCfg.point_value > 0
     ? Math.min(pointsBalance, Math.floor(pointsCap / loyaltyCfg.point_value)) : 0;
+  // Never redeem a sliver below the configured minimum: redeem nothing instead.
+  if (pointsUsed < loyaltyCfg.min_redeem) pointsUsed = 0;
   const pointsDiscount = round2(pointsUsed * loyaltyCfg.point_value);
   // A customer flagged exempt on their account pays no tax at all.
   const customerExempt = (await db.query(`SELECT tax_exempt FROM users WHERE userid = $1`, [p.userid])).rows[0]?.tax_exempt === true;
@@ -265,7 +267,7 @@ export const createOrder = async (conn: PoolClient, p: CreateOrderParams): Promi
   const cur = p.fx ?? await resolveCurrency(p.currency);
   const dueCents = toCents(q.pricing.due);
   const chargedMinor = p.fx?.chargeMinor ?? chargeMinor(dueCents, cur);
-  await reserveStock(conn, q.lines);
+  const stockTaken = await reserveStock(conn, q.lines);
   if (q.coupon) await redeemCoupon(conn, p.userid, q.coupon.couponid);
   if (q.gift) await takeGiftCard(conn, q.gift.cardid, q.gift.amount);
 
@@ -301,7 +303,8 @@ export const createOrder = async (conn: PoolClient, p: CreateOrderParams): Promi
 
   const sellerBase = q.coupon?.sellerId ? q.lines.filter(x => x.seller_id === q.coupon?.sellerId).reduce((n, x) => n + x.unit_price * x.quantity, 0) : 1;
   const consignmentItems = new Map<number | null, number[]>();
-  for (const l of q.lines) {
+  for (let lineIndex = 0; lineIndex < q.lines.length; lineIndex++) {
+    const l = q.lines[lineIndex];
     // Items from a seller with an account are fulfilled and paid out by that seller; the rate is frozen on the item.
     // Cost is frozen on the item so a later price change never rewrites this order's profit.
     const meta = (await conn.query(
@@ -317,9 +320,9 @@ export const createOrder = async (conn: PoolClient, p: CreateOrderParams): Promi
     const kept = q.coupon?.sellerId && meta?.seller_id === q.coupon.sellerId ? 1 - q.coupon.discount / sellerBase : 1;
     const earning = meta?.seller_id ? round2(l.unit_price * l.quantity * kept * (1 - (pct as number) / 100)) : 0;
     const inserted = await conn.query(
-      `INSERT INTO orderitems (orderid, productid, quantity, shippingid, paymentid, colorid, sizeid, unit_price, seller_id, commission_percent, seller_earning, cost_price)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING orderitemid`,
-      [orderid, l.productid, l.quantity, shipping.rows[0].shippingid, payment.rows[0].paymentid, l.colorid, l.sizeid, l.unit_price, meta?.seller_id ?? null, pct, earning, meta?.cost_price ?? null]);
+      `INSERT INTO orderitems (orderid, productid, quantity, shippingid, paymentid, colorid, sizeid, unit_price, seller_id, commission_percent, seller_earning, cost_price, stock_taken)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb) RETURNING orderitemid`,
+      [orderid, l.productid, l.quantity, shipping.rows[0].shippingid, payment.rows[0].paymentid, l.colorid, l.sizeid, l.unit_price, meta?.seller_id ?? null, pct, earning, meta?.cost_price ?? null, JSON.stringify(stockTaken[lineIndex] ?? { product: 0 })]);
     const key = meta?.seller_id ?? null;
     consignmentItems.set(key, [...(consignmentItems.get(key) ?? []), inserted.rows[0].orderitemid]);
   }
@@ -350,19 +353,38 @@ export const createOrder = async (conn: PoolClient, p: CreateOrderParams): Promi
 export const settlePreorderBalance = async (intent: { id: string; amount: number; metadata?: Record<string, string> | null }): Promise<boolean> => {
   const orderid = Number(intent.metadata?.orderid);
   if (!Number.isInteger(orderid) || orderid < 1 || intent.metadata?.purpose !== 'balance') return false;
-  const o = (await client.query(`SELECT balance_due, balance_paid_at, is_preorder FROM orders WHERE orderid = $1`, [orderid])).rows[0];
-  if (!o || !o.is_preorder || o.balance_paid_at) return false;
-  if (toCents(Number(o.balance_due)) !== intent.amount) {
-    console.error(`pre-order balance ${intent.id} does not match order ${orderid} balance`);
+  const amount = round2(intent.amount / 100);
+  let closed = false;
+  let settled = false;
+  await withTransaction(async conn => {
+    const o = (await conn.query(
+      `SELECT userid, balance_due, balance_paid_at, is_preorder, orderstatus FROM orders WHERE orderid = $1 FOR UPDATE`, [orderid])).rows[0];
+    if (!o || !o.is_preorder || o.balance_paid_at) return;
+    if (toCents(Number(o.balance_due)) !== intent.amount) {
+      console.error(`pre-order balance ${intent.id} does not match order ${orderid} balance`);
+      return;
+    }
+    if (['Cancelled', 'Failed', 'Refunded'].includes(o.orderstatus)) { closed = true; return; }
+    const r = await conn.query(
+      `UPDATE orders SET balance_due = 0, balance_paid_at = now(), balance_payment_intent = $2, balance_paid_amount = $3
+       WHERE orderid = $1 AND balance_paid_at IS NULL`, [orderid, intent.id, amount]);
+    if (!r.rowCount) return;
+    // A pre-order deposit was captured at checkout, so the balance confirms the payment that was Pending.
+    await conn.query(`UPDATE payments SET paymentstatus = 'Confirmed' WHERE orderid = $1 AND paymentstatus = 'Pending'`, [orderid]);
+    await conn.query(`INSERT INTO order_status_history (orderid, status, note, internal) SELECT orderid, orderstatus, 'Pre-order balance paid', false FROM orders WHERE orderid = $1`, [orderid]);
+    settled = true;
+  });
+  if (closed) {
+    // The order closed while the customer was paying. Hand the money back rather than keep it for nothing.
+    try {
+      await getStripe().refunds.create({ payment_intent: intent.id }, { idempotencyKey: `preorder-balance-refund-${intent.id}` });
+    } catch (err) {
+      console.error(`CRITICAL: could not refund pre-order balance ${intent.id} for closed order ${orderid}`, err);
+      throw err;
+    }
     return false;
   }
-  await withTransaction(async conn => {
-    const r = await conn.query(`UPDATE orders SET balance_due = 0, balance_paid_at = now(), balance_payment_intent = $2 WHERE orderid = $1 AND balance_paid_at IS NULL`, [orderid, intent.id]);
-    if (r.rowCount) {
-      await conn.query(`INSERT INTO order_status_history (orderid, status, note, internal) SELECT orderid, orderstatus, 'Pre-order balance paid', false FROM orders WHERE orderid = $1`, [orderid]);
-    }
-  });
-  return true;
+  return settled;
 };
 
 export const placeCodOrder = async (p: Omit<CreateOrderParams, 'method' | 'gatewayId' | 'paid'> & { method?: 'cod' | 'gift' }): Promise<{ orderid: number }> => {
@@ -429,11 +451,13 @@ export const createCardIntent = async (s: CheckoutSession & { currency?: string 
   return { clientSecret: intent.client_secret, customerSessionClientSecret: saved?.customerSessionClientSecret ?? null, pricing: q.pricing, charge: { currency: cur.code, amount: charge, decimals: cur.decimals } };
 };
 
-const refundIntentQuietly = async (intentId: string) => {
+const refundIntentQuietly = async (intentId: string): Promise<boolean> => {
   try {
-    await getStripe().refunds.create({ payment_intent: intentId });
+    await getStripe().refunds.create({ payment_intent: intentId }, { idempotencyKey: `auto-refund-${intentId}` });
+    return true;
   } catch (err) {
     console.error(`CRITICAL: could not auto-refund ${intentId}; refund manually`, err);
+    return false;
   }
 };
 
@@ -457,20 +481,24 @@ export const fulfillIntent = async (
 
   let result: { orderid: number; created: boolean };
   let deadOrder = false;
+  let alreadyRefunded = false;
   try {
     result = await withTransaction(async conn => {
       await conn.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [intent.id]);
 
+      // Locked so a cancellation cannot slip between the read and the status write.
       const existing = await conn.query(
-        `SELECT orderid, paymentstatus FROM payments WHERE paymentgateway_id = $1`, [intent.id]);
+        `SELECT orderid, paymentstatus FROM payments WHERE paymentgateway_id = $1 FOR UPDATE`, [intent.id]);
       if (existing.rows[0]) {
         const { orderid, paymentstatus } = existing.rows[0];
         if (paid && paymentstatus === 'Pending') {
-          await conn.query(`UPDATE payments SET paymentstatus = 'Confirmed' WHERE paymentgateway_id = $1`, [intent.id]);
+          await conn.query(`UPDATE payments SET paymentstatus = 'Confirmed' WHERE paymentgateway_id = $1 AND paymentstatus = 'Pending'`, [intent.id]);
         } else if (paid && (paymentstatus === 'Cancelled' || paymentstatus === 'Failed')) {
           // Money arrived for an order that was already cancelled/failed: hand it back.
-          await conn.query(`UPDATE payments SET paymentstatus = 'Refunded', refunded_amount = amount WHERE paymentgateway_id = $1`, [intent.id]);
+          // The status is only flipped after the refund actually succeeds, so a failed refund is retried.
           deadOrder = true;
+        } else if (paid && paymentstatus === 'Refunded') {
+          alreadyRefunded = true;
         }
         return { orderid, created: false };
       }
@@ -497,13 +525,27 @@ export const fulfillIntent = async (
   } catch (err) {
     const unsellable = err instanceof CheckoutError && ['OUT_OF_STOCK', 'PRODUCT_NOT_FOUND', 'COUPON_INVALID', 'ADDRESS_MISSING', 'PRICE_CHANGED', 'GIFT_CARD_INVALID'].includes(err.code);
     if (paid && unsellable) {
-      await refundIntentQuietly(intent.id);
-      throw new CheckoutError(err.code as 'OUT_OF_STOCK', `${err.message}. Your payment has been refunded.`, { ...(err.details as object), refunded: true });
+      const refunded = await refundIntentQuietly(intent.id);
+      throw new CheckoutError(
+        err.code as 'OUT_OF_STOCK',
+        refunded ? `${err.message}. Your payment has been refunded.` : `${err.message}. We could not complete the refund automatically; our team will follow up.`,
+        { ...(err.details as object), refunded },
+      );
     }
     throw err;
   }
   if (deadOrder) {
-    await refundIntentQuietly(intent.id);
+    const refunded = await refundIntentQuietly(intent.id);
+    if (refunded) {
+      await client.query(
+        `UPDATE payments SET paymentstatus = 'Refunded', refunded_amount = amount WHERE paymentgateway_id = $1 AND paymentstatus IN ('Cancelled', 'Failed')`,
+        [intent.id]);
+      throw new CheckoutError('INVALID_STATE', 'This order was cancelled; your payment has been refunded.', { refunded: true });
+    }
+    // Not acknowledged: Stripe will retry, and the idempotency key stops a double refund.
+    throw new CheckoutError('INVALID_STATE', `This order was cancelled, but the refund for ${intent.id} could not be completed.`, { refunded: false });
+  }
+  if (alreadyRefunded) {
     throw new CheckoutError('INVALID_STATE', 'This order was cancelled; your payment has been refunded.', { refunded: true });
   }
   if (result.created) {
@@ -530,9 +572,10 @@ export const failIntent = async (intentId: string): Promise<{ orderid: number | 
     }
     await conn.query(`UPDATE payments SET paymentstatus = 'Failed' WHERE paymentgateway_id = $1`, [intentId]);
     await conn.query(`UPDATE orders SET orderstatus = 'Failed' WHERE orderid = $1`, [p.orderid]);
+    // Restore the live lines first: restoring excludes lines already cancelled and restocked by a seller.
+    await restoreStockForOrder(conn, p.orderid);
     await conn.query(`UPDATE orderitems SET fulfilment_status = 'Cancelled' WHERE orderid = $1`, [p.orderid]);
     await conn.query(`INSERT INTO order_status_history (orderid, status, note) VALUES ($1, 'Failed', 'Payment failed')`, [p.orderid]);
-    await restoreStockForOrder(conn, p.orderid);
     if (p.coupon_code) await releaseCoupon(conn, p.userid, p.coupon_code);
     await restoreGiftCard(conn, p.orderid);
     await restoreOrderCredit(conn, p.orderid);
@@ -560,7 +603,8 @@ export const TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
 
 const lockOrder = async (conn: PoolClient, orderid: number) => {
   const r = await conn.query(
-    `SELECT o.orderid, o.userid, o.orderstatus, o.coupon_code, o.totalamount,
+    `SELECT o.orderid, o.userid, o.orderstatus, o.coupon_code, o.totalamount, o.gift_card_id, o.gift_card_amount,
+            o.balance_paid_amount, o.balance_refunded_amount, o.balance_payment_intent,
             p.paymentid, p.paymentmethod, p.paymentstatus, p.paymentgateway_id, p.amount AS paid_amount, p.refunded_amount,
             p.charge_minor, p.refunded_charge_minor, p.currency, p.fx_rate
      FROM orders o JOIN payments p ON p.orderid = o.orderid
@@ -626,7 +670,11 @@ export const advanceOrder = async (
   if (to === 'Delivered') notifyOrder('order_delivered', orderid);
 };
 
-export interface CardPaymentRow { orderid: number; paymentgateway_id: string | null; paid_amount: number | string; refunded_amount: number | string; charge_minor?: number | string | null; refunded_charge_minor?: number | string | null }
+export interface CardPaymentRow {
+  orderid: number; paymentgateway_id: string | null; paid_amount: number | string; refunded_amount: number | string;
+  charge_minor?: number | string | null; refunded_charge_minor?: number | string | null;
+  balance_paid_amount?: number | string | null; balance_refunded_amount?: number | string | null; balance_payment_intent?: string | null;
+}
 
 /** How much to refund at Stripe, in the currency the customer paid in, for `wantBaseCents` of the store-currency amount. */
 export const refundMinorFor = (o: CardPaymentRow, wantBaseCents: number): number => {
@@ -645,8 +693,44 @@ export const refundCardPayment = async (conn: PoolClient, o: CardPaymentRow, wan
   if (!o.paymentgateway_id) return;
   const minor = refundMinorFor(o, wantBaseCents);
   if (minor <= 0) return;
-  await getStripe().refunds.create({ payment_intent: o.paymentgateway_id, amount: minor });
+  await getStripe().refunds.create(
+    { payment_intent: o.paymentgateway_id, amount: minor },
+    { idempotencyKey: `card-refund-${o.orderid}-${Number(o.refunded_charge_minor ?? 0)}-${minor}` },
+  );
   await conn.query(`UPDATE payments SET refunded_charge_minor = refunded_charge_minor + $2 WHERE orderid = $1`, [o.orderid, minor]);
+};
+
+const totalPaidCents = (o: CardPaymentRow): number => toCents(o.paid_amount) + toCents(o.balance_paid_amount ?? 0);
+
+/**
+ * Refunds `wantBaseCents` of a captured order: first from a pre-order balance charge (if one was paid),
+ * then from the original PaymentIntent. The pre-order balance is charged in the store's own currency.
+ */
+const refundOrderPayment = async (conn: PoolClient, o: CardPaymentRow, wantBaseCents: number): Promise<void> => {
+  let left = wantBaseCents;
+  const balancePaid = toCents(o.balance_paid_amount ?? 0);
+  const balanceRefunded = toCents(o.balance_refunded_amount ?? 0);
+  const balanceAvailable = Math.max(0, balancePaid - balanceRefunded);
+  if (left > 0 && balanceAvailable > 0) {
+    const take = Math.min(left, balanceAvailable);
+    if (o.balance_payment_intent) {
+      await getStripe().refunds.create(
+        { payment_intent: o.balance_payment_intent, amount: take },
+        { idempotencyKey: `order-refund-${o.orderid}-balance-${balanceRefunded + take}` },
+      );
+    }
+    await conn.query(`UPDATE orders SET balance_refunded_amount = balance_refunded_amount + $2 WHERE orderid = $1`, [o.orderid, take / 100]);
+    left -= take;
+  }
+  if (left > 0) {
+    const mainRefunded = Math.max(0, toCents(o.refunded_amount) - balanceRefunded);
+    const mainAvailable = Math.max(0, toCents(o.paid_amount) - mainRefunded);
+    const mainWant = Math.min(left, mainAvailable);
+    if (mainWant > 0) {
+      // refundMinorFor works on the main payment's own base amount.
+      await refundCardPayment(conn, { ...o, refunded_amount: mainRefunded / 100, refunded_charge_minor: o.refunded_charge_minor }, mainWant);
+    }
+  }
 };
 
 /** Cancels an order that has not shipped: restocks, releases the coupon and refunds a captured card payment. */
@@ -663,21 +747,22 @@ export const cancelOrder = async (
     if (!['Pending', 'Confirmed', 'Processing'].includes(o.orderstatus)) {
       throw new CheckoutError('INVALID_STATE', `Cannot cancel an order that is ${o.orderstatus}`);
     }
-    const owed = toCents(o.paid_amount) - toCents(o.refunded_amount);
+    const owed = totalPaidCents(o) - toCents(o.refunded_amount);
     const refundable = o.paymentmethod === 'Card' && ['Confirmed', 'Partially Refunded'].includes(o.paymentstatus) && owed > 0;
     if (refundable) {
       // Refund first: if Stripe rejects it, the transaction rolls back and nothing changes.
-      await refundCardPayment(conn, o, owed);
+      await refundOrderPayment(conn, o, owed);
       refunded = owed / 100;
-      await conn.query(`UPDATE payments SET paymentstatus = 'Refunded', refunded_amount = amount WHERE orderid = $1`, [orderid]);
+      await conn.query(`UPDATE payments SET paymentstatus = 'Refunded', refunded_amount = $2 WHERE orderid = $1`, [orderid, totalPaidCents(o) / 100]);
     } else if (o.paymentstatus === 'Pending') {
       await conn.query(`UPDATE payments SET paymentstatus = 'Cancelled' WHERE orderid = $1`, [orderid]);
     } else if (o.paymentmethod === 'Gift Card' && o.paymentstatus === 'Confirmed') {
       await conn.query(`UPDATE payments SET paymentstatus = 'Refunded' WHERE orderid = $1`, [orderid]);
     }
     await conn.query(`UPDATE orders SET orderstatus = 'Cancelled', cancelled_at = CURRENT_TIMESTAMP WHERE orderid = $1`, [orderid]);
-    await conn.query(`UPDATE orderitems SET fulfilment_status = 'Cancelled' WHERE orderid = $1`, [orderid]);
+    // Restore live lines first: lines a seller already cancelled were put back at that time.
     await restoreStockForOrder(conn, orderid);
+    await conn.query(`UPDATE orderitems SET fulfilment_status = 'Cancelled' WHERE orderid = $1`, [orderid]);
     if (o.coupon_code) await releaseCoupon(conn, o.userid, o.coupon_code);
     await restoreGiftCard(conn, orderid);
     await restoreOrderCredit(conn, orderid);
@@ -709,10 +794,25 @@ export const refundOrder = async (
       throw new CheckoutError('INVALID_STATE', `Order is already ${o.orderstatus}`);
     }
     if (o.paymentmethod === 'Gift Card') {
-      // Paid entirely from a gift card: refunding means putting the money back on the card.
-      await conn.query(`UPDATE payments SET paymentstatus = 'Refunded' WHERE orderid = $1`, [orderid]);
+      // Paid from a gift card: refunding puts money back on the card, in full or in part.
+      const giftLeft = round2(Number(o.gift_card_amount ?? 0));
+      const want = opts.amount === undefined ? toCents(giftLeft) : toCents(opts.amount);
+      if (want <= 0 || want > toCents(giftLeft)) {
+        throw new CheckoutError('INVALID_STATE', `Refund must be between 0.01 and ${giftLeft.toFixed(2)}`);
+      }
+      const full = want === toCents(giftLeft);
+      if (!full) {
+        if (o.gift_card_id) await conn.query(`UPDATE giftcards SET balance = balance + $2 WHERE cardid = $1`, [o.gift_card_id, want / 100]);
+        await conn.query(`UPDATE orders SET gift_card_amount = GREATEST(gift_card_amount - $2, 0) WHERE orderid = $1`, [orderid, want / 100]);
+        await conn.query(`UPDATE payments SET refunded_amount = COALESCE(refunded_amount, 0) + $2, paymentstatus = 'Partially Refunded' WHERE orderid = $1`, [orderid, want / 100]);
+        await record(conn, orderid, o.orderstatus, opts.note ?? `Refunded ${(want / 100).toFixed(2)} to the gift card`, opts.by);
+        result = { refunded: want / 100, full: false };
+        return;
+      }
+      await conn.query(`UPDATE payments SET paymentstatus = 'Refunded', refunded_amount = $2 WHERE orderid = $1`, [orderid, giftLeft]);
       await conn.query(`UPDATE orders SET orderstatus = 'Refunded' WHERE orderid = $1`, [orderid]);
       const back = await restoreGiftCard(conn, orderid);
+      if (o.coupon_code) await releaseCoupon(conn, o.userid, o.coupon_code);
       await restoreOrderCredit(conn, orderid);
       await restoreOrderLoyalty(conn, orderid);
       if (opts.restock) await restoreStockForOrder(conn, orderid);
@@ -721,12 +821,12 @@ export const refundOrder = async (
       result = { refunded: back, full: true };
       return;
     }
-    const remaining = toCents(o.paid_amount) - toCents(o.refunded_amount);
+    const remaining = totalPaidCents(o) - toCents(o.refunded_amount);
     const want = opts.amount === undefined ? remaining : toCents(opts.amount);
     if (want <= 0 || want > remaining) {
       throw new CheckoutError('INVALID_STATE', `Refund must be between 0.01 and ${(remaining / 100).toFixed(2)}`);
     }
-    if (o.paymentmethod === 'Card') await refundCardPayment(conn, o, want);
+    if (o.paymentmethod === 'Card') await refundOrderPayment(conn, o, want);
 
     const full = want === remaining;
     await conn.query(
@@ -734,6 +834,7 @@ export const refundOrder = async (
       [orderid, want / 100, full ? 'Refunded' : 'Partially Refunded']);
     if (full) {
       await conn.query(`UPDATE orders SET orderstatus = 'Refunded' WHERE orderid = $1`, [orderid]);
+      if (o.coupon_code) await releaseCoupon(conn, o.userid, o.coupon_code);
       await restoreGiftCard(conn, orderid);
       await restoreOrderCredit(conn, orderid);
       await restoreOrderLoyalty(conn, orderid);
@@ -757,19 +858,49 @@ export const syncRefundFromStripe = async (intentId: string, amountRefundedMinor
   let notified: number | null = null;
   let refundedBase = 0;
   await withTransaction(async conn => {
-    const row = (await conn.query(`SELECT orderid FROM payments WHERE paymentgateway_id = $1`, [intentId])).rows[0];
+    let row = (await conn.query(`SELECT orderid FROM payments WHERE paymentgateway_id = $1`, [intentId])).rows[0];
+    let balanceIntent = false;
+    if (!row) {
+      // A pre-order balance is a second PaymentIntent, remembered on the order rather than in payments.
+      row = (await conn.query(`SELECT orderid FROM orders WHERE balance_payment_intent = $1`, [intentId])).rows[0];
+      balanceIntent = true;
+    }
     if (!row) return;
     const o = await lockOrder(conn, row.orderid);
-    // Stripe reports in the currency charged; bring it back to the store's currency by the share of the charge refunded.
-    const chargedMinor = o.charge_minor === null || o.charge_minor === undefined ? null : Number(o.charge_minor);
-    const full = chargedMinor === null ? amountRefundedMinor >= toCents(o.paid_amount) : amountRefundedMinor >= chargedMinor;
-    const amountRefundedCents = chargedMinor === null ? amountRefundedMinor : full ? toCents(o.paid_amount) : Math.round((toCents(o.paid_amount) * amountRefundedMinor) / chargedMinor);
-    if (toCents(o.refunded_amount) >= amountRefundedCents) return;
+    const balancePaidBase = toCents(o.balance_paid_amount ?? 0);
+    const balanceRefundedBase = toCents(o.balance_refunded_amount ?? 0);
+    const previousTotalRefunded = toCents(o.refunded_amount);
+    const mainRefundedBase = Math.max(0, previousTotalRefunded - balanceRefundedBase);
+    let newBalanceRefundedBase = balanceRefundedBase;
+    let newMainRefundedBase = mainRefundedBase;
+    let newMainChargeRefundedMinor = Number(o.refunded_charge_minor ?? 0);
+
+    if (balanceIntent) {
+      const capped = Math.min(amountRefundedMinor, balancePaidBase);
+      if (capped <= balanceRefundedBase) return;
+      newBalanceRefundedBase = capped;
+      await conn.query(`UPDATE orders SET balance_refunded_amount = $2 WHERE orderid = $1`, [row.orderid, capped / 100]);
+    } else {
+      // Stripe reports in the currency charged; bring it back to the store's currency by the share of the charge refunded.
+      const chargedMinor = o.charge_minor === null || o.charge_minor === undefined ? null : Number(o.charge_minor);
+      const mainPaidBase = toCents(o.paid_amount);
+      const mainRefunded = chargedMinor === null
+        ? Math.min(amountRefundedMinor, mainPaidBase)
+        : amountRefundedMinor >= chargedMinor ? mainPaidBase : Math.round((mainPaidBase * amountRefundedMinor) / chargedMinor);
+      if (mainRefunded <= mainRefundedBase) return;
+      newMainRefundedBase = mainRefunded;
+      if (amountRefundedMinor > newMainChargeRefundedMinor) newMainChargeRefundedMinor = amountRefundedMinor;
+    }
+
+    const totalPaidBase = totalPaidCents(o);
+    const newTotalRefundedBase = newBalanceRefundedBase + newMainRefundedBase;
+    const full = totalPaidBase > 0 && newTotalRefundedBase >= totalPaidBase;
     await conn.query(
-      `UPDATE payments SET refunded_amount = $2, refunded_charge_minor = GREATEST(refunded_charge_minor, $4), paymentstatus = $3 WHERE orderid = $1`,
-      [row.orderid, amountRefundedCents / 100, full ? 'Refunded' : 'Partially Refunded', amountRefundedMinor]);
+      `UPDATE payments SET refunded_amount = $2, refunded_charge_minor = GREATEST(COALESCE(refunded_charge_minor, 0), $4), paymentstatus = $3 WHERE orderid = $1`,
+      [row.orderid, newTotalRefundedBase / 100, full ? 'Refunded' : 'Partially Refunded', newMainChargeRefundedMinor]);
     if (full && !['Cancelled', 'Refunded'].includes(o.orderstatus)) {
       await conn.query(`UPDATE orders SET orderstatus = 'Refunded' WHERE orderid = $1`, [row.orderid]);
+      if (o.coupon_code) await releaseCoupon(conn, o.userid, o.coupon_code);
       await restoreGiftCard(conn, row.orderid);
       await restoreOrderCredit(conn, row.orderid);
       await restoreOrderLoyalty(conn, row.orderid);
@@ -777,9 +908,9 @@ export const syncRefundFromStripe = async (intentId: string, amountRefundedMinor
       await record(conn, row.orderid, 'Refunded', 'Refunded via Stripe');
     }
     notified = row.orderid;
-    refundedBase = amountRefundedCents / 100;
+    refundedBase = (newTotalRefundedBase - previousTotalRefunded) / 100;
   });
-  if (notified) notifyOrder('refund_issued', notified, { refunded: refundedBase });
+  if (notified && refundedBase > 0) notifyOrder('refund_issued', notified, { refunded: refundedBase });
 };
 
 // ---------------------------------------------------------------- returns

@@ -1,5 +1,5 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client, withTransaction } from '../data/DB';
 import { CheckoutError, toHttp } from '../lib/errors';
 import { getConfig } from '../lib/config';
@@ -79,6 +79,9 @@ router.patch('/settlements/:id/status', checkSchema({
           throw new CheckoutError('INVALID_STATE', `These sellers have not finished Stripe setup: ${notReady.map(s => s.company_name).join(', ')}. Pay the run manually instead.`);
         }
       }
+      // Lock the seller rows so a manual payout cannot slip in between the balance check and the insert.
+      const sellerIds = [...new Set(sellers.map(s => Number(s.seller_id)))].sort((a, b) => a - b);
+      if (sellerIds.length) await conn.query(`SELECT seller_id FROM sellers WHERE seller_id = ANY($1) ORDER BY seller_id FOR UPDATE`, [sellerIds]);
       // Check every balance before moving money, so a run is never half paid.
       for (const s of sellers) {
         const amount = Number(s.amount);

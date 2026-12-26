@@ -39,14 +39,14 @@ export default function SellerReports() {
           <div className="grid gap-4 lg:grid-cols-2">
             <Card title="By day">
               {data.byDay.length === 0 ? <Empty>No sales in this period.</Empty> : (
-                <table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-1">Day</th><th>Orders</th><th>Items</th><th className="text-right">Sales</th></tr></thead>
-                  <tbody className="divide-y divide-gray-100">{data.byDay.map((d: any) => <tr key={d.day}><td className="py-1">{String(d.day).slice(0, 10)}</td><td>{d.orders}</td><td>{d.units}</td><td className="text-right">{money(d.gross)}</td></tr>)}</tbody></table>
+                <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-1">Day</th><th>Orders</th><th>Items</th><th className="text-right">Sales</th></tr></thead>
+                  <tbody className="divide-y divide-gray-100">{data.byDay.map((d: any) => <tr key={d.day}><td className="py-1">{String(d.day).slice(0, 10)}</td><td>{d.orders}</td><td>{d.units}</td><td className="text-right">{money(d.gross)}</td></tr>)}</tbody></table></div>
               )}
             </Card>
             <Card title="Top products">
               {data.byProduct.length === 0 ? <Empty>No sales in this period.</Empty> : (
-                <table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-1">Product</th><th>Items</th><th className="text-right">Sales</th></tr></thead>
-                  <tbody className="divide-y divide-gray-100">{data.byProduct.map((p: any) => <tr key={p.productid}><td className="max-w-[16rem] truncate py-1">{p.title}</td><td>{p.units}</td><td className="text-right">{money(p.gross)}</td></tr>)}</tbody></table>
+                <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-1">Product</th><th>Items</th><th className="text-right">Sales</th></tr></thead>
+                  <tbody className="divide-y divide-gray-100">{data.byProduct.map((p: any) => <tr key={p.productid}><td className="max-w-[16rem] truncate py-1">{p.title}</td><td>{p.units}</td><td className="text-right">{money(p.gross)}</td></tr>)}</tbody></table></div>
               )}
             </Card>
           </div>

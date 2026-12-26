@@ -18,10 +18,16 @@ export class CheckoutError extends Error {
 }
 
 /** Maps a thrown error to an HTTP response body; unknown errors become 500s. */
+/** The AI provider is not set up, refused us, or answered with nothing. The shopper sees a plain message; the operator has the detail in the log. */
+export class AiError extends Error {
+  constructor(public status: 502 | 503, message: string, public code?: string) { super(message); }
+}
+
 export const toHttp = (err: unknown): { status: number; body: { error: string; code?: string; details?: unknown } } => {
   if (err instanceof CheckoutError) {
     return { status: err.status, body: { error: err.message, code: err.code, details: err.details } };
   }
+  if (err instanceof AiError) return { status: err.status, body: { error: err.message, ...(err.code ? { code: err.code } : {}) } };
   // The card provider rejecting our key or being unreachable is a configuration/outage problem, not a bug in the request:
   // still logged for the operator, but answered as "unavailable" so the page can offer another way to pay.
   const stripeType = (err as { type?: string } | null)?.type;

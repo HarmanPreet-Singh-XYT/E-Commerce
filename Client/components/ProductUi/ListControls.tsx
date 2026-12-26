@@ -2,9 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 export type SortKey = 'featured' | 'price-asc' | 'price-desc' | 'rating' | 'newest';
 export const PAGE_SIZE = 12;
-export type ListView = 'grid' | 'list';
-export type Density = 'comfortable' | 'compact';
-export type PageMode = 'pages' | 'more';
 
 type Sortable = { productid: number; discount: string; stars?: number; stock?: number; brand?: string | null };
 
@@ -41,42 +38,24 @@ const readUrl = () => {
   };
 };
 
-const VIEW_KEY = 'product_view';
-
-/** Sorts a list and slices it into pages. The sort, filters and page live in the address, so a filtered list can be shared or bookmarked. Layout choices are remembered in the browser. */
+/** Sorts a list and slices it into pages. The sort, filters and page live in the address, so a filtered list can be shared or bookmarked. */
 export function useProductList<T extends Sortable>(products: T[]) {
   const [sort, setSort] = useState<SortKey>('featured');
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [page, setPage] = useState(1);
   const [ready, setReady] = useState(false);
-  const [view, setView] = useState<ListView>('grid');
-  const [density, setDensity] = useState<Density>('comfortable');
-  const [mode, setMode] = useState<PageMode>('pages');
-  const [loaded, setLoaded] = useState(PAGE_SIZE);
   useEffect(() => { const u = readUrl(); setSort(u.sort); setFilters(u.filters); setPage(u.page); setReady(true); }, []);
-  // Layout preferences are presentation only, so they live in the browser rather than the URL.
-  useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(VIEW_KEY) || '{}');
-      if (saved.view === 'grid' || saved.view === 'list') setView(saved.view);
-      if (saved.density === 'comfortable' || saved.density === 'compact') setDensity(saved.density);
-      if (saved.mode === 'pages' || saved.mode === 'more') setMode(saved.mode);
-    } catch { /* private mode or corrupt value */ }
-  }, []);
-  useEffect(() => {
-    try { localStorage.setItem(VIEW_KEY, JSON.stringify({ view, density, mode })); } catch { /* ignore */ }
-  }, [view, density, mode]);
   const sorted = useMemo(() => products.filter(p => passes(p, filters)).sort(SORTS[sort]), [products, sort, filters]);
   const pages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const first = useRef(true);
-  // Changing the sort, the filters or (once loaded) the list starts again at page 1. The first load keeps the page from the address.
+  // Changing the sort or the filters starts again at page 1. The first load keeps the page from the address.
   const sig = JSON.stringify([sort, filters]);
   const last = useRef<{ sig: string; len: number } | null>(null);
   useEffect(() => {
     if (!ready) return;
     const prev = last.current;
     last.current = { sig, len: products.length };
-    if (prev && (prev.sig !== sig || (prev.len !== products.length && prev.len !== 0))) { setPage(1); setLoaded(PAGE_SIZE); }
+    if (prev && (prev.sig !== sig || (prev.len !== products.length && prev.len !== 0))) setPage(1);
   }, [ready, sig, products.length]);
   const current = Math.min(page, pages);
   useEffect(() => {
@@ -89,15 +68,12 @@ export function useProductList<T extends Sortable>(products: T[]) {
     const next = `${window.location.pathname}${q.toString() ? `?${q}` : ''}${window.location.hash}`;
     if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) window.history.replaceState(null, '', next);
   }, [ready, products.length, sort, filters, current]);
-  const visible = mode === 'more'
-    ? sorted.slice(0, Math.max(PAGE_SIZE, loaded))
-    : sorted.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  const visible = sorted.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
   const goTo = (p: number) => {
     setPage(p);
     if (!first.current) document.getElementById('product-list-top')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     first.current = false;
   };
-  const loadMore = () => setLoaded(l => Math.min(sorted.length, l + PAGE_SIZE));
   const brands = useMemo(() => [...new Set(products.map(p => p.brand).filter((b): b is string => !!b))].sort(), [products]);
   // How many products each choice would leave, given every OTHER active filter (so a count never contradicts the list).
   const facets = useMemo<Facets>(() => {
@@ -110,32 +86,16 @@ export function useProductList<T extends Sortable>(products: T[]) {
       brands: brandCounts,
     };
   }, [products, filters, brands]);
-  return {
-    visible, brands, facets, total: sorted.length, all: products.length, sort, setSort, filters, setFilters, page: current, pages, goTo,
-    view, setView, density, setDensity, mode, setMode, hasMore: loaded < sorted.length, loadMore,
-  };
+  return { visible, brands, facets, total: sorted.length, all: products.length, sort, setSort, filters, setFilters, page: current, pages, goTo };
 }
 
-const Segmented = ({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void }) => (
-  <div role="group" aria-label={label} className="inline-flex overflow-hidden rounded-md border border-gray-300 text-xs">
-    {options.map(o => (
-      <button key={o.value} type="button" aria-pressed={value === o.value} onClick={() => onChange(o.value)}
-        className={`px-2.5 py-1.5 font-medium transition-colors ${value === o.value ? 'bg-primary-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800'}`}>{o.label}</button>
-    ))}
-  </div>
-);
-
-export const ListToolbar = ({ total, sort, setSort, filters, setFilters, all, brands = [], facets, view, setView, density, setDensity, mode, setMode }: {
+export const ListToolbar = ({ total, sort, setSort, filters, setFilters, all, brands = [], facets }: {
   total: number; sort: SortKey; setSort: (s: SortKey) => void; filters?: Filters; setFilters?: (f: Filters) => void; all?: number; brands?: string[]; facets?: Facets;
-  view?: ListView; setView?: (v: ListView) => void; density?: Density; setDensity?: (d: Density) => void; mode?: PageMode; setMode?: (m: PageMode) => void;
 }) => (
   <div id="product-list-top" className="border-b pb-2">
    <div className="flex flex-wrap items-center justify-between gap-3">
     <h1 className="font-semibold text-lg tracking-wide">Products <span className="text-sm font-normal text-gray-500">({total})</span></h1>
     <div className="flex flex-wrap items-center gap-3">
-      {setView && view && <Segmented label="Layout" value={view} onChange={v => setView(v as ListView)} options={[{ value: 'grid', label: 'Grid' }, { value: 'list', label: 'List' }]} />}
-      {setDensity && density && view !== 'list' && <Segmented label="Density" value={density} onChange={d => setDensity(d as Density)} options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }]} />}
-      {setMode && mode && <Segmented label="Pagination" value={mode} onChange={m => setMode(m as PageMode)} options={[{ value: 'pages', label: 'Pages' }, { value: 'more', label: 'Load more' }]} />}
       {total > 1 && (
         <label className="flex items-center gap-2 text-sm text-gray-600">
           Sort by
@@ -204,13 +164,3 @@ export const Pager = ({ page, pages, goTo }: { page: number; pages: number; goTo
     </nav>
   );
 };
-
-/** "Load more" for the ever-scrolling layout. Pagination stays available because it is what search engines can crawl. */
-export const LoadMore = ({ hasMore, loaded, total, onMore }: { hasMore: boolean; loaded: number; total: number; onMore: () => void }) => (
-  <div className="mt-8 text-center text-sm text-gray-600">
-    {hasMore ? <>
-      <button onClick={onMore} className="rounded-lg border border-primary-600 px-6 py-2 font-medium text-primary-700 hover:bg-primary-50">Load more products</button>
-      <p className="mt-2 text-xs text-gray-500">Showing {loaded} of {total}</p>
-    </> : total > 0 ? <p className="text-gray-500">You have seen all {total} product{total === 1 ? '' : 's'}.</p> : null}
-  </div>
-);

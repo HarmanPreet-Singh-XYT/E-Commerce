@@ -1,6 +1,7 @@
 "use client"
 import React, { useEffect, useState } from 'react';
 import { topCat } from '@/app/data';
+import Link from 'next/link';
 import categoryCountsHandler from '@/app/api/categoryCounts';
 
 // "/sub-category/fashion/dress-&-frock" -> "FASHION|Dress & Frock", the same shape the server groups by.
@@ -32,7 +33,7 @@ const Trends = () => {
                         </div>
                             <div className='ml-4'>
                                 <p className='text-[14px] font-bold text-gray-800 tracking-[1px]'>{Cat.name}</p>
-                                <a href={Cat.showLink} className='text-[14px] font-semibold tracking-[0.5px] text-primary-700'>Show All</a>
+                                <Link href={Cat.showLink} className='text-[14px] font-semibold tracking-[0.5px] text-primary-700'>Show All</Link>
                             </div>
                         </div>
                     <div className='h-[60%] mr-5'>

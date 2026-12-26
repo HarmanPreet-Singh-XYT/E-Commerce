@@ -34,7 +34,8 @@ router.post('/user/signup/:promotional',botGuard,signUpSchema, async (req: Reque
     if(!result.isEmpty()){
         return res.status(400).json({ message: 'Validation error', fields: [...new Set(result.array().map(e => (e as any).path))] });
     }
-    const {promotional, userName, email, password, mobile_number, dob, referralCode} = matchedData(req);
+    const {promotional, userName, email: rawEmail, password, mobile_number, dob, referralCode} = matchedData(req);
+    const email = String(rawEmail).trim().toLowerCase();
     const dbPromotional = promotional != 'false';
     const creationIP = clientIp(req);
     // The same answer whether or not the email/phone is already registered: this endpoint must not reveal who has an account.
@@ -44,7 +45,7 @@ router.post('/user/signup/:promotional',botGuard,signUpSchema, async (req: Reque
     try {
         // Hash first so a new and an existing address take the same time.
         const hash = await bcrypt.hash(password, saltRounds);
-        const existing = await client.query(`SELECT email, username FROM "${userTable}" WHERE email = $1 OR mobile_number = $2 LIMIT 1`, [email, mobile_number]);
+        const existing = await client.query(`SELECT email, username FROM "${userTable}" WHERE lower(email) = lower($1) OR mobile_number = $2 LIMIT 1`, [email, mobile_number]);
         if (existing.rows[0]) {
             void sendSignupAttempt(existing.rows[0].email, existing.rows[0].username).catch(err => console.error('signup notice failed', err));
             return accepted();
@@ -83,7 +84,7 @@ router.post('/user/signin/:remember',signInSchema, async (req: Request, res: Res
         try {
             // Check if the email exists
             const query = `
-                SELECT * FROM "${userTable}" WHERE email = $1;
+                SELECT * FROM "${userTable}" WHERE lower(email) = lower($1);
             `;
             const values = [email];
             const result = await client.query(query, values);
@@ -214,7 +215,7 @@ router.post('/auth/google/complete', googleCompleteSchema, async (req: Request, 
                 await client.query(
                     `INSERT INTO "${userTable}" (userID, userName, email, password, mobile_number, dob, creation_ip, role, update_ip, promotional, email_verified_at)
                      VALUES ($1, $2, $3, $4, $5, $6, $7, 'customer', $7, $8, now())`,
-                    [userID, name, proof.email, hash, mobile_number, dob, clientIp(req), promotional === true || promotional === 'true']);
+                    [userID, name, proof.email.trim().toLowerCase(), hash, mobile_number, dob, clientIp(req), promotional === true || promotional === 'true']);
                 break;
             } catch (err: any) {
                 if (err.code === '23505' && String(err.constraint ?? '').includes('pkey') && attempt < 4) { userID = randomInt(1, 2147483647); continue; }

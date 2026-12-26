@@ -1,4 +1,4 @@
-import { checkSchema } from "express-validator";
+import { checkSchema } from "../lib/expressValidator";
 import { PHONE_RE } from "./addressRules";
 
 
@@ -7,7 +7,6 @@ const contactSchema = checkSchema({
     email: {
         in: ['body'],
         isLength: { options: { min: 5,max:128 } },
-        escape:true,
         isEmail:{bail:true},
         matches: { options: /[@]/ },
         notEmpty:true,
@@ -31,7 +30,6 @@ const contactSchema = checkSchema({
         isString: true,
         notEmpty: true,
         isLength:{options:{min:0,max:1500}},
-        escape:true,
         errorMessage: 'Message must be a non-empty string'
     }
 });

@@ -2,8 +2,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { adminDeleteMessage, adminMessages, adminSetMessageHandled } from '@/app/api/admin';
 import { Badge, Button, Card, Empty, Notice, Pager, inputCls, run, when } from '@/components/Admin/ui';
+import { useStaffRole } from '@/components/Admin/useStaffRole';
 
 export default function AdminMessages() {
+  const support = useStaffRole() === 'support';
   const [status, setStatus] = useState('open');
   const [page, setPage] = useState(1);
   const [data, setData] = useState<any>(null);
@@ -31,7 +33,7 @@ export default function AdminMessages() {
                   <div className="text-gray-600"><a className="text-primary-700 hover:underline" href={`mailto:${m.email}`}>{m.email}</a> &middot; {m.phone} &middot; prefers {m.method}</div>
                   <p className="whitespace-pre-wrap border-l-2 border-gray-200 pl-3 text-gray-900">{m.message}</p>
                 </div>
-                <div className="flex gap-2"><Button variant="ghost" onClick={async () => { if (await run(setMsg, () => adminSetMessageHandled(m.queryid, !m.handled_at), m.handled_at ? 'Reopened' : 'Marked handled')) load(); }}>{m.handled_at ? 'Reopen' : 'Mark handled'}</Button><Button variant="danger" onClick={async () => { if (confirm('Delete this message for good?') && await run(setMsg, () => adminDeleteMessage(m.queryid), 'Message deleted')) load(); }}>Delete</Button></div>
+                <div className="flex gap-2"><Button variant="ghost" onClick={async () => { if (await run(setMsg, () => adminSetMessageHandled(m.queryid, !m.handled_at), m.handled_at ? 'Reopened' : 'Marked handled')) load(); }}>{m.handled_at ? 'Reopen' : 'Mark handled'}</Button>{!support && <Button variant="danger" onClick={async () => { if (confirm('Delete this message for good?') && await run(setMsg, () => adminDeleteMessage(m.queryid), 'Message deleted')) load(); }}>Delete</Button>}</div>
               </div>
             </Card>
           ))}

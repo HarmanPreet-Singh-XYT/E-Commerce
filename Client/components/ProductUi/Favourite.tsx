@@ -1,4 +1,5 @@
 import ShareWishlist from './ShareWishlist';
+import Link from 'next/link';
 import { imgProps } from '@/Helpers/images';
 import { money } from '@/components/Admin/format';
 import { Dialog, DialogPanel, DialogTitle, Transition, TransitionChild } from '@headlessui/react'
@@ -100,7 +101,7 @@ export default function Favourite() {
                                   <div>
                                     <div className="flex justify-between text-base font-medium text-gray-900">
                                       <h3>
-                                        <a href={`/product/${product.productID}`}>{product.productName}</a>
+                                        <Link href={`/product/${product.productID}`}>{product.productName}</Link>
                                       </h3>
                                       <p className="ml-4">{money(product.productPrice)}</p>
                                     </div>

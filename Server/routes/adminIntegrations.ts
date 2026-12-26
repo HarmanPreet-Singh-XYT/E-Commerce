@@ -1,9 +1,9 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client } from '../data/DB';
 import { toHttp } from '../lib/errors';
 import { ALL_SCOPES, createApiKey } from '../lib/apiKeys';
-import { createEndpoint, dispatchDue, enqueue, isDeliverableUrl, WEBHOOK_EVENTS } from '../lib/webhooks';
+import { createEndpoint, dispatchDue, enqueueForEndpoint, isDeliverableUrl, WEBHOOK_EVENTS } from '../lib/webhooks';
 
 /** API keys and webhook endpoints. Mounted inside the admin router. */
 const router = express.Router();
@@ -145,8 +145,10 @@ router.post('/webhook-endpoints/:id/test', checkSchema({ id }), async (req: Requ
   try {
     const ep = (await client.query(`SELECT endpointid, events FROM webhook_endpoints WHERE endpointid = $1`, [endpointid])).rows[0];
     if (!ep) return res.status(404).json({ error: 'Endpoint not found' });
-    const event = (ep.events === '*' ? 'order.created' : ep.events.split(',')[0].trim()) as never;
-    await enqueue(client, event, { test: true, message: 'This is a test event from your store.' });
+    const subscribed = ep.events === '*' ? [] : String(ep.events).split(',').map(e => e.trim()).filter(Boolean);
+    const event = (subscribed[0] ?? 'order.created') as never;
+    // Only this endpoint receives the test, not every endpoint that happens to want the same event.
+    await enqueueForEndpoint(client, endpointid, event, { test: true, message: 'This is a test event from your store.' });
     // Send immediately rather than waiting for housekeeping.
     const result = await dispatchDue(10);
     res.json({ queued: true, ...result });

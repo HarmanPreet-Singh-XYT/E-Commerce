@@ -16,9 +16,10 @@ import AnnouncementBar from '../AnnouncementBar'
 import { CompareBar, CompareProvider } from '../Compare/CompareContext'
 import { CurrencyBoundary, CurrencyInit } from '../CurrencyProvider'
 interface ParentComponentProps {
-  Component: React.ComponentType;
+  Component?: React.ComponentType;
+  children?: React.ReactNode;
 }
-const Common: React.FC<ParentComponentProps> = ({Component}) => {
+const Common: React.FC<ParentComponentProps> = ({Component, children}) => {
   return (
     <Provider store={store}>
       <div className='overflow-x-hidden w-full min-h-screen flex flex-col items-center'>
@@ -37,7 +38,7 @@ const Common: React.FC<ParentComponentProps> = ({Component}) => {
                 </header>
                 {/* The nav stays outside <main> so the skip link actually skips it. */}
                 <main id='main-content' className='w-full flex-1 flex flex-col items-center'>
-                  <CurrencyBoundary><Component/></CurrencyBoundary>
+                  <CurrencyBoundary>{Component ? <Component/> : children}</CurrencyBoundary>
                 </main>
               </ToastProvider>
               <CompareBar/>

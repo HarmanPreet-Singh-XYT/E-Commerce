@@ -1,5 +1,5 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client } from '../data/DB';
 import { toHttp } from '../lib/errors';
 import { requireApiKey } from '../middleware/apiKeyAuth';
@@ -28,7 +28,7 @@ const page = (req: Request) => ({
 });
 
 // What a key can do, so an integration can discover its limits.
-router.get('/v1/me', requireApiKey('orders:read'), (req: Request, res: Response) => {
+router.get('/v1/me', requireApiKey(null), (req: Request, res: Response) => {
   res.json({ scopes: (req as Request & { apiScopes?: string }).apiScopes?.split(/\s+/).filter(Boolean) ?? [], api: 'v1' });
 });
 
@@ -142,14 +142,23 @@ router.get('/v1/inventory', requireApiKey('inventory:read'), pageSchema, async (
 // Lets an integration set stock (e.g. after its own warehouse count).
 router.put('/v1/inventory/:productid', requireApiKey('inventory:write'), checkSchema({
   productid: { in: ['params' as const], isInt: { options: { min: 1 } }, toInt: true as const },
-  stock: { in: ['body'], isInt: { options: { min: 0 } }, toInt: true },
+  stock: { in: ['body'], isInt: { options: { min: 0, max: 1_000_000 } }, toInt: true },
 }), async (req: Request, res: Response) => {
   if (!ok(req)) return res.status(400).json({ error: 'Validation error' });
   const d = matchedData(req);
   try {
-    // Same guard the checkout uses: the count never goes below zero.
-    const r = await client.query(`UPDATE products SET stock = $2 WHERE productid = $1 AND archived_at IS NULL RETURNING stock`, [d.productid, d.stock]);
+    // Same guard the checkout uses: the count never goes below zero. The default location
+    // (and only it) mirrors the aggregate so the warehouse view stays in step.
+    const r = await client.query(
+      `UPDATE products SET stock = $2 WHERE productid = $1 AND archived_at IS NULL RETURNING stock, track_inventory`, [d.productid, d.stock]);
     if (!r.rows[0]) return res.status(404).json({ error: 'Product not found' });
+    if (r.rows[0].track_inventory) {
+      await client.query(`UPDATE inventory_levels SET stock = 0 WHERE productid = $1`, [d.productid]);
+      await client.query(
+        `INSERT INTO inventory_levels (productid, locationid, stock)
+         SELECT $1, locationid, $2 FROM locations WHERE is_default
+         ON CONFLICT (productid, locationid) DO UPDATE SET stock = EXCLUDED.stock`, [d.productid, d.stock]);
+    }
     emit('inventory.updated', { productid: d.productid, stock: r.rows[0].stock });
     res.json({ productid: d.productid, stock: r.rows[0].stock });
   } catch (err) { fail(res, err); }

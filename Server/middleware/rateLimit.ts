@@ -63,7 +63,7 @@ const keyedLimiter = (points: number, durationSec: number, keyOf: (req: Request)
 };
 export { keyedLimiter };
 
-const emailOf = (req: Request) => (typeof req.body?.email === 'string' ? req.body.email : undefined);
+const emailOf = (req: Request) => (typeof req.body?.email === 'string' ? req.body.email.trim() : undefined);
 /**
  * Sign-in attempts: 10 per account AND address per 15 minutes (so a stranger cannot lock someone else out from their own
  * connection), plus a much higher per-account ceiling that still stops a guessing run spread over many addresses.
@@ -75,5 +75,5 @@ export const signinLimiter = (req: Request, res: Response, next: NextFunction) =
 export const otpSendLimiter = keyedLimiter(5, 60 * 60, emailOf, 'Too many attempts. Please try again later.');
 /** 20 coupon checks per customer per 10 minutes (stops code guessing). */
 export const couponLimiter = keyedLimiter(20, 10 * 60, req => (req.userId ? `coupon:${req.userId}` : undefined), 'Too many coupon attempts. Please try again later.');
-/** 5 contact-form messages per sender address per hour. */
-export const contactLimiter = keyedLimiter(5, 60 * 60, emailOf, 'Too many messages. Please try again later.');
+/** 5 contact-form messages per sender address per hour (keyed on the caller, not a field they can change). */
+export const contactLimiter = keyedLimiter(5, 60 * 60, req => `contact:${clientIp(req)}`, 'Too many messages. Please try again later.');

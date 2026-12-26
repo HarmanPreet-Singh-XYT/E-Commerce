@@ -14,15 +14,25 @@ export default function SellerBoosts() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const [r, p] = await Promise.all([sellerBoosts(), sellerProducts({})]);
+    const r = await sellerBoosts();
     if (r.status === 200) setData(r.data); else setMsg({ kind: 'error', text: r.error ?? 'Could not load boosts' });
-    if (p.status === 200) setProducts(p.data.products ?? []);
+    // The boost picker needs every product, not just the first page of 20.
+    const all: any[] = [];
+    for (let page = 1; page <= 50; page++) {
+      const p = await sellerProducts({ page });
+      if (p.status !== 200) { if (page === 1) setMsg({ kind: 'error', text: p.error ?? 'Could not load your products' }); break; }
+      const list = p.data.products ?? [];
+      all.push(...list);
+      if (list.length < 20 || all.length >= Number(p.data.total ?? all.length)) break;
+    }
+    setProducts(all);
   }, []);
   useEffect(() => { load(); }, [load]);
 
   const total = Number(f.daily_rate) * Number(f.days);
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!confirm(`Start this boost for ${money(total)}? The cost is taken from your available earnings and is not refunded if you stop it early.`)) return;
     setBusy(true);
     if (await run(setMsg, () => sellerCreateBoost({ productid: Number(f.productid), daily_rate: Number(f.daily_rate), days: Number(f.days) }), `Boost started. ${money(total)} was taken from your available earnings.`)) {
       setF({ ...f, productid: '' });

@@ -4,8 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import GuestForm from '@/components/Checkout/GuestForm';
 import { clearGuestCart, loadGuestCart, toApiItems, type GuestCartLine } from '@/Helpers/guestCart';
-
-const money = (n: number) => `$${n.toFixed(2)}`;
+import { money } from '@/components/Admin/format';
 
 export default function GuestCartCheckout() {
   const router = useRouter();
@@ -41,8 +40,7 @@ export default function GuestCartCheckout() {
               <li key={l.cartItemID} className="flex justify-between gap-3 py-2">
                 <span>{l.productName} <span className="text-gray-500">&times; {l.quantity}</span>
                   {(l.productColor !== 'Default' || l.productSize !== 'Default') && <span className="block text-xs text-gray-500">{[l.productColor, l.productSize].filter(x => x && x !== 'Default').join(' / ')}</span>}</span>
-                <span>{money(l.productPrice * l.quantity)}</span>
-              </li>
+                <span>{money(l.productPrice * l.quantity)}</span>              </li>
             ))}
           </ul>
           <p className="mt-3 flex justify-between border-t pt-3 font-semibold"><span>Subtotal</span><span>{money(subtotal)}</span></p>

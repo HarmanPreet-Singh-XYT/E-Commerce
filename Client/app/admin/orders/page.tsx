@@ -24,6 +24,8 @@ export default function AdminOrders() {
     if (r.status === 200) { setData(r.data); setError(null); } else setError(r.error ?? `Request failed (${r.status})`);
   }, [page, status, query]);
   useEffect(() => { load(); }, [load]);
+  // A bell link or a typed URL can change the query while this page stays mounted.
+  useEffect(() => { setStatus(STATUSES.includes(asked) ? asked : ''); setPage(1); if (initial) { setQ(initial); setQuery(initial); } }, [asked, initial]);
 
   return (
     <div className="space-y-4">

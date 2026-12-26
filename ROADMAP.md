@@ -5,7 +5,7 @@ Status after Phase 5. Phases 1–5 are implemented; this file tracks what is del
 ## Phase 3 — remaining
 
 - ~~Scheduled settlement runs~~ **Done**: `SETTLEMENT_SCHEDULE_DAYS` / admin setting creates a draft run every N days; 0 keeps it manual.
-- ~~Seller `ai_studio`~~ **Done**: seller AI copy helper, gated on `OPENAI_API_KEY`, alongside admin AI Studio and a storefront assistant widget.
+- ~~Seller `ai_studio`~~ **Done**: seller AI copy helper, gated on an AI key (OpenAI, Anthropic or Gemini), alongside admin AI Studio and a storefront assistant widget. The storefront assistant uses read-only tools: catalogue search for everyone, plus the signed-in shopper's own cart and orders.
 - ~~Onboarding uploads~~ **Done**: images up to 5 MB and PDFs up to 10 MB; PDFs are served as attachments and validated by their bytes.
 - **Subscription tax** is opt-in via `STRIPE_AUTOMATIC_TAX=on` and requires Stripe Tax registrations/address collection. It is off by default.
 

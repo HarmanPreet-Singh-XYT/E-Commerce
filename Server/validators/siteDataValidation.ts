@@ -1,4 +1,4 @@
-import { checkSchema } from 'express-validator';
+import { checkSchema } from '../lib/expressValidator';
 const categorySchema = checkSchema({
     category: {
         in: ['params'],
@@ -71,8 +71,7 @@ const getCategorySchema = checkSchema({
         notEmpty: true,
         toUpperCase:true,
         isLength:{options:{min:3,max:50}},
-        errorMessage: 'Category Name must be a non-empty string',
-        escape:true
+        errorMessage: 'Category Name must be a non-empty string'
     }
 });
 const getProductNameSchema = checkSchema({
@@ -81,8 +80,7 @@ const getProductNameSchema = checkSchema({
         isString: true,
         notEmpty: true,
         isLength:{options:{min:1,max:200}},
-        errorMessage: 'Product Name must be a non-empty string',
-        escape:true
+        errorMessage: 'Product Name must be a non-empty string'
     }
 });
 const ProductFilterSchema = checkSchema({
@@ -91,8 +89,7 @@ const ProductFilterSchema = checkSchema({
         isString: true,
         notEmpty: true,
         isLength:{options:{min:3,max:200}},
-        errorMessage: 'Product Name must be a non-empty string',
-        escape:true
+        errorMessage: 'Product Name must be a non-empty string'
     },
     minPrice: {
         in: ['params'],
@@ -135,8 +132,7 @@ const MainSubCategorySchema = checkSchema({
         notEmpty: true,
         isLength:{options:{min:3,max:50}},
         toUpperCase:true,
-        errorMessage: 'Main Category must be a non-empty string',
-        escape:true
+        errorMessage: 'Main Category must be a non-empty string'
     },
     subCategory: {
         in: ['params'],

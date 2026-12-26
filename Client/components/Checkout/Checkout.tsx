@@ -6,7 +6,7 @@ import { countryNames } from '@/Helpers/countries';
 import React,{useLayoutEffect,useState,useRef, useEffect} from 'react'
 import userData from '@/controllers/userData';
 import useAuth from '@/controllers/Authentication';
-import { useParams } from 'next/navigation'
+import { useParams, usePathname } from 'next/navigation'
 import { useApp } from '@/Helpers/AccountDialog';
 import Loading from '../Loading';
 import { useRouter } from 'next/navigation';
@@ -69,7 +69,10 @@ const Checkout = () => {
     const {appState} = useApp();
     const loggedIn = appState.loggedIn;
     const [paymentCharge, setPaymentCharge] = useState(0);
+    // Set when the card provider says it is unavailable, so the page can move the shopper to Payment on delivery.
+    const [cardUnavailable, setCardUnavailable] = useState(false);
     const params = useParams<{ productID: string,colorID:string,sizeID:string }>()
+    const pathname = usePathname();
     const [loading, setloading] = useState(true);
     const [clientSecret, setClientSecret] = useState("");
     // Lets Stripe's form offer to save the card and re-offer saved ones (absent for guests or when unavailable).
@@ -246,9 +249,16 @@ const Checkout = () => {
     async function paymentGateway(userID:number){
         !loading && setloading(true);
         // A gift card that covers the whole order needs no card payment, so there is nothing to start.
-        const ClientS: {clientSecret:string,customerSessionClientSecret?:string,error?:string} = cp.coveredRef.current ? {clientSecret:''} : await paymentGatewayHandler(params.productID,userID,params.colorID,params.sizeID,cp.couponRef.current,cp.giftRef.current,qty.current,selectedCode(),serviceIdRef.current);
+        const ClientS: {status?:number,clientSecret:string,customerSessionClientSecret?:string,error?:string} = cp.coveredRef.current ? {clientSecret:''} : await paymentGatewayHandler(params.productID,userID,params.colorID,params.sizeID,cp.couponRef.current,cp.giftRef.current,qty.current,selectedCode(),serviceIdRef.current);
         // Say why card payment is unavailable (out of stock, bad coupon...) instead of showing an empty payment area.
         setCardError(ClientS.error ?? null);
+        if (ClientS.status === 503) {
+            // Card payments are down (not the shopper's fault): carry on with Payment on delivery rather than a stuck page.
+            setCardUnavailable(true);
+            setonlinePayment(false);
+            setPaymentCharge(15);
+            cp.refresh('cod');
+        }
         setClientSecret(ClientS.clientSecret);
         setCustomerSessionClientSecret(ClientS.customerSessionClientSecret);
         setloading(false);
@@ -349,7 +359,7 @@ const Checkout = () => {
 
         <div className="mt-6 sm:mt-8 lg:flex lg:items-start lg:gap-12 xl:gap-16">
         <form action="/" id='informational-form' onSubmit={createOrder} className="min-w-0 flex-1 space-y-8">
-            {allAddresses.length > 0 && <AddressPicker addresses={allAddresses} userID={genUserData.current.userID} returnTo={typeof window !== 'undefined' ? window.location.pathname : '/'} onChanged={async () => { setloading(true); await sync(); }}/>}
+            {allAddresses.length > 0 && <AddressPicker addresses={allAddresses} userID={genUserData.current.userID} returnTo={pathname ?? '/'} onChanged={async () => { setloading(true); await sync(); }}/>}
             <div className="space-y-4">
             <h2 className="text-xl font-semibold text-gray-900">Delivery Details</h2>
             <p className="text-sm text-gray-600">Check where this order should go. Anything you change here is saved to your account when you place the order.</p>
@@ -413,7 +423,7 @@ const Checkout = () => {
                 <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 ps-4">
                 <div className="flex items-start">
                     <div className="flex h-5 items-center">
-                    <input onClick={()=>{setonlinePayment(true);setPaymentCharge(0);cp.refresh('card')}} id="online-payment" aria-describedby="online-payment-text" type="radio" name="payment-method" value="" className="h-4 w-4 border-gray-300 bg-white text-primary-700 focus:ring-2 focus:ring-primary-600" defaultChecked />
+                    <input checked={onlinePayment} onChange={()=>{setonlinePayment(true);setPaymentCharge(0);setCardUnavailable(false);cp.refresh('card')}} id="online-payment" aria-describedby="online-payment-text" type="radio" name="payment-method" value="" className="h-4 w-4 border-gray-300 bg-white text-primary-700 focus:ring-2 focus:ring-primary-600" />
                     </div>
 
                     <div className="ms-4 text-sm">
@@ -426,7 +436,7 @@ const Checkout = () => {
                 <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 ps-4">
                 <div className="flex items-start">
                     <div className="flex h-5 items-center">
-                    <input onClick={()=>{setonlinePayment(false);setPaymentCharge(15);cp.refresh('cod')}} id="pay-on-delivery" aria-describedby="pay-on-delivery-text" type="radio" name="payment-method" value="" className="h-4 w-4 border-gray-300 bg-white text-primary-700 focus:ring-2 focus:ring-primary-600" />
+                    <input checked={!onlinePayment} onChange={()=>{setonlinePayment(false);setPaymentCharge(15);cp.refresh('cod')}} id="pay-on-delivery" aria-describedby="pay-on-delivery-text" type="radio" name="payment-method" value="" className="h-4 w-4 border-gray-300 bg-white text-primary-700 focus:ring-2 focus:ring-primary-600" />
                     </div>
 
                     <div className="ms-4 text-sm">
@@ -591,8 +601,9 @@ const Checkout = () => {
             
             <div className="space-y-3">
             <CurrencyNotice online={onlinePayment && !cp.covered} />
-            {(orderError || (onlinePayment && !cp.covered ? cardError : null)) && <p role='alert' className='text-sm font-medium text-red-600'>{orderError || cardError}</p>}
-            {(!onlinePayment || cp.covered) && <button form='informational-form' disabled={!loggedIn} type="submit" className="flex w-full items-center justify-center rounded-lg bg-primary-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-800 focus:outline-hidden focus:ring-4  focus:ring-primary-300">Place Order</button>}
+            {cardUnavailable && !onlinePayment && <p role='status' className='text-sm text-amber-700'>Card payment is unavailable right now, so we switched you to Payment on delivery. <button type='button' onClick={()=>{setCardUnavailable(false);setonlinePayment(true);setPaymentCharge(0);cp.refresh('card');paymentGateway(genUserData.current.userID)}} className='underline'>Try card again</button></p>}
+            {(orderError || (onlinePayment && !cp.covered ? cardError : null)) && <p role='alert' className='text-sm font-medium text-red-600'>{orderError || cardError}{!orderError && <button type='button' onClick={()=>paymentGateway(genUserData.current.userID)} className='ml-2 underline'>Try again</button>}</p>}
+            {(!onlinePayment || cp.covered) && <button form='informational-form' disabled={!loggedIn || loading} type="submit" className="flex w-full items-center justify-center rounded-lg bg-primary-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-800 focus:outline-hidden focus:ring-4  focus:ring-primary-300 disabled:opacity-50">{loading ? 'Placing order…' : 'Place Order'}</button>}
             </div>
             <div id='payment-integration' className={`payment-integration`}>
                 {(clientSecret && onlinePayment && !cp.covered) && (

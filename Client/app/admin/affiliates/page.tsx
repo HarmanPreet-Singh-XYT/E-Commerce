@@ -25,6 +25,7 @@ export default function AdminAffiliates() {
   useEffect(() => { load(); }, [load]);
 
   const open = async (id: number) => {
+    setDetail(null);
     const r = await adminAffiliate(id);
     if (r.status !== 200) return setMsg({ kind: 'error', text: r.error ?? 'Could not load that affiliate' });
     setDetail(r.data);
@@ -32,10 +33,13 @@ export default function AdminAffiliates() {
     setNote(r.data.affiliate.decision_note ?? '');
   };
   const act = async (fn: () => Promise<any>, ok: string) => {
+    if (busy) return false;
     setBusy(true);
-    if (await run(setMsg, fn, ok) && detail) await open(detail.affiliate.affiliateid);
+    const okDone = await run(setMsg, fn, ok);
+    if (okDone && detail) await open(detail.affiliate.affiliateid);
     setBusy(false);
     await load();
+    return okDone;
   };
 
   const a = detail?.affiliate;
@@ -123,8 +127,8 @@ export default function AdminAffiliates() {
               )}
               <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={async e => {
                 e.preventDefault();
-                await act(() => adminPayAffiliate(a.affiliateid, { method: pay.method, reference: pay.reference || undefined, note: pay.note || undefined }), 'Payout recorded');
-                setPay({ ...pay, reference: '', note: '' });
+                if (!confirm(`Record a payout of ${money(stats.unpaid)} to ${detail.affiliate.username}? Pay the affiliate first; this records it.`)) return;
+                if (await act(() => adminPayAffiliate(a.affiliateid, { method: pay.method, reference: pay.reference || undefined, note: pay.note || undefined }), 'Payout recorded')) setPay({ ...pay, reference: '', note: '' });
               }}>
                 <label className="text-sm text-gray-700">Method<input required className={`${inputCls} mt-1 w-full`} maxLength={40} value={pay.method} onChange={e => setPay({ ...pay, method: e.target.value })} /></label>
                 <label className="text-sm text-gray-700">Reference<input className={`${inputCls} mt-1 w-full`} maxLength={120} value={pay.reference} onChange={e => setPay({ ...pay, reference: e.target.value })} /></label>

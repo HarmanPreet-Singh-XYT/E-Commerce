@@ -10,12 +10,13 @@ export default function AdminAi() {
   const [text, setText] = useState('');
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { adminAi().then(r => { if (r.status === 200) setState(r.data); }); }, []);
+  useEffect(() => { adminAi().then(r => { if (r.status === 200) setState(r.data); else setMsg({ kind: 'error', text: r.error ?? 'Could not load AI settings' }); }); }, []);
   return (
     <div className="space-y-4">
       <div><h1 className="text-2xl font-semibold text-gray-900">AI Studio</h1><p className="mt-1 text-sm text-gray-600">Draft product copy and SEO text. The model is only called after you press Generate, and no customer data is sent.</p></div>
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
-      {state && !state.configured && <Notice kind="ok">Add <code>OPENAI_API_KEY</code> to the server environment to turn this on. Optionally set <code>OPENAI_MODEL</code>.</Notice>}
+      {state?.configured && <p className="text-xs text-gray-500">Using {state.provider} ({state.model}).</p>}
+      {state && !state.configured && <Notice kind="ok">Add <code>OPENAI_API_KEY</code>, <code>ANTHROPIC_API_KEY</code> or <code>GEMINI_API_KEY</code> to the server environment to turn this on. Set <code>AI_PROVIDER</code> to choose when more than one is present.</Notice>}
       <Card title="Generate copy">
         <form className="space-y-3" onSubmit={async e => {
           e.preventDefault(); setBusy(true);
@@ -27,7 +28,7 @@ export default function AdminAi() {
           <Button disabled={busy || !state?.configured}>Generate</Button>
         </form>
       </Card>
-      {text && <Card title="Draft" action={<Button variant="ghost" onClick={() => navigator.clipboard.writeText(text)}>Copy</Button>}><p className="whitespace-pre-wrap text-sm text-gray-800 dark:text-gray-200">{text}</p></Card>}
+      {text && <Card title="Draft" action={<Button variant="ghost" onClick={() => navigator.clipboard.writeText(text).then(() => setMsg({ kind: 'ok', text: 'Draft copied to your clipboard.' })).catch(() => setMsg({ kind: 'error', text: 'Could not copy automatically. Select the text and copy it.' }))}>Copy</Button>}><p className="whitespace-pre-wrap text-sm text-gray-800 dark:text-gray-200">{text}</p></Card>}
     </div>
   );
 }

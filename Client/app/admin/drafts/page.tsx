@@ -43,8 +43,9 @@ export default function AdminDrafts() {
   const loadDetail = useCallback(async (id: number) => {
     const r = await adminDraft(id);
     if (r.status === 200) { setDetail(r.data); setCoupon(r.data.draft.coupon_code ?? ''); }
+    else setMsg({ kind: 'error', text: r.error ?? 'Could not load that draft' });
   }, []);
-  useEffect(() => { if (selected) loadDetail(selected); else setDetail(null); }, [selected, loadDetail]);
+  useEffect(() => { setDetail(null); if (selected) loadDetail(selected); }, [selected, loadDetail]);
 
   useEffect(() => {
     if (custQ.trim().length < 2) { setCustResults([]); return; }

@@ -9,7 +9,7 @@ export default function SearchInsights() {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     setD(null);
-    adminSearchInsights(days).then(r => { if (r.status === 200) { setD(r.data); setError(null); } else setError(r.error ?? 'Could not load search data'); });
+    adminSearchInsights(days).then(r => { if (r.status === 200) { setD(r.data); setError(null); } else { setD(null); setError(r.error ?? 'Could not load search data'); } });
   }, [days]);
   return (
     <div className="space-y-4">
@@ -18,7 +18,7 @@ export default function SearchInsights() {
         <select aria-label="Period" className={inputCls} value={days} onChange={e => setDays(Number(e.target.value))}><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option></select>
       </div>
       {error && <Notice kind="error">{error}</Notice>}
-      {!d ? <Empty>Loading&hellip;</Empty> : <>
+      {!d && !error ? <Empty>Loading&hellip;</Empty> : !d ? null : <>
         <div className="grid gap-3 sm:grid-cols-3"><Stat label="Searches" value={d.searches} /><Stat label="Found nothing" value={d.empty} hint={d.searches ? `${Math.round((d.empty / d.searches) * 100)}% of searches` : undefined} /><Stat label="Different terms" value={d.terms} /></div>
         <div className="grid gap-4 lg:grid-cols-2">
           <Card title="Searches with no results">

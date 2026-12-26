@@ -27,6 +27,7 @@ export default function EditProduct() {
   const [color, setColor] = useState({ name: '', cls: '' });
   const [size, setSize] = useState({ name: '', inStock: true });
   const [specs, setSpecs] = useState<{ group: string; label: string; value: string }[]>([]);
+  const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null);
   const [inv, setInv] = useState({ sku: '', barcode: '', costPrice: '', weightGrams: '', lengthMm: '', widthMm: '', heightMm: '', countryOfOrigin: '', hsCode: '', customsDescription: '', trackInventory: true, allowBackorder: false, onlineStore: true, posChannel: true, preorderEnabled: false, preorderReleaseDate: '', preorderDepositPercent: '', priceOnRequest: false });
 
   const load = useCallback(async () => {
@@ -216,8 +217,15 @@ export default function EditProduct() {
                 <span className={`inline-block h-5 w-5 rounded-full border ${c.colorclass}`} aria-hidden />
                 <span className="w-24 truncate">{c.colorname}</span>
                 {(x => <label className="flex items-center gap-1 text-gray-700">Stock<input type="number" min={0} max={1000000} aria-label={`Colour stock for ${x.colorname}`} placeholder="not counted" key={`${x.colorid}-${x.stock}`} defaultValue={x.stock ?? ''} disabled={busy} className={`${inputCls} w-24`} onBlur={e => { const raw = e.target.value.trim(); const v = raw === '' ? null : Number(raw); if (v === (x.stock ?? null) || (v !== null && (!Number.isInteger(v) || v < 0))) { e.target.value = x.stock ?? ''; return; } act(() => adminUpdateColor(x.colorid, { stock: v }), 'Stock saved'); }} /></label>)(c)}
-                <Button variant="ghost" disabled={busy} onClick={() => { const n = prompt('New colour name', c.colorname); if (n && n.trim()) act(() => adminUpdateColor(c.colorid, { name: n.trim() }), 'Colour renamed'); }}>Rename</Button>
+                <Button variant="ghost" disabled={busy} onClick={() => setRenaming({ id: c.colorid, name: c.colorname })}>Rename</Button>
                 <Button variant="ghost" disabled={busy} onClick={() => { if (confirm(`Delete ${c.colorname}?`)) act(() => adminDeleteColor(c.colorid), 'Colour removed'); }}>Delete</Button>
+                {renaming?.id === c.colorid && (
+                  <form className="flex w-full flex-wrap gap-2" onSubmit={e => { e.preventDefault(); const name = renaming!.name.trim(); if (!name) return; act(() => adminUpdateColor(c.colorid, { name }), 'Colour renamed', () => setRenaming(null)); }}>
+                    <input required aria-label={`New name for ${c.colorname}`} maxLength={50} className={`${inputCls} w-40`} value={renaming!.name} onChange={e => setRenaming({ id: c.colorid, name: e.target.value })} />
+                    <Button disabled={busy || !renaming!.name.trim()}>Save name</Button>
+                    <Button type="button" variant="ghost" onClick={() => setRenaming(null)}>Cancel</Button>
+                  </form>
+                )}
               </li>
             ))}
           </ul>

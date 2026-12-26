@@ -36,15 +36,24 @@ export default function NewProduct() {
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<number | null>(null);
 
-  useEffect(() => { adminCategories().then(r => r.status === 200 && setCategories(r.data.categories)); }, []);
+  useEffect(() => { adminCategories().then(r => { if (r.status === 200) setCategories(r.data.categories); else setMsg({ kind: 'error', text: 'Could not load categories. Reload the page and try again.' }); }); }, []);
 
   const grouped = categories.reduce<Record<string, typeof categories>>((acc, c) => { (acc[c.maincategory ?? 'Other'] ??= []).push(c); return acc; }, {});
   const savings = Number(f.price) > Number(f.discount) && f.discount !== '' ? Math.round((1 - Number(f.discount) / Number(f.price)) * 100) : 0;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true); setMsg(null);
+    setMsg(null);
     const keys = [...new Set([...Object.keys(combos), ...Object.keys(comboPrices)])];
+    for (const k of keys) {
+      const [color, size] = k.split(':').map(Number);
+      if (color >= colors.length || size >= sizes.length) continue;
+      if (parseCount(combos[k] ?? '') === undefined || parseCount(comboPrices[k] ?? '', true) === undefined) {
+        setMsg({ kind: 'error', text: 'Each colour/size stock must be a whole number and each price a number, or leave them blank.' });
+        return;
+      }
+    }
+    setBusy(true);
     const variants = keys.flatMap(k => {
       const [color, size] = k.split(':').map(Number);
       const stock = parseCount(combos[k] ?? '');
@@ -64,7 +73,7 @@ export default function NewProduct() {
   return (
     <form onSubmit={submit} className="max-w-3xl space-y-4">
       <h1 className="text-2xl font-semibold text-gray-900">Add product</h1>
-      {msg && <Notice kind={msg.kind}>{msg.text} {created && msg.kind === 'ok' && <Link className="underline" href={`/product/${created}`}>View in store</Link>}</Notice>}
+      {msg && <Notice kind={msg.kind}>{msg.text} {created && msg.kind === 'ok' && <><Link className="underline" href={`/product/${created}`}>View in store</Link> <Link className="underline" href={`/seller/products/${created}`}>Edit stock, cost &amp; specs</Link></>}</Notice>}
 
       <Card title="Basics">
         <div className="grid gap-3 sm:grid-cols-2">
@@ -99,10 +108,10 @@ export default function NewProduct() {
           {images.map((im, i) => (
             <div key={i} className="flex flex-wrap gap-2">
               {im.link && <img src={im.link} alt="" className="h-9 w-9 rounded border object-cover" />}
-              <ImageUpload onUploaded={url => setImages(images.map((x, j) => j === i ? { ...x, link: url } : x))} />
-              <input required type="text" aria-label={`Image ${i + 1} link`} placeholder="Image link (https://…)" maxLength={255} className={`${inputCls} min-w-0 flex-1`} value={im.link} onChange={e => setImages(images.map((x, j) => j === i ? { ...x, link: e.target.value } : x))} />
-              <input required aria-label={`Image ${i + 1} description`} placeholder="Describe the image" maxLength={200} className={`${inputCls} w-56`} value={im.alt} onChange={e => setImages(images.map((x, j) => j === i ? { ...x, alt: e.target.value } : x))} />
-              {images.length > 1 && <Button type="button" variant="ghost" onClick={() => setImages(images.filter((_, j) => j !== i))}>Remove</Button>}
+              <ImageUpload onUploaded={url => setImages(list => list.map((x, j) => j === i ? { ...x, link: url } : x))} />
+              <input required type="text" aria-label={`Image ${i + 1} link`} placeholder="Image link (https://…)" maxLength={255} className={`${inputCls} min-w-0 flex-1`} value={im.link} onChange={e => { const link = e.target.value; setImages(list => list.map((x, j) => j === i ? { ...x, link } : x)); }} />
+              <input required aria-label={`Image ${i + 1} description`} placeholder="Describe the image" maxLength={200} className={`${inputCls} w-56`} value={im.alt} onChange={e => { const alt = e.target.value; setImages(list => list.map((x, j) => j === i ? { ...x, alt } : x)); }} />
+              {images.length > 1 && <Button type="button" variant="ghost" onClick={() => setImages(list => list.filter((_, j) => j !== i))}>Remove</Button>}
             </div>
           ))}
         </div>

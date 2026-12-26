@@ -215,7 +215,7 @@ router.get('/product/:productID',productIDSchema,async (req:Request,res:Response
         }
     }else
     {
-        res.status(500).json({ message: 'Validation error' });
+        res.status(400).json({ message: 'Validation error' });
     }
 });
 router.post('/review/create',createReviewSchema,async (req:Request,res:Response)=>{
@@ -257,7 +257,7 @@ router.post('/review/create',createReviewSchema,async (req:Request,res:Response)
         }
     }else
     {
-        res.status(500).json({ message: 'Validation error' });
+        res.status(400).json({ message: 'Validation error' });
     }
 });
 router.patch('/review/edit',editReviewSchema,async (req:Request,res:Response)=>{
@@ -285,7 +285,7 @@ router.patch('/review/edit',editReviewSchema,async (req:Request,res:Response)=>{
         }
     }else
     {
-        res.status(500).json({ message: 'Validation error' });
+        res.status(400).json({ message: 'Validation error' });
     }
 });
 router.delete('/review/delete',deleteReviewSchema,async (req:Request,res:Response)=>{
@@ -315,7 +315,7 @@ router.delete('/review/delete',deleteReviewSchema,async (req:Request,res:Respons
         }
     }else
     {
-        res.status(500).json({ message: 'Validation error' });
+        res.status(400).json({ message: 'Validation error' });
     }
 });
 router.get('/reviews/:productID', getReviewSchema,async (req: Request, res: Response) => {
@@ -356,7 +356,7 @@ router.get('/reviews/:productID', getReviewSchema,async (req: Request, res: Resp
         }
     }else
     {
-        res.status(500).json({ message: 'Validation error' });
+        res.status(400).json({ message: 'Validation error' });
     }
 });
 export default router;

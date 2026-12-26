@@ -78,7 +78,7 @@ export function CompareBar() {
   const { ids, clear } = useCompare();
   if (ids.length === 0) return null;
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-gray-200 bg-white/95 px-4 py-2 shadow-top backdrop-blur dark:bg-gray-900/95">
+    <div className="fixed bottom-14 left-0 right-0 z-40 border-t border-gray-200 bg-white/95 px-4 py-2 shadow-top backdrop-blur dark:bg-gray-900/95 lg:bottom-0">
       <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 text-sm">
         <p className="text-gray-700 dark:text-gray-200"><span className="font-semibold">{ids.length}</span> of 4 selected to compare</p>
         <div className="flex items-center gap-2">

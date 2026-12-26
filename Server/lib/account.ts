@@ -5,6 +5,7 @@ import { Pool, PoolClient } from 'pg';
 import { client, withTransaction } from '../data/DB';
 import { CheckoutError } from './errors';
 import { passwordMatches } from './auth';
+import { checkSecondFactor } from './secondFactor';
 import { sendAccountDeleted, sendOtpEmail, sendVerificationEmail } from './mailer';
 
 type Db = Pool | PoolClient;
@@ -55,6 +56,8 @@ export const exportAccount = async (userid: number) => {
     cart: await q(`SELECT productid, quantity FROM cartitems WHERE userid = $1`),
     returns: await q(`SELECT orderid, reason, status, createdat FROM return_requests WHERE userid = $1`),
     coupons: await q(`SELECT c.code, uc.usedat FROM usercoupons uc JOIN coupons c ON c.couponid = uc.couponid WHERE uc.userid = $1`),
+    quotes: await q(`SELECT quoteid, productid, quantity, message, status, offered_price, createdat FROM quotes WHERE userid = $1 ORDER BY createdat`),
+    newsletter: await q(`SELECT s.status, s.subscribed_at, s.unsubscribed_at FROM newsletter_subscribers s JOIN users u ON lower(u.email) = lower(s.email) WHERE u.userid = $1`),
   };
 };
 
@@ -65,8 +68,8 @@ export const exportAccount = async (userid: number) => {
  * attributed to "Deleted user", so product ratings don't silently change. Refuses while an order is
  * still in flight, so nothing is lost mid-delivery.
  */
-export const deleteAccount = async (userid: number, proof: { password?: string; otp?: string }): Promise<void> => {
-  const u = (await client.query(`SELECT password, otp, otp_attempts FROM users WHERE userid = $1 AND deleted_at IS NULL`, [userid])).rows[0];
+export const deleteAccount = async (userid: number, proof: { password?: string; otp?: string; code?: string }): Promise<void> => {
+  const u = (await client.query(`SELECT password, otp, otp_attempts, totp_enabled_at FROM users WHERE userid = $1 AND deleted_at IS NULL`, [userid])).rows[0];
   if (!u) throw new CheckoutError('FORBIDDEN', 'Password is incorrect');
   if (proof.otp) {
     // Accounts created with Google have no password of their own, so a code emailed to them proves it is them.
@@ -79,6 +82,12 @@ export const deleteAccount = async (userid: number, proof: { password?: string; 
     }
     await client.query(`UPDATE users SET otp = NULL, otp_attempts = 0 WHERE userid = $1`, [userid]);
   } else if (!proof.password || !(await passwordMatches(proof.password, u.password))) throw new CheckoutError('FORBIDDEN', 'Password is incorrect');
+  // Two-step sign-in is not bypassed by a stolen session and password.
+  if (u.totp_enabled_at) {
+    if (!proof.code || !(await checkSecondFactor(userid, proof.code))) {
+      throw new CheckoutError('FORBIDDEN', 'Enter the code from your authenticator app.', { code: 'TWO_FACTOR_REQUIRED' });
+    }
+  }
   await eraseAccount(userid);
 };
 
@@ -108,6 +117,15 @@ export const eraseAccount = async (userid: number): Promise<void> => {
       await conn.query(`DELETE FROM ${table} WHERE userid = $1`, [userid]);
     }
     await conn.query(`DELETE FROM checkout_sessions WHERE userid = $1`, [userid]);
+    // Marketing and messaging records keyed by the address, not the user id.
+    await conn.query(`DELETE FROM newsletter_subscribers WHERE lower(email) = lower($1)`, [u.email]);
+    await conn.query(`DELETE FROM abandoned_checkouts WHERE userid = $1 OR lower(email) = lower($2)`, [userid, u.email]);
+    await conn.query(`UPDATE email_log SET recipient = 'deleted@deleted.invalid', payload = NULL WHERE lower(recipient) = lower($1)`, [u.email]);
+    await conn.query(`UPDATE quotes SET email = 'deleted@deleted.invalid', userid = NULL, message = NULL WHERE userid = $1 OR lower(email) = lower($2)`, [userid, u.email]);
+    await conn.query(
+      `UPDATE email_campaign_recipients SET email = 'deleted-' || recipientid || '@deleted.invalid', userid = NULL
+       WHERE userid = $1 OR lower(email) = lower($2)`, [userid, u.email]);
+    await conn.query(`UPDATE admin_audit_log SET body = NULL WHERE body IS NOT NULL AND body::text ILIKE '%' || $1 || '%'`, [u.email]);
     await conn.query(
       `UPDATE users SET username = 'Deleted user', email = $2, password = $3, mobile_number = $4, dob = '0000-00-00',
               otp = NULL, otp_attempts = 0, promotional = false, creation_ip = NULL, update_ip = NULL,

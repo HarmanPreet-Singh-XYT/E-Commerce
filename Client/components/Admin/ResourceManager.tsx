@@ -12,6 +12,8 @@ export interface Field {
   help?: string;
   wide?: boolean;
   step?: string;
+  /** Set on a field that cannot change after the row exists (e.g. a deal's product). */
+  fixedOnEdit?: boolean;
 }
 type Result = { status: number; data?: any; error?: string };
 
@@ -35,12 +37,13 @@ export default function ResourceManager({ title, intro, noun, idKey, fields, col
 
   const refresh = useCallback(async () => {
     const r = await load();
-    if (r.status === 200) setRows(pick(r.data)); else setMsg({ kind: 'error', text: r.error ?? `Could not load ${noun}s` });
+    if (r.status === 200) setRows(pick(r.data)); else { setRows([]); setMsg({ kind: 'error', text: r.error ?? `Could not load ${noun}s` }); }
   }, [load, pick, noun]);
   useEffect(() => { refresh(); }, [refresh]);
 
   const body = () => Object.fromEntries(fields.map(fl => {
     const v = (f[fl.key] ?? '').trim();
+    if (editing !== null && fl.fixedOnEdit) return [fl.key, undefined];
     if (fl.type === 'checkbox') return [fl.key, v === 'true'];
     if (fl.type === 'number') return [fl.key, v === '' ? undefined : Number(v)];
     if (fl.type === 'datetime') return [fl.key, v ? new Date(v).toISOString() : undefined];
@@ -97,7 +100,7 @@ export default function ResourceManager({ title, intro, noun, idKey, fields, col
               {fl.label}{fl.required && <span aria-hidden="true"> *</span>}
               {fl.type === 'textarea'
                 ? <textarea required={fl.required} rows={8} className={`${inputCls} mt-1 w-full`} value={f[fl.key] ?? ''} placeholder={fl.placeholder} onChange={e => setF({ ...f, [fl.key]: e.target.value })} />
-                : <input required={fl.required} step={fl.step} type={fl.type === 'datetime' ? 'datetime-local' : fl.type ?? 'text'} className={`${inputCls} mt-1 w-full`} value={f[fl.key] ?? ''} placeholder={fl.placeholder} onChange={e => setF({ ...f, [fl.key]: e.target.value })} />}
+                : <input required={fl.required} disabled={editing !== null && fl.fixedOnEdit} step={fl.step} type={fl.type === 'datetime' ? 'datetime-local' : fl.type ?? 'text'} className={`${inputCls} mt-1 w-full disabled:bg-gray-100`} value={f[fl.key] ?? ''} placeholder={fl.placeholder} onChange={e => setF({ ...f, [fl.key]: e.target.value })} />}
               {fl.help && <span className="text-xs text-gray-500">{fl.help}</span>}
             </label>
           ))}

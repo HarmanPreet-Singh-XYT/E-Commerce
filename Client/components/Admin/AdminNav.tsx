@@ -189,12 +189,12 @@ export function AdminTopBar({ groups }: { groups: NavGroup[] }) {
   const group = groups.find(g => g.items.some(([h]) => h === active));
   const label = group?.items.find(([h]) => h === active)?.[1];
   return (
-    <div className="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-2 text-sm md:px-8">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-white px-4 py-2 text-sm md:px-8">
       <p className="text-gray-500" aria-label="You are here">
         {group && group.title !== 'Overview' && <>{group.title} <span aria-hidden>&rsaquo;</span> </>}
         <span className="font-medium text-gray-900">{label ?? 'Admin'}</span>
       </p>
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <PageSwitcher groups={groups} />
         <AttentionBell />
         <Link href="/orders" className="text-gray-600 hover:underline">My orders</Link>

@@ -1,5 +1,5 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client } from '../data/DB';
 import { toHttp } from '../lib/errors';
 import { loadInvoice, renderInvoicePdf } from '../lib/invoice';

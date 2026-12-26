@@ -8,15 +8,17 @@ const TABS = ['', 'To ship', 'Shipped', 'Delivered', 'Cancelled'] as const;
 
 export default function SellerOrders() {
   const [status, setStatus] = useState('');
+  const [statusReady, setStatusReady] = useState(false);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { const s = new URLSearchParams(window.location.search).get('status'); if (s && (TABS as readonly string[]).includes(s)) setStatus(s); }, []);
+  useEffect(() => { const s = new URLSearchParams(window.location.search).get('status'); if (s && (TABS as readonly string[]).includes(s)) setStatus(s); setStatusReady(true); }, []);
   const load = useCallback(async () => {
+    if (!statusReady) return;
     setData(null);
     const r = await sellerOrders({ page, status: status || undefined });
     if (r.status === 200) { setData(r.data); setError(null); } else setError(r.error ?? 'Could not load orders');
-  }, [page, status]);
+  }, [page, status, statusReady]);
   useEffect(() => { load(); }, [load]);
   return (
     <div className="space-y-4">

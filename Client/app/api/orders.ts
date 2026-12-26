@@ -15,7 +15,7 @@ async function ordersHandler() {
       return { status: 500, error: 'Internal Server Error' };
     }
   }else
-    return {status:250,error: 'Cookie Not Found' };
+    return {status:401,error: 'Please sign in' };
 };
 async function orderDetailHandler(orderID:string) {
   const cookie = (await cookies()).get('sessionhold');
@@ -27,15 +27,15 @@ async function orderDetailHandler(orderID:string) {
       if (error.response) {
         return { status: error.response.status, data: error.response.data };
       }
-      return { status: 404, error: 'Internal Server Error' };
+      return { status: 500, error: 'Internal Server Error' };
     }
   }else
-    return {status:500,error: 'Cookie Not Found' };
+    return {status:401,error: 'Please sign in' };
 };
 
 async function postWithSession(path:string, body:object) {
   const cookie = (await cookies()).get('sessionhold');
-  if(!cookie) return {status:500,error: 'Cookie Not Found' };
+  if(!cookie) return {status:401,error: 'Please sign in' };
   try {
     const response = await (await userClient()).post(path, body);
     return {status:response.status,data:response.data}

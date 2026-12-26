@@ -24,12 +24,16 @@ export default function AdminRisk() {
 
   const open = useCallback(async (id: number) => {
     setSelected(id);
+    setDetail(null);
     const r = await adminRiskOrder(id);
     if (r.status === 200) { setDetail(r.data); setNote(''); }
+    else setMsg({ kind: 'error', text: r.error ?? 'Could not load that order' });
   }, []);
 
   const decide = async (decision: 'approve' | 'hold' | 'cancel') => {
     if (!selected) return;
+    if (decision === 'cancel' && !confirm('Cancel this order? Stock is restored and any card payment is refunded. This cannot be undone.')) return;
+    if (decision === 'hold' && !confirm('Keep this order on hold for review?')) return;
     setBusy(true);
     const ok = await run(setMsg, () => adminReviewRisk(selected, decision, note.trim() || undefined),
       decision === 'approve' ? 'Order released' : decision === 'cancel' ? 'Order marked for cancellation' : 'Order kept on hold');

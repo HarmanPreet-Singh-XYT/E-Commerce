@@ -1,5 +1,5 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { randomBytes } from 'crypto';
 import { client } from '../data/DB';
 import { toHttp } from '../lib/errors';
@@ -53,7 +53,7 @@ router.post('/newsletter/subscribe',
           [existing.subscriberid, doubleOptIn ? 'pending' : 'confirmed', token, doubleOptIn ? null : new Date(), doubleOptIn ? new Date(Date.now() + 7 * 86_400_000) : null]);
         if (doubleOptIn && token) sendConfirmation(email, token); else welcome(email);
       } else if (doubleOptIn && existing.status === 'pending') {
-        // Still waiting on a confirmation: send a fresh link (the old one keeps working).
+        // Still waiting on a confirmation: send a fresh link (only the newest one works).
         const token = randomBytes(32).toString('hex');
         await client.query(`UPDATE newsletter_subscribers SET confirm_token = $2, token_expires_at = now() + interval '7 days' WHERE subscriberid = $1`, [existing.subscriberid, token]);
         sendConfirmation(email, token);

@@ -4,6 +4,7 @@ import { sharedWishlist } from '@/app/api/wishlistShare';
 import { money, percentOff } from '@/components/Admin/format';
 import Price from '@/components/Price';
 import { imgProps } from '@/Helpers/images';
+import Common from '@/components/CommonPage/Common';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Wishlist', robots: { index: false, follow: false } };
@@ -13,7 +14,8 @@ export default async function SharedWishlist({ params }: { params: Promise<{ tok
   if (r.status !== 200) notFound();
   const { owner, items } = r.data;
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8">
+    <Common>
+    <div className="mx-auto w-full max-w-6xl px-4 py-8">
       <Link href="/" className="text-sm text-primary-700 hover:underline">&larr; Home</Link>
       <h1 className="mt-3 text-3xl font-semibold text-gray-900">{owner ? `${owner}’s wishlist` : 'Wishlist'}</h1>
       {items.length === 0 ? <p className="py-16 text-center text-gray-500">Nothing here yet.</p> : (
@@ -35,6 +37,7 @@ export default async function SharedWishlist({ params }: { params: Promise<{ tok
           })}
         </ul>
       )}
-    </main>
+    </div>
+    </Common>
   );
 }

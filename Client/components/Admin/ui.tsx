@@ -45,13 +45,14 @@ export const Empty = ({ children }: { children: React.ReactNode }) => <div class
 
 export const Pager = ({ page, total, limit, onPage }: { page: number; total: number; limit: number; onPage: (p: number) => void }) => {
   const pages = Math.max(1, Math.ceil(total / limit));
+  const current = Math.min(Math.max(1, page), pages);
   return (
     <div className="mt-3 flex items-center justify-between text-sm text-gray-600">
       <span>{total} result{total === 1 ? '' : 's'}</span>
       <div className="flex items-center gap-2">
-        <Button variant="ghost" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</Button>
-        <span>Page {page} of {pages}</span>
-        <Button variant="ghost" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</Button>
+        <Button variant="ghost" disabled={current <= 1} onClick={() => onPage(current - 1)}>Previous</Button>
+        <span>Page {current} of {pages}</span>
+        <Button variant="ghost" disabled={current >= pages} onClick={() => onPage(current + 1)}>Next</Button>
       </div>
     </div>
   );

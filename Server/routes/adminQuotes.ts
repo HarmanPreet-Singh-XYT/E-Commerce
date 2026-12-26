@@ -1,5 +1,5 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client } from '../data/DB';
 import { toHttp } from '../lib/errors';
 import { signQuoteToken } from '../lib/auth';
@@ -45,11 +45,17 @@ router.patch('/quotes/:id', checkSchema({
     if (!q) return res.status(404).json({ error: 'Quote not found' });
     const offer = b.offeredPrice === undefined ? q.offered_price : b.offeredPrice === null ? null : Number(b.offeredPrice);
     const status = b.status ?? q.status;
+    if (['accepted', 'declined', 'closed'].includes(q.status) && status !== q.status) {
+      return res.status(409).json({ error: `This quote is already ${q.status}, so its status cannot change.` });
+    }
     if (status === 'offer_sent' && (offer === null || offer <= 0)) return res.status(400).json({ error: 'Enter the price you are offering before sending it' });
     const r = await client.query(
       `UPDATE quotes SET status = $2, offered_price = $3, admin_note = CASE WHEN $4 THEN $5 ELSE admin_note END, updatedat = now() WHERE quoteid = $1
        RETURNING quoteid, status, offered_price, admin_note`, [quoteid, status, offer, b.note !== undefined, b.note ?? null]);
-    if (status === 'offer_sent' && b.status === 'offer_sent') {
+    // Only email when an offer is actually sent for the first time (or the price/note changed),
+    // so re-saving the same status does not send the customer duplicate emails.
+    const offerChanged = q.status !== 'offer_sent' || Number(q.offered_price ?? -1) !== Number(offer ?? -1) || (b.note !== undefined && b.note !== q.admin_note);
+    if (status === 'offer_sent' && b.status === 'offer_sent' && offerChanged) {
       // Email the customer a signed accept/decline link.
       const token = signQuoteToken(quoteid);
       const accept = `${siteUrl()}/quote/${quoteid}?token=${encodeURIComponent(token)}&action=accept`;

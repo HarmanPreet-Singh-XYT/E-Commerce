@@ -6,7 +6,7 @@ import { Button, inputCls } from '@/components/Admin/ui';
 import BotTrap from '@/components/BotTrap';
 
 const STORE = process.env.NEXT_PUBLIC_STORE_NAME || 'our store';
-type View = 'loading' | 'signedOut' | 'form' | 'status';
+type View = 'loading' | 'signedOut' | 'form' | 'status' | 'error';
 
 export default function Sell() {
   const [view, setView] = useState<View>('loading');
@@ -20,16 +20,19 @@ export default function Sell() {
   const [uploading, setUploading] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [terms, setTerms] = useState(false);
-  useEffect(() => {
+  const load = () => {
+    setView('loading');
+    setError(null);
     sellerMe().then(r => {
       if (r.status === 401) setView('signedOut');
       else if (r.status === 404) setView('form');
       else if (r.status === 200) { setSeller(r.data.seller); setView('status'); }
-      else { setError(r.error ?? 'Something went wrong. Please try again.'); setView('form'); }
+      else { setError(r.error ?? 'We could not load your seller account right now. Please try again.'); setView('error'); }
     });
     onboardingSteps().then(r => { if (r.status === 200) setSteps(r.data?.steps ?? []); });
     vendorConfig().then(r => { if (r.status === 200) setConfig(r.data); });
-  }, []);
+  };
+  useEffect(() => { load(); }, []);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,10 +43,24 @@ export default function Sell() {
       ...(planid ? { planid } : {}),
       form_token: (trap.elements.namedItem('form_token') as HTMLInputElement)?.value, hp_extra: (trap.elements.namedItem('hp_extra') as HTMLInputElement)?.value,
     });
-    if (r.status === 201) { const me = await sellerMe(); if (me.status === 200) { setSeller(me.data.seller); setView('status'); } }
+    if (r.status === 201) {
+      const me = await sellerMe();
+      if (me.status === 200) { setSeller(me.data.seller); setView('status'); }
+      else { setError('Your application was sent, but we could not load its status. Please refresh the page.'); setView('error'); }
+    }
     else setError(r.error ?? 'We could not send your application. Please check the details.');
     setBusy(false);
   };
+  if (view === 'loading') return <main className="min-h-screen bg-gray-50 px-4 py-10"><p className="mx-auto max-w-2xl text-sm text-gray-500">Loading&hellip;</p></main>;
+  if (view === 'error') return (
+    <main className="min-h-screen bg-gray-50 px-4 py-10">
+      <div className="mx-auto max-w-2xl space-y-4 rounded-xl bg-white p-6 shadow">
+        <h1 className="text-2xl font-semibold text-gray-900">Something went wrong</h1>
+        <p role="alert" className="text-sm text-red-700">{error ?? 'Please try again in a moment.'}</p>
+        <div className="flex gap-3"><Button type="button" onClick={load}>Try again</Button><Link href="/" className="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50">Back to store</Link></div>
+      </div>
+    </main>
+  );
   return (
     <main className="min-h-screen bg-gray-50 px-4 py-10">
       <div className="mx-auto max-w-2xl space-y-6">
@@ -53,11 +70,10 @@ export default function Sell() {
         <ul className="grid gap-3 text-sm text-gray-700 sm:grid-cols-3">
           {[['List products', 'Your own catalogue, prices and stock.'], ['Ship orders', 'Orders show only your items and the delivery address.'], ['Get paid', 'Earnings are tracked per item and paid out to you.']].map(([t, d]) => <li key={t} className="rounded-lg bg-white p-4 shadow-xs"><div className="font-semibold text-gray-900">{t}</div><div className="mt-1">{d}</div></li>)}
         </ul>
-        {view === 'loading' && <p className="text-sm text-gray-500">Loading&hellip;</p>}
         {view === 'signedOut' && (
           <div className="rounded-xl bg-white p-6 shadow">
             <p className="text-gray-700">Sign in (or create a free account) first. Your seller account is linked to it.</p>
-            <div className="mt-4 flex gap-3"><Link href="/sign-in?next=/sell" className="rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-700">Sign in</Link><Link href="/sign-up" className="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50">Create an account</Link></div>
+            <div className="mt-4 flex gap-3"><Link href="/sign-in?next=/sell" className="rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-700">Sign in</Link><Link href="/sign-up?next=/sell" className="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50">Create an account</Link></div>
           </div>
         )}
         {view === 'form' && (config?.registrationOpen === false ? (
@@ -143,7 +159,7 @@ export default function Sell() {
               </div>
             )}
             <label className="flex items-start gap-2 text-sm text-gray-700"><input required type="checkbox" className="mt-1" checked={terms} onChange={e => setTerms(e.target.checked)} /><span>I have read and accept the <Link href="/policy/seller-terms" target="_blank" className="text-primary-700 underline">seller terms</Link>.</span></label>
-            <Button disabled={busy || !terms || (config?.requirePlan && !planid)}>{busy ? 'Sending…' : 'Send application'}</Button>
+            <Button disabled={busy || uploading !== null || !terms || (config?.requirePlan && !planid)}>{busy ? 'Sending…' : uploading ? 'Uploading…' : 'Send application'}</Button>
             <p className="text-xs text-gray-500">You need a confirmed email address on your account to apply.</p>
           </form>
         ))}

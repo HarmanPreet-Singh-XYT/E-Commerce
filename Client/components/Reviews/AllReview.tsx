@@ -25,6 +25,7 @@ const AllReview = () => {
     const [dataChecked, setdataChecked] = useState<boolean>(false);
     const [loading, setloading] = useState<boolean>(false);
     const [dialogType, setdialogType] = useState<null|string>(null)
+    const [, setRefreshTick] = useState(0);
     async function dataRequest(){
         const response = await reviewGetHandler({productID:params.productID})
         switch (response.status) {
@@ -50,7 +51,7 @@ const AllReview = () => {
     <>
     {loading && <div className='w-full h-[500px]'>{loading && <div className='absolute left-0 right-0 top-[30%] z-50'><Loading/></div>}</div> }
     {!dataChecked && <Loading/>}
-    <ProductDialogs dialogType={dialogType} setdialogType={setdialogType} setloading={setloading} productID={parseInt(params.productID)} selectedReview={selectedReview} selectedRating={selectedRating} setselectedRating={setselectedRating}/>
+    <ProductDialogs dialogType={dialogType} setdialogType={setdialogType} setloading={setloading} productID={parseInt(params.productID)} selectedReview={selectedReview} selectedRating={selectedRating} setselectedRating={setselectedRating} onReviewsChanged={async () => { await dataRequest(); setRefreshTick(t => t + 1); }}/>
     {(dataChecked && data!=undefined) && <>{found.current && <ReviewSection data={data} setdialogType={setdialogType} setloading={setloading} reviewCount={data.length} setselectedReview={setselectedReview}  setselectedRating={setselectedRating} allReview={true} productID={parseInt(params.productID)}/>}</>}
     {(dataChecked && !found.current) && <ProductNotFound/>}
     </>

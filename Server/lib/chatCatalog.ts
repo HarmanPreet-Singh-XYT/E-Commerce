@@ -15,8 +15,10 @@ export const readQuery = (message: string): { words: string[]; maxPrice: number 
   return { words, maxPrice: cap ? Number(cap[1]) : null };
 };
 
-export const findChatProducts = async (message: string, limit = 4): Promise<ChatProduct[]> => {
-  const { words, maxPrice } = readQuery(message);
+export const findChatProducts = async (message: string, limit = 4, priceCap?: number | null): Promise<ChatProduct[]> => {
+  const read = readQuery(message);
+  const { words } = read;
+  const maxPrice = priceCap && priceCap > 0 ? priceCap : read.maxPrice;
   if (words.length === 0) return [];
   const likes = words.map((_, i) => `(p.title ILIKE $${i + 1} OR COALESCE(p.tags,'') ILIKE $${i + 1})`);
   const args: unknown[] = words.map(w => `%${w.replace(/[%_\\]/g, m => `\\${m}`)}%`);

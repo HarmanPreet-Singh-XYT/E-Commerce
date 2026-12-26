@@ -1,4 +1,4 @@
-import { checkSchema, ParamSchema } from 'express-validator';
+import { checkSchema, ParamSchema } from '../lib/expressValidator';
 
 const int = (where: 'body' | 'params' | 'query', optional = false): ParamSchema => ({
   in: [where],

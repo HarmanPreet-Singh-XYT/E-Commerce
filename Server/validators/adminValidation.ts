@@ -1,11 +1,11 @@
 import { IMAGE_REF_MESSAGE, isImageRef } from '../lib/uploads';
-import { checkSchema, ParamSchema } from 'express-validator';
+import { checkSchema, ParamSchema } from '../lib/expressValidator';
 
 const id = (where: 'params' | 'body' = 'params'): ParamSchema => ({
   in: [where], isInt: { options: { min: 1, max: 2_147_483_647 } }, toInt: true, errorMessage: 'Invalid id',
 });
 const pager: Record<string, ParamSchema> = {
-  page: { in: ['query'], optional: true, isInt: { options: { min: 1 } }, toInt: true },
+  page: { in: ['query'], optional: true, isInt: { options: { min: 1, max: 1_000_000 } }, toInt: true },
   limit: { in: ['query'], optional: true, isInt: { options: { min: 1, max: 100 } }, toInt: true },
 };
 
@@ -37,7 +37,7 @@ export const adminProductUpdate = checkSchema({
   id: id(),
   title: { in: ['body'], optional: true, isString: true, trim: true, isLength: { options: { min: 1, max: 255 } } },
   price: { in: ['body'], optional: true, isFloat: { options: { min: 0, max: 99999999 } }, toFloat: true },
-  discount: { in: ['body'], optional: true, isFloat: { options: { min: 0, max: 999.99 } }, toFloat: true },
+  discount: { in: ['body'], optional: true, isFloat: { options: { min: 0, max: 99999999 } }, toFloat: true },
   stock: { in: ['body'], optional: true, isInt: { options: { min: 0, max: 1_000_000 } }, toInt: true },
 });
 export const adminStockAdjust = checkSchema({

@@ -1,5 +1,6 @@
 import { issueToken, passwordMatches } from '../lib/auth';
 import { issueEmailVerification } from '../lib/account';
+import { checkSecondFactor } from '../lib/secondFactor';
 import { badRequest } from '../lib/http';
 import express, { Request, Response } from 'express';
 import { client } from '../data/DB';
@@ -18,7 +19,8 @@ const getAuthenticatedUserID = (req: Request): number | null => req.userId ?? nu
 router.put('/user',userUpdateSchema, async (req: Request, res: Response) => {
     const result = validationResult(req);
     if(result.isEmpty()){
-        const { userName, email, password, mobile_number, dob, userID, currentPassword } = matchedData(req);
+        const { userName, email: rawEmail, password, mobile_number, dob, userID, currentPassword, code } = matchedData(req);
+        const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : rawEmail;
 
         const authenticatedUserID = getAuthenticatedUserID(req);
         if (!authenticatedUserID || authenticatedUserID !== Number(userID)) {
@@ -28,16 +30,26 @@ router.put('/user',userUpdateSchema, async (req: Request, res: Response) => {
         const updatedIP = req.ip; // Capture the IP address from the request
 
         try {
-            // Changing the sign-in credentials needs proof of the current password, so a
-            // stolen session cookie alone can't take over the account.
+            // Changing the sign-in credentials needs proof of the current password (and the
+            // authenticator code when two-step sign-in is on), so a stolen session cookie alone
+            // can't take over the account.
             if (email || password) {
-                const row = (await client.query(`SELECT password, email FROM "${userTable}" WHERE userid = $1`, [userID])).rows[0];
+                const row = (await client.query(`SELECT password, email, totp_enabled_at FROM "${userTable}" WHERE userid = $1`, [userID])).rows[0];
                 const ok = row && typeof currentPassword === 'string' && await passwordMatches(currentPassword, row.password);
                 if (!ok) return res.status(403).json({ error: 'Current password is incorrect' });
+                if (row.totp_enabled_at) {
+                    if (!code || !(await checkSecondFactor(Number(userID), code))) {
+                        return res.status(403).json({ error: 'Enter the code from your authenticator app.', code: 'TWO_FACTOR_REQUIRED' });
+                    }
+                }
                 if (email && email !== row.email) {
-                    const taken = await client.query(`SELECT 1 FROM "${userTable}" WHERE email = $1 AND userid <> $2`, [email, userID]);
+                    const taken = await client.query(`SELECT 1 FROM "${userTable}" WHERE lower(email) = lower($1) AND userid <> $2`, [email, userID]);
                     if (taken.rowCount) return res.status(409).json({ error: 'That email is already in use' });
                 }
+            }
+            if (mobile_number) {
+                const taken = await client.query(`SELECT 1 FROM "${userTable}" WHERE mobile_number = $1 AND userid <> $2`, [mobile_number, userID]);
+                if (taken.rowCount) return res.status(409).json({ error: 'That phone number is already in use' });
             }
             // Validate input (optional)
             const updates = [];
@@ -53,6 +65,8 @@ router.put('/user',userUpdateSchema, async (req: Request, res: Response) => {
                 values.push(email);
                 // A new address has to be confirmed before it can receive orders.
                 updates.push(`email_verified_at = NULL`);
+                // Sessions opened against the old address end; this one gets a fresh token below.
+                updates.push(`token_version = token_version + 1`);
             }
             if (password) {
                 const hash = await bcrypt.hash(password, saltRounds);
@@ -84,7 +98,7 @@ router.put('/user',userUpdateSchema, async (req: Request, res: Response) => {
             await client.query(updateQuery, values);
             if (email) void issueEmailVerification(Number(userID)).catch(err => console.error('verification email failed', err));
 
-            res.status(200).json({ message: 'User updated successfully', ...(password ? { token: await issueToken(userID) } : {}) });
+            res.status(200).json({ message: 'User updated successfully', ...(password || email ? { token: await issueToken(userID) } : {}) });
         } catch (error) {
             res.status(500).json({ error: 'Server error' });
         }

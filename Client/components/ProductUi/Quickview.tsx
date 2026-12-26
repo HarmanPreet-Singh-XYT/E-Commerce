@@ -64,11 +64,13 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
   const colRef = useRef<string>('Default');
   const sizeRef = useRef<string>('Default');
   const [btnLoading, setbtnLoading] = useState(false);
+  const [error, setError] = useState<string|null>(null);
+  const [added, setAdded] = useState(false);
   // Products without options have empty colour/size lists: fall back to the "no option" placeholder (id 0).
   const NO_COLOR = {colorid:0,name:'Default',colorname:'Default',colorclass:''};
   const NO_SIZE = {sizeid:0,name:'Default',sizename:'Default',instock:true};
   const [selectedColor, setSelectedColor] = useState(product.colors[0] ?? NO_COLOR);
-  const [selectedSize, setSelectedSize] = useState(product.sizes[0] ?? NO_SIZE);
+  const [selectedSize, setSelectedSize] = useState(product.sizes.find(s => s.instock) ?? product.sizes[0] ?? NO_SIZE);
   // The card data carries no specs; fetch the top few when the dialog opens so shoppers can judge without leaving the list.
   const [specs, setSpecs] = useState<{ label: string; value: string }[]>([]);
   useEffect(() => {
@@ -92,7 +94,7 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
     productImg:product.images.imglink,
     productAlt:product.images.imgalt,
     productName:product.title,
-    productPrice:parseFloat(product.discount),
+    productPrice:parseFloat(product.discount) || 0,
     productColor:colRef.current,
     productSize:sizeRef.current,
     colorID:selectedColor.colorid,
@@ -100,21 +102,32 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
     quantity: 1,
   };
   const isLogged = appState.loggedIn;
-  const soldOut = product.stock !== undefined && product.stock <= 0;
+  const sizeSoldOut = product.sizes.length > 0 && !selectedSize.instock;
+  const soldOut = (product.stock !== undefined && product.stock <= 0) || sizeSoldOut;
   async function addCart(){
     if (soldOut) return;
+    setError(null);
+    setAdded(false);
     setbtnLoading(true);
     if(isLogged){
-      await cartAddHandler({cartItemID:listID.cartItemID,userID:defaultAccount.userID,productID:product.productid,productPrice:parseInt(product.discount),colorID:selectedColor.colorid,sizeID:selectedSize.sizeid,quantity:1});
+      const added = await cartAddHandler({cartItemID:listID.cartItemID,userID:defaultAccount.userID,productID:product.productid,productPrice:parseFloat(product.discount),colorID:selectedColor.colorid,sizeID:selectedSize.sizeid,quantity:1});
+      if (added.status !== 200) {
+        setError((added as any).data?.error ?? 'We could not add this to your cart. It may be out of stock.');
+        setbtnLoading(false);
+        return;
+      }
       await grabUserData(); // pick up the server's row ids so +/- and remove hit the right line
     }else{
       dispatch(addItemToCart({...cartItemData,productColor:selectedColor.colorname,productSize:selectedSize.sizename}));
     }
     setbtnLoading(false);
+    setAdded(true);
   }
   useEffect(() => {
     setSelectedColor(product.colors[0] ?? NO_COLOR);
-    setSelectedSize(product.sizes[0] ?? NO_SIZE);
+    setSelectedSize(product.sizes.find(s => s.instock) ?? product.sizes[0] ?? NO_SIZE);
+    setError(null);
+    setAdded(false);
   }, [open])
   
   return (
@@ -128,7 +141,7 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
           leaveFrom="opacity-100"
           leaveTo="opacity-0"
         >
-          <div className="fixed inset-0 hidden bg-gray-500/75 transition-opacity md:block" />
+          <div className="fixed inset-0 bg-gray-500/75 transition-opacity" />
         </TransitionChild>
 
         <div className="fixed inset-0 z-10 w-screen overflow-y-auto">
@@ -303,6 +316,7 @@ export default function Quickview({ product, open, setOpen }: ProductCardProps) 
                             
                         </div></div> : soldOut ? "Sold out" : "Add to bag"}
                           </button>
+                          {error ? <p role="alert" className="mt-2 text-sm text-red-600">{error}</p> : added ? <p role="status" className="mt-2 text-sm text-green-600">Added to bag.</p> : null}
                           <div className='w-full flex justify-center mt-2'>
                           <Link href={`/product/${product.productid}`} className="text-sm font-medium text-primary-700 hover:text-primary-500">
                               Go to Product Site

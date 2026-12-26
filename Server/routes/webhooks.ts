@@ -97,14 +97,19 @@ router.post('/', express.raw({ type: 'application/json', limit: '1mb' }), async 
     return res.status(400).json({ error: 'Invalid signature' });
   }
 
+  // Claim the event first with a unique insert, so two simultaneous deliveries cannot both run it.
+  // On a handler failure the claim is released so Stripe's retry is processed again.
+  let claimed = false;
   try {
-    const seen = await client.query(`SELECT 1 FROM stripe_events WHERE event_id = $1`, [event.id]);
-    if (seen.rowCount) return res.status(200).json({ received: true, duplicate: true });
+    const claim = await client.query(
+      `INSERT INTO stripe_events (event_id, type) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING event_id`,
+      [event.id, event.type]);
+    if (!claim.rowCount) return res.status(200).json({ received: true, duplicate: true });
+    claimed = true;
     await handle(event);
-    // Recorded only after success, so a failed attempt is retried by Stripe.
-    await client.query(`INSERT INTO stripe_events (event_id, type) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [event.id, event.type]);
     res.status(200).json({ received: true });
   } catch (err) {
+    if (claimed) await client.query(`DELETE FROM stripe_events WHERE event_id = $1`, [event.id]).catch(() => {});
     console.error(`Webhook ${event.type} (${event.id}) failed`, err);
     res.status(500).json({ error: 'Webhook handler failed' });
   }

@@ -211,6 +211,7 @@ const ProductPage = () => {
       recordView({ productid: data.productid, title: data.title, price: shownPrice, imglink: data.imglink || null, imgalt: data.imgalt || null });
     }, [dataChecked, data.productid, selectedColor.colorid, selectedSize.sizeid]);
     const [dialogType, setdialogType] = useState<null|string>(null)
+    const [, setRefreshTick] = useState(0)
     const dispatch = useAppDispatch();
     const { grabUserData } = userData();
     const defaultAccount = useAppSelector((state) => state.userState.defaultAccount)
@@ -323,6 +324,7 @@ const ProductPage = () => {
         const saved = await wishlistAddHandler({wishlistItemID:listID.wishlistItemID,userID:defaultAccount.userID,productID:data.productid});
         setWishLoading(false);
         if(saved.status !== 200){ setNotice({kind:'error',text:(saved as any).data?.error ?? 'We could not save this to your wishlist. Please try again.'}); return; }
+        await grabUserData(); // pick up the server's wishlist row ids so remove/move hit the right line
         dispatch(addItemToWishlist(wishlistItem));
         setNotice({kind:'ok',text:'Added to your wishlist.'});
           break;
@@ -336,13 +338,21 @@ const ProductPage = () => {
     return (
       <>
       {loading && <div className='w-full h-[500px]'>{loading && <div className='absolute left-0 right-0 top-[30%] z-50'><Loading/></div>}</div> }
-      <ProductDialogs dialogType={dialogType} setdialogType={setdialogType} setloading={setloading} productID={data.productid} selectedReview={selectedReview} selectedRating={selectedRating} setselectedRating={setselectedRating}/>
+      <ProductDialogs dialogType={dialogType} setdialogType={setdialogType} setloading={setloading} productID={data.productid} selectedReview={selectedReview} selectedRating={selectedRating} setselectedRating={setselectedRating} onReviewsChanged={async () => { await dataRequest(); setRefreshTick(t => t + 1); }}/>
     <div className='flex flex-col gap-5 border-t w-full'>
       {!dataChecked && <Loading/>}
       {(dataChecked && data!=undefined) && <>{found.current && <>
       <div className='flex items-center flex-col justify-center'>
             <div className='w-[80%] mb-5 mt-5'>
-                {data.categories.maincategory && data.categories.subcategory && <p>{data.categories.maincategory} {'>'} {data.categories.subcategory}</p>}
+                {data.categories.maincategory && data.categories.subcategory && (
+                  <nav aria-label='Breadcrumb' className='flex flex-wrap items-center gap-2'>
+                    <Link href='/' className='hover:underline'>Home</Link>
+                    <span aria-hidden>&gt;</span>
+                    <Link href={`/categories/${encodeURIComponent(data.categories.maincategory)}`} className='hover:underline'>{data.categories.maincategory}</Link>
+                    <span aria-hidden>&gt;</span>
+                    <Link href={categoryLink(data.categories.maincategory, data.categories.subcategory)} className='hover:underline'>{data.categories.subcategory}</Link>
+                  </nav>
+                )}
             </div>
         </div>
         <div className='flex justify-center gap-10 flex-col items-center lg:flex-row'>
@@ -370,8 +380,10 @@ const ProductPage = () => {
                   ? <p className='text-2xl font-semibold'>Price on request</p>
                   : <div className='flex gap-5 items-center'>
                       <p className='font-bold text-3xl'>{money(shownPrice)}</p>
-                      <p className='line-through'>{money(data.price)}</p>
-                      <p className='text-yellow-500'>{percentageDifference(shownPrice,parseFloat(data.price))}% off</p>
+                      {shownPrice < parseFloat(data.price) && <>
+                        <p className='line-through'>{money(data.price)}</p>
+                        <p className='text-yellow-500'>{percentageDifference(shownPrice,parseFloat(data.price))}% off</p>
+                      </>}
                     </div>}
                 {priceOnRequest
                   ? <p role='status' className='text-gray-600'>Ask us for a price below and we will email you an offer.</p>
@@ -489,7 +501,7 @@ const ProductPage = () => {
         </div></>
         }</>}
         {(dataChecked && found.current && !priceOnRequest && stickyBar) && (
-          <div role='region' aria-label='Quick add to cart' className='fixed inset-x-0 bottom-0 z-30 border-t bg-white/95 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] backdrop-blur'>
+          <div role='region' aria-label='Quick add to cart' className='fixed inset-x-0 bottom-14 z-30 border-t bg-white/95 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] backdrop-blur lg:bottom-0'>
             <div className='mx-auto flex max-w-5xl items-center gap-4 px-4 py-3'>
               <img src={selectedImage.imgLink || data.imglink} alt='' className='hidden h-12 w-12 rounded-md border object-contain bg-white sm:block' />
               <div className='min-w-0 flex-1'>

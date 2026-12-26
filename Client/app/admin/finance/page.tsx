@@ -16,10 +16,13 @@ export default function FinanceOverview() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    setError(null);
     const [o, i, r] = await Promise.all([adminFinanceOverview(from, to), adminFinanceInventory(), adminReceivables()]);
-    if (o.status === 200) setD(o.data); else setError(o.error ?? 'Could not load finance');
-    if (i.status === 200) setInv(i.data);
-    if (r.status === 200) setRec(r.data);
+    if (o.status === 200) setD(o.data); else setD(null);
+    if (i.status === 200) setInv(i.data); else setInv({ error: i.error ?? 'Could not load stock' });
+    if (r.status === 200) setRec(r.data); else setRec({ error: r.error ?? 'Could not load receivables' });
+    const errs = [o.status !== 200 ? (o.error ?? 'Could not load finance') : null, i.status !== 200 ? (i.error ?? 'Could not load stock') : null, r.status !== 200 ? (r.error ?? 'Could not load receivables') : null].filter(Boolean);
+    if (errs.length) setError(errs.join(' · '));
   }, [from, to]);
   useEffect(() => { load(); }, [load]);
 
@@ -38,7 +41,7 @@ export default function FinanceOverview() {
       </div>
       {error && <Notice kind="error">{error}</Notice>}
 
-      {!d ? <Empty>Loading&hellip;</Empty> : <>
+      {!d && error ? <button type="button" onClick={load} className="rounded-lg border border-primary-600 px-4 py-2 text-sm font-medium text-primary-700 hover:bg-gray-50">Try again</button> : !d ? <Empty>Loading&hellip;</Empty> : <>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Stat label="Income" value={money(d.income)} hint={`${d.orders} order${d.orders === 1 ? '' : 's'} · ${money(d.refunded)} refunded`} />
           <Stat label="Cost of goods" value={money(d.cogs)} hint="Frozen on each item when it sold" />

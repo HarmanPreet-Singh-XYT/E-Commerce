@@ -41,8 +41,8 @@ export default function AccessRequests() {
                   </div>
                   {r.status === 'pending' && (
                     <div className="flex gap-2">
-                      <Button onClick={async () => { if (await run(setMsg, () => adminDecideAccessRequest(r.requestid, 'approved'), `${r.capability} enabled for ${r.company_name}`)) load(); }}>Approve</Button>
-                      <Button variant="ghost" onClick={async () => { if (await run(setMsg, () => adminDecideAccessRequest(r.requestid, 'rejected'), 'Request rejected')) load(); }}>Reject</Button>
+                      <Button onClick={async () => { if (confirm(`Enable ${r.capability} for ${r.company_name}? It turns on immediately.`) && await run(setMsg, () => adminDecideAccessRequest(r.requestid, 'approved'), `${r.capability} enabled for ${r.company_name}`)) load(); }}>Approve</Button>
+                      <Button variant="ghost" onClick={async () => { if (confirm(`Reject ${r.company_name}'s request for ${r.capability}?`) && await run(setMsg, () => adminDecideAccessRequest(r.requestid, 'rejected'), 'Request rejected')) load(); }}>Reject</Button>
                     </div>
                   )}
                 </div>

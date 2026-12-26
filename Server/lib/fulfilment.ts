@@ -51,8 +51,9 @@ export const shipSellerItems = async (sellerId: number, orderid: number, t: { tr
     // admin has looked at it.
     const held = (await conn.query(`SELECT 1 FROM orders WHERE orderid = $1 AND held_at IS NOT NULL`, [orderid])).rowCount;
     if (held) throw new CheckoutError('INVALID_STATE', 'This order is on hold for review and cannot be shipped yet.');
-    // Card orders are only shipped once the money has actually arrived.
-    if (o.paymentmethod === 'Card' && o.paymentstatus !== 'Confirmed') throw new CheckoutError('INVALID_STATE', 'The payment for this order has not cleared yet.');
+    // Card orders are only shipped once the money has actually arrived. A partial seller refund
+    // (one line cancelled) still counts as cleared for the remaining lines.
+    if (o.paymentmethod === 'Card' && o.paymentstatus !== 'Confirmed' && o.paymentstatus !== 'Partially Refunded') throw new CheckoutError('INVALID_STATE', 'The payment for this order has not cleared yet.');
     const todo = items.filter(i => i.fulfilment_status === 'Pending');
     if (!todo.length) throw new CheckoutError('INVALID_STATE', 'Your items in this order are already shipped.');
     await conn.query(
@@ -110,7 +111,7 @@ export const cancelSellerItems = async (sellerId: number, orderid: number, reaso
     if (o.paymentmethod === 'Card' && o.paymentstatus !== 'Confirmed' && o.paymentstatus !== 'Partially Refunded') throw new CheckoutError('INVALID_STATE', 'The payment has not cleared yet, so nothing can be refunded. Try again shortly.');
 
     const live = (await conn.query(
-      `SELECT oi.orderitemid, oi.productid, oi.quantity, oi.sizeid, oi.colorid, oi.unit_price, oi.seller_id, oi.fulfilment_status, p.title
+      `SELECT oi.orderitemid, oi.productid, oi.quantity, oi.sizeid, oi.colorid, oi.unit_price, oi.seller_id, oi.fulfilment_status, oi.stock_taken, p.title
        FROM orderitems oi JOIN products p ON p.productid = oi.productid WHERE oi.orderid = $1 AND oi.fulfilment_status <> 'Cancelled' FOR UPDATE OF oi`, [orderid])).rows;
     const mine = live.filter(i => i.seller_id === sellerId && i.fulfilment_status === 'Pending');
     if (!mine.length) throw new CheckoutError('INVALID_STATE', 'You have no unshipped items in this order to cancel.');

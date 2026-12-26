@@ -1,5 +1,5 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client } from '../data/DB';
 import { toHttp } from '../lib/errors';
 import { syncOrderWithDelivery } from '../lib/orders';
@@ -21,7 +21,7 @@ router.get('/riders', checkSchema({ status: { in: ['query'], optional: true, isI
               (SELECT COUNT(*)::int FROM delivery_assignments a WHERE a.rider_id = r.riderid AND a.status = 'delivered') AS delivered,
               (SELECT COUNT(*)::int FROM delivery_assignments a WHERE a.rider_id = r.riderid AND a.status IN ('assigned','picked_up')) AS active
        FROM riders r JOIN users u ON u.userid = r.userid
-       ${status ? 'WHERE r.status = $1' : ''} ORDER BY r.riderid DESC`, status ? [status] : [])).rows;
+       ${status ? 'WHERE r.status = $1' : ''} ORDER BY r.riderid DESC LIMIT 500`, status ? [status] : [])).rows;
     res.json({ riders: rows });
   } catch (err) { fail(res, err); }
 });
@@ -141,21 +141,25 @@ router.post('/dispatch', checkSchema({
 
 router.patch('/assignments/:id', checkSchema({
   id, status: { in: ['body'], isIn: { options: [['assigned', 'picked_up', 'delivered', 'failed']] } },
-  cash_collected: { in: ['body'], optional: { options: { values: 'falsy' } }, isFloat: { options: { min: 0, max: 10_000_000 } }, toFloat: true },
+  cash_collected: { in: ['body'], optional: true, isFloat: { options: { min: 0, max: 10_000_000 } }, toFloat: true },
   note: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, isLength: { options: { max: 500 } } },
 }), async (req: Request, res: Response) => {
   if (!ok(req)) return res.status(400).json({ error: 'Invalid assignment update' });
   const d = matchedData(req);
   try {
+    const current = (await client.query(`SELECT assignmentid, orderid, status FROM delivery_assignments WHERE assignmentid = $1`, [d.id])).rows[0];
+    if (!current) return res.status(404).json({ error: 'Assignment not found' });
+    const allowed = current.status === 'assigned' ? ['picked_up', 'failed'] : current.status === 'picked_up' ? ['delivered', 'failed'] : [];
+    if (d.status !== current.status && !allowed.includes(d.status as string)) {
+      return res.status(409).json({ error: `Cannot move a delivery from ${current.status} to ${d.status}.` });
+    }
     if (d.status === 'picked_up' || d.status === 'delivered') {
-      const a = (await client.query(`SELECT orderid FROM delivery_assignments WHERE assignmentid = $1`, [d.id])).rows[0];
-      if (a) await syncOrderWithDelivery(a.orderid, d.status, req.userId);
+      await syncOrderWithDelivery(current.orderid, d.status, req.userId);
     }
     const r = await client.query(
       `UPDATE delivery_assignments SET status = $2::varchar, cash_collected = COALESCE($3, cash_collected), note = COALESCE($4, note),
               delivered_at = CASE WHEN $2::text = 'delivered' THEN now() ELSE delivered_at END
        WHERE assignmentid = $1 RETURNING *`, [d.id, d.status, d.cash_collected ?? null, d.note ?? null]);
-    if (!r.rowCount) return res.status(404).json({ error: 'Assignment not found' });
     res.json({ assignment: r.rows[0] });
   } catch (err) { fail(res, err); }
 });

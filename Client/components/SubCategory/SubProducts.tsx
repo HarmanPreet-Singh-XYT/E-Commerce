@@ -67,9 +67,10 @@ const ProductCard = ({ product }:{ product:Product }) => {
   const [isHovered, setIsHovered] = useState(false);
   const [productData, setproductData] = useState(defaultProduct);
   const [open, setOpen] = useState(false);
+  const off = percentOff(product.price, product.discount);
   return (
     <div
-      className='relative flex flex-col border rounded-xl lg:max-h-[400px] sm:max-w-[220px] p-1 overflow-hidden transition-shadow duration-300 hover:shadow-lg'
+      className='group relative flex flex-col border rounded-xl lg:max-h-[400px] sm:max-w-[220px] p-1 overflow-hidden transition-shadow duration-300 hover:shadow-lg'
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
@@ -80,13 +81,13 @@ const ProductCard = ({ product }:{ product:Product }) => {
         </div>
       )}
       {product.isnew && (
-        <div className="absolute top-2 -left-8 bg-primary-600 text-white px-10 py-1 z-10 rotate-320 text-[12px] uppercase rounded-sm">
+        <div className={`absolute ${product.issale ? 'top-10' : 'top-2'} -left-8 bg-primary-600 text-white px-10 py-1 z-10 rotate-320 text-[12px] uppercase rounded-sm`}>
           New
         </div>
       )}
-      {product.isdiscount && percentOff(product.price, product.discount) > 0 && (
+      {product.isdiscount && off > 0 && (
         <div className="absolute top-2 left-2 bg-green-500 text-white px-2 text-md uppercase rounded-sm">
-          {percentOff(product.price, product.discount)}% off
+          {off}% off
         </div>
       )}
       {product.stock !== undefined && product.stock <= 0 && (
@@ -94,13 +95,12 @@ const ProductCard = ({ product }:{ product:Product }) => {
       )}
       <div className={`relative transition-transform mb-1 duration-300 ${isHovered && 'scale-105'}`}>
         <img className='min-w-[200px] min-h-[210px]' {...imgProps(product.images.imglink, '(min-width:1280px) 220px, (min-width:640px) 25vw, 50vw')} alt={product.title} />
-        {isHovered && (
-          <button
-            className='absolute bottom-2 left-1/2 rounded-xl transform -translate-x-1/2 w-[100px] h-[30px] flex items-center justify-center bg-black/50 text-white text-sm uppercase transition-opacity duration-300'
-            onClick={() => {setOpen(true);setproductData(product)}}>
-            Quickview
-          </button>
-        )}
+        <button
+          type="button"
+          className='absolute bottom-2 left-1/2 rounded-xl transform -translate-x-1/2 w-[100px] h-[30px] flex items-center justify-center bg-black/50 text-white text-sm uppercase transition-opacity duration-300 md:pointer-events-none md:opacity-0 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:focus-visible:opacity-100'
+          onClick={() => {setOpen(true);setproductData(product)}}>
+          Quickview
+        </button>
       </div>
       <div className='pl-4 pr-4 flex flex-col gap-2'>
         <Link href={`/product/${product.productid}`}><p className='text-[14px] text-primary-700'>{product.category}</p></Link>
@@ -111,7 +111,7 @@ const ProductCard = ({ product }:{ product:Product }) => {
         </div>
         <div className='flex mb-5 items-center gap-4'>
           <p className='font-bold text-[18px]'>{money(product.discount)}</p>
-          <p className='line-through'>{money(product.price)}</p>
+          {off > 0 && <p className='line-through'>{money(product.price)}</p>}
         </div>
       </div>
     </div>

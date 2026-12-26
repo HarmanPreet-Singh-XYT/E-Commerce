@@ -20,7 +20,7 @@ export default function SearchBox() {
 
   useEffect(() => {
     const q = text.trim();
-    if (q.length < 2) { setItems([]); return; }
+    if (q.length < 2) { latest.current++; setItems([]); setActive(-1); return; }
     const mine = ++latest.current;
     const t = setTimeout(async () => {
       const r = await fetchSuggestions(q);
@@ -36,7 +36,7 @@ export default function SearchBox() {
   }, []);
 
   const showing = open && items.length > 0;
-  const results = () => { const q = text.trim(); if (q) { setOpen(false); router.push(`/search/${q.split(/\s+/).join('-')}`); } };
+  const results = () => { const q = text.trim(); if (q) { setOpen(false); router.push(`/search/${encodeURIComponent(q.split(/\s+/).join('-'))}`); } };
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') setOpen(false);
     else if (e.key === 'ArrowDown' && items.length) { e.preventDefault(); setOpen(true); setActive(a => (a + 1) % items.length); }

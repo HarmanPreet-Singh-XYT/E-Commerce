@@ -1,4 +1,4 @@
-import { SOCIALS } from '@/Helpers/store';
+import { SOCIALS, STORE_NAME } from '@/Helpers/store';
 import Link from 'next/link'
 import React,{useState} from 'react'
 import { navBtns } from '@/app/data'
@@ -29,7 +29,7 @@ const Navbar = () => {
                     <FreeShippingBanner />
                 </div>
                 <div>
-                    <div className='flex items-center gap-3'><CurrencyPicker /><p className='text-[18px] hidden sm:block text-sm font-medium'>Shop Now</p></div>
+                    <div className='flex items-center gap-3'><CurrencyPicker /></div>
                 </div>
             </div>
         </div>
@@ -37,7 +37,7 @@ const Navbar = () => {
             <div className='flex justify-evenly items-center w-full flex-col sm:flex-row gap-2 sm:gap-0'>
                 <div className='w-[80%] flex justify-between items-center flex-col sm:flex-row sm:gap-0'>
                     <div>
-                        <Link className='mr-2.5 text-[26px] font-bold whitespace-nowrap' href={"/"} aria-label='H-Comm home'><span className='text-[36px]' aria-hidden>H</span><span aria-hidden>-Comm</span></Link>
+                        <Link className='mr-2.5 text-[26px] font-bold whitespace-nowrap' href={"/"} aria-label={`${STORE_NAME} home`}><span className='text-[36px]' aria-hidden>{STORE_NAME.charAt(0)}</span><span aria-hidden>{STORE_NAME.slice(1)}</span></Link>
                     </div>
                     <SearchBox />
                     <div className='gap-5 text-davysilver my-8 hidden sm:flex sm:items-center'>

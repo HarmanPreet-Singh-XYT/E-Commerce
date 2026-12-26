@@ -10,7 +10,7 @@ export default function SellerAi() {
   const [text, setText] = useState('');
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { sellerAi().then(r => { if (r.status === 200) setState(r.data); }); }, []);
+  useEffect(() => { sellerAi().then(r => { if (r.status === 200) setState(r.data); else setMsg({ kind: 'error', text: r.error ?? 'Could not load AI settings' }); }); }, []);
   return (
     <div className="space-y-4">
       <div><h1 className="text-2xl font-semibold text-gray-900">AI assistant</h1><p className="mt-1 text-sm text-gray-600">Draft product copy for your listings. Nothing is saved until you paste it into a product.</p></div>
@@ -27,7 +27,7 @@ export default function SellerAi() {
           <Button disabled={busy || !state?.configured}>Generate</Button>
         </form>
       </Card>
-      {text && <Card title="Draft" action={<Button variant="ghost" onClick={() => navigator.clipboard.writeText(text)}>Copy</Button>}><p className="whitespace-pre-wrap text-sm text-gray-800 dark:text-gray-200">{text}</p></Card>}
+      {text && <Card title="Draft" action={<Button variant="ghost" onClick={() => navigator.clipboard.writeText(text).then(() => setMsg({ kind: 'ok', text: 'Draft copied to your clipboard.' })).catch(() => setMsg({ kind: 'error', text: 'Could not copy automatically. Select the text and copy it.' }))}>Copy</Button>}><p className="whitespace-pre-wrap text-sm text-gray-800 dark:text-gray-200">{text}</p></Card>}
     </div>
   );
 }

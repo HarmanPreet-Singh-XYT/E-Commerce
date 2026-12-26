@@ -1,6 +1,6 @@
 import express, { Request, Response } from 'express';
 import { botGuard } from '../lib/botguard';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client } from '../data/DB';
 import { getConfig } from '../lib/config';
 import { toHttp } from '../lib/errors';
@@ -29,7 +29,7 @@ const fail = (res: Response, err: unknown) => { const { status, body } = toHttp(
 const check = (req: Request, res: Response) => { const v = validationResult(req); if (!v.isEmpty()) { badRequest(res, v); return false; } return true; };
 const optStr = (max: number) => ({ in: ['body' as const], optional: { options: { values: 'falsy' as const } }, isString: true as const, trim: true as const, isLength: { options: { max } } });
 const idParam = { in: ['params' as const], isInt: { options: { min: 1, max: 2_147_483_647 } }, toInt: true as const };
-const pageQ = { in: ['query' as const], optional: true as const, isInt: { options: { min: 1 } }, toInt: true as const };
+const pageQ = { in: ['query' as const], optional: true as const, isInt: { options: { min: 1, max: 1_000_000 } }, toInt: true as const };
 
 const profileFields = {
   company_name: { in: ['body' as const], isString: true as const, trim: true as const, isLength: { options: { min: 2, max: 255 } }, errorMessage: 'Enter your business name (2-255 characters)' },
@@ -138,10 +138,16 @@ router.patch('/me', requireCapability('storefront'), requireSellerSubscription, 
   if (!check(req, res)) return;
   const d = matchedData(req);
   try {
-    await client.query(
-      `UPDATE sellers SET company_name = COALESCE($2, company_name), business_description = COALESCE($3, business_description), phone_number = COALESCE($4, phone_number),
-              store_url = COALESCE($5, store_url), payout_details = COALESCE($6, payout_details) WHERE seller_id = $1`,
-      [req.sellerId, d.company_name ?? null, d.business_description ?? null, d.phone_number ?? null, d.store_url ?? null, d.payout_details ?? null]);
+    const body = req.body as Record<string, unknown>;
+    const sets: string[] = ['company_name = $2'];
+    const args: unknown[] = [req.sellerId, d.company_name];
+    for (const k of ['business_description', 'phone_number', 'store_url', 'payout_details'] as const) {
+      if (body[k] === undefined) continue;
+      const v = d[k];
+      args.push(v === '' || v === undefined || v === null ? null : v);
+      sets.push(`${k} = $${args.length}`);
+    }
+    await client.query(`UPDATE sellers SET ${sets.join(', ')} WHERE seller_id = $1`, args);
     for (const k of Object.keys(storefrontFields)) {
       if (req.body[k] !== undefined) await client.query(`UPDATE sellers SET ${k} = $2 WHERE seller_id = $1`, [req.sellerId, d[k] === '' ? null : d[k]]);
     }
@@ -172,12 +178,12 @@ router.get('/conversations/:id', checkSchema({ id: idParam }), async (req: Reque
   if (!check(req, res)) return;
   try { res.json(await readConversation(matchedData(req).id, mine(req))); } catch (err) { fail(res, err); }
 });
-router.post('/conversations/:id/reply', approvedOnly, checkSchema({ id: idParam, body: { in: ['body'], optional: { options: { values: 'null' } }, isString: true, trim: true, isLength: { options: { max: 2000 } }, errorMessage: 'Messages can be up to 2000 characters' }, image: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true } }), async (req: Request, res: Response) => {
+router.post('/conversations/:id/reply', approvedOnly, whenWriting(requireSellerSubscription), checkSchema({ id: idParam, body: { in: ['body'], optional: { options: { values: 'null' } }, isString: true, trim: true, isLength: { options: { max: 2000 } }, errorMessage: 'Messages can be up to 2000 characters' }, image: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true } }), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
   const d = matchedData(req);
   try { await assertAccess(d.id, mine(req)); await reply(d.id, 'seller', d.body ?? '', d.image); res.status(201).json({ ok: true }); } catch (err) { fail(res, err); }
 });
-router.post('/conversations/:id/close', approvedOnly, checkSchema({ id: idParam, closed: { in: ['body'], optional: true, isBoolean: true, toBoolean: true } }), async (req: Request, res: Response) => {
+router.post('/conversations/:id/close', approvedOnly, whenWriting(requireSellerSubscription), checkSchema({ id: idParam, closed: { in: ['body'], optional: true, isBoolean: true, toBoolean: true } }), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
   const d = matchedData(req);
   try { await assertAccess(d.id, mine(req)); await setClosed(d.id, d.closed ?? true); res.json({ ok: true }); } catch (err) { fail(res, err); }
@@ -209,17 +215,17 @@ router.get('/stats', async (req: Request, res: Response) => {
         `SELECT COUNT(DISTINCT oi.orderid)::int AS orders, COALESCE(SUM(oi.quantity), 0)::int AS units,
                 COALESCE(SUM(oi.unit_price * oi.quantity), 0) AS gross, COALESCE(SUM(oi.seller_earning), 0) AS earned
          FROM orderitems oi JOIN orders o ON o.orderid = oi.orderid
-         WHERE oi.seller_id = $1 AND o.createdat > now() - interval '30 days' AND o.orderstatus NOT IN ('Cancelled','Failed') AND oi.fulfilment_status <> 'Cancelled'`, [sid]),
+         WHERE oi.seller_id = $1 AND o.createdat > now() - interval '30 days' AND o.orderstatus NOT IN ('Cancelled','Failed','Refunded') AND oi.fulfilment_status <> 'Cancelled'`, [sid]),
       client.query(
         `SELECT COUNT(DISTINCT oi.orderid)::int AS n FROM orderitems oi JOIN orders o ON o.orderid = oi.orderid JOIN payments p ON p.orderid = o.orderid
-         WHERE oi.seller_id = $1 AND oi.fulfilment_status = 'Pending' AND o.orderstatus IN ('Confirmed','Processing') AND (p.paymentmethod <> 'Card' OR p.paymentstatus = 'Confirmed')`, [sid]),
+         WHERE oi.seller_id = $1 AND oi.fulfilment_status = 'Pending' AND o.orderstatus IN ('Confirmed','Processing') AND (p.paymentmethod <> 'Card' OR p.paymentstatus IN ('Confirmed','Partially Refunded'))`, [sid]),
       client.query(
         `SELECT COUNT(*)::int AS n FROM return_requests r WHERE r.status IN ('Requested','Approved','Received')
          AND EXISTS (SELECT 1 FROM orderitems oi WHERE oi.orderid = r.orderid AND oi.seller_id = $1)`, [sid]),
       client.query(
         `SELECT p.productid, p.title, SUM(oi.quantity)::int AS units, SUM(oi.seller_earning) AS earned
          FROM orderitems oi JOIN products p ON p.productid = oi.productid JOIN orders o ON o.orderid = oi.orderid
-         WHERE oi.seller_id = $1 AND o.orderstatus NOT IN ('Cancelled','Failed') AND oi.fulfilment_status <> 'Cancelled' GROUP BY p.productid ORDER BY units DESC LIMIT 5`, [sid]),
+         WHERE oi.seller_id = $1 AND o.orderstatus NOT IN ('Cancelled','Failed','Refunded') AND oi.fulfilment_status <> 'Cancelled' GROUP BY p.productid ORDER BY units DESC LIMIT 5`, [sid]),
       client.query(`SELECT productid, title, stock FROM products WHERE seller_id = $1 AND archived_at IS NULL AND stock <= $2 ORDER BY stock, productid LIMIT 10`, [sid, getConfig().lowStockThreshold]),
       sellerBalance(sid as number),
     ]);
@@ -313,7 +319,7 @@ router.get('/orders/:id', checkSchema({ id: idParam }), async (req: Request, res
        LEFT JOIN productcolors c ON c.colorid = oi.colorid LEFT JOIN productsizes sz ON sz.sizeid = oi.sizeid
        WHERE oi.orderid = $1 AND oi.seller_id = $2 ORDER BY oi.orderitemid`, [oid, req.sellerId])).rows;
     const ret = (await client.query(`SELECT returnid, reason, status, admin_note, createdat FROM return_requests WHERE orderid = $1 ORDER BY returnid DESC LIMIT 1`, [oid])).rows[0] ?? null;
-    const canShip = ['Confirmed', 'Processing'].includes(o.orderstatus) && (o.paymentmethod !== 'Card' || o.paymentstatus === 'Confirmed') && items.some(i => i.fulfilment_status === 'Pending');
+    const canShip = ['Confirmed', 'Processing'].includes(o.orderstatus) && (o.paymentmethod !== 'Card' || ['Confirmed', 'Partially Refunded'].includes(o.paymentstatus)) && items.some(i => i.fulfilment_status === 'Pending');
     const canDeliver = ['Processing', 'Shipped'].includes(o.orderstatus) && items.some(i => i.fulfilment_status === 'Shipped');
     res.json({ order: o, items, return: ret, canShip, canDeliver });
   } catch (err) { fail(res, err); }
@@ -340,6 +346,7 @@ router.patch('/orders/:id/tracking', checkSchema({
   carrier: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, isLength: { options: { max: 30 } } },
 }), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
+  if (req.sellerStatus !== 'approved' && req.sellerStatus !== 'suspended') return res.status(403).json({ error: 'Not allowed' });
   const d = matchedData(req);
   try {
     const r = await client.query(
@@ -359,6 +366,7 @@ router.patch('/orders/:id/tracking', checkSchema({
 
 router.post('/orders/:id/deliver', checkSchema({ id: idParam }), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
+  if (req.sellerStatus !== 'approved' && req.sellerStatus !== 'suspended') return res.status(403).json({ error: 'Not allowed' });
   try {
     await deliverSellerItems(req.sellerId as number, matchedData(req).id);
     res.json({ ok: true });
@@ -370,6 +378,7 @@ router.post('/orders/:id/cancel-items', checkSchema({
   reason: { in: ['body'], isString: true, trim: true, isLength: { options: { min: 3, max: 200 } }, errorMessage: 'Tell the customer why (3-200 characters)' },
 }), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
+  if (req.sellerStatus !== 'approved' && req.sellerStatus !== 'suspended') return res.status(403).json({ error: 'Not allowed' });
   const d = matchedData(req);
   try {
     const r = await cancelSellerItems(req.sellerId as number, d.id, d.reason);
@@ -389,12 +398,14 @@ router.get('/returns', checkSchema({ page: pageQ }), async (req: Request, res: R
               (SELECT string_agg(p.title || ' × ' || oi.quantity, ', ') FROM orderitems oi JOIN products p ON p.productid = oi.productid WHERE oi.orderid = r.orderid AND oi.seller_id = $1) AS my_items
        FROM return_requests r WHERE EXISTS (SELECT 1 FROM orderitems oi WHERE oi.orderid = r.orderid AND oi.seller_id = $1)
        ORDER BY r.createdat DESC LIMIT 20 OFFSET ${(page - 1) * 20}`, [req.sellerId])).rows;
-    res.json({ page, limit: 20, returns: rows });
+    const total = Number((await client.query(
+      `SELECT COUNT(*)::int AS n FROM return_requests r WHERE EXISTS (SELECT 1 FROM orderitems oi WHERE oi.orderid = r.orderid AND oi.seller_id = $1)`, [req.sellerId])).rows[0].n);
+    res.json({ page, limit: 20, total, returns: rows });
   } catch (err) { fail(res, err); }
 });
 
 // A seller can move a return along only when every item in the order is theirs; refunding money stays with the store.
-router.patch('/returns/:id', checkSchema({
+router.patch('/returns/:id', whenWriting(requireSellerSubscription), checkSchema({
   id: idParam, status: { in: ['body'], isIn: { options: [['Approved', 'Rejected', 'Received']] } },
   note: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, isLength: { options: { max: 500 } } },
 }), async (req: Request, res: Response) => {
@@ -413,7 +424,7 @@ router.patch('/returns/:id', checkSchema({
 });
 
 // On an order shared with other sellers the store decides, but each seller can say whether they agree and why.
-router.put('/returns/:id/note', checkSchema({
+router.put('/returns/:id/note', whenWriting(requireSellerSubscription), checkSchema({
   id: idParam, decision: { in: ['body'], isIn: { options: [['Agree', 'Disagree']] } },
   note: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, isLength: { options: { max: 500 } } },
 }), async (req: Request, res: Response) => {
@@ -507,7 +518,7 @@ const range = (q: { from?: string; to?: string }) => {
   return { from: dayOf(from), to: dayOf(to) } as const;
 };
 const SALES = `FROM orderitems oi JOIN products p ON p.productid = oi.productid JOIN orders o ON o.orderid = oi.orderid
-  WHERE oi.seller_id = $1 AND oi.fulfilment_status <> 'Cancelled' AND o.orderstatus NOT IN ('Cancelled', 'Failed', 'Pending')
+  WHERE oi.seller_id = $1 AND oi.fulfilment_status <> 'Cancelled' AND o.orderstatus NOT IN ('Cancelled', 'Failed', 'Pending', 'Refunded')
     AND o.createdat >= $2::date AND o.createdat < $3::date + 1`;
 router.use('/report', requireSellerPermission('reports'), requireCapability('analytics'));
 router.get('/report', checkSchema(rangeQuery), async (req: Request, res: Response) => {
@@ -546,10 +557,13 @@ router.get('/reviews', checkSchema({ page: pageQ }), async (req: Request, res: R
   if (!check(req, res)) return;
   const { page = 1 } = matchedData(req);
   try {
-    res.json({ page, limit: 20, reviews: (await client.query(
+    const reviews = (await client.query(
       `SELECT r.reviewid, p.productid, p.title AS product, r.rating, r.title, r.comment, u.username, r.createdat
        FROM reviews r JOIN products p ON p.productid = r.productid JOIN users u ON u.userid = r.userid
-       WHERE p.seller_id = $1 ORDER BY r.createdat DESC LIMIT 20 OFFSET ${(page - 1) * 20}`, [req.sellerId])).rows });
+       WHERE p.seller_id = $1 ORDER BY r.createdat DESC LIMIT 20 OFFSET ${(page - 1) * 20}`, [req.sellerId])).rows;
+    const total = Number((await client.query(
+      `SELECT COUNT(*)::int AS n FROM reviews r JOIN products p ON p.productid = r.productid WHERE p.seller_id = $1`, [req.sellerId])).rows[0].n);
+    res.json({ page, limit: 20, total, reviews });
   } catch (err) { fail(res, err); }
 });
 

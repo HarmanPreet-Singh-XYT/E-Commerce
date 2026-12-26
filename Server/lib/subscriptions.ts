@@ -35,6 +35,13 @@ export const startPlanCheckout = async (sellerId: number, planid: number, userid
   const subscription = (await client.query(`SELECT 1 FROM seller_subscriptions WHERE seller_id = $1`, [sellerId])).rowCount ?? 0;
 
   if (fee <= 0) {
+    const current = (await client.query(`SELECT stripe_subscription_id FROM seller_subscriptions WHERE seller_id = $1`, [sellerId])).rows[0];
+    if (current?.stripe_subscription_id) {
+      // Never leave Stripe charging for a plan the seller has left.
+      if (!billingConfigured()) throw new CheckoutError('INVALID_STATE', 'Cancel your paid plan before switching to a free one. Online billing is not configured.');
+      await getStripe().subscriptions.cancel(current.stripe_subscription_id);
+      await client.query(`UPDATE seller_subscriptions SET stripe_subscription_id = NULL, cancel_at_period_end = false WHERE seller_id = $1`, [sellerId]);
+    }
     await applySubscription({ sellerId, planid, status: 'active', currentPeriodEnd: new Date(Date.now() + 30 * day).toISOString().slice(0, 10) });
     return { started: true };
   }

@@ -1,4 +1,4 @@
-import { checkSchema } from 'express-validator';
+import { checkSchema } from '../lib/expressValidator';
 const orderCreationSchema = checkSchema({
     userid: {
         in: ['body'],

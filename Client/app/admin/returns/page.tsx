@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { adminReturns, adminUpdateReturn } from '@/app/api/admin';
-import { Badge, Button, Card, Empty, Notice, inputCls, money, run, when } from '@/components/Admin/ui';
+import { Badge, Button, Card, Empty, Notice, Pager, inputCls, money, run, when } from '@/components/Admin/ui';
 
 const NEXT: Record<string, { to: string; label: string; variant?: 'danger' }[]> = {
   Requested: [{ to: 'Approved', label: 'Approve' }, { to: 'Rejected', label: 'Reject', variant: 'danger' }],
@@ -13,15 +13,16 @@ const NEXT: Record<string, { to: string; label: string; variant?: 'danger' }[]> 
 
 export default function AdminReturns() {
   const [status, setStatus] = useState('');
+  const [page, setPage] = useState(1);
   const [data, setData] = useState<any>(null);
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
 
   const load = useCallback(async () => {
-    const r = await adminReturns({ status });
+    const r = await adminReturns({ page, status });
     if (r.status === 200) setData(r.data); else setMsg({ kind: 'error', text: r.error ?? 'Could not load returns' });
-  }, [status]);
+  }, [status, page]);
   useEffect(() => { load(); }, [load]);
 
   const move = async (id: number, to: string) => {
@@ -34,7 +35,7 @@ export default function AdminReturns() {
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold text-gray-900">Returns</h1>
-      <select aria-label="Filter by status" className={inputCls} value={status} onChange={e => setStatus(e.target.value)}>
+      <select aria-label="Filter by status" className={inputCls} value={status} onChange={e => { setStatus(e.target.value); setPage(1); }}>
         {['', 'Requested', 'Approved', 'Received', 'Rejected', 'Refunded'].map(s => <option key={s} value={s}>{s || 'All returns'}</option>)}
       </select>
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
@@ -63,6 +64,7 @@ export default function AdminReturns() {
           ))}
         </div>
       )}
+      {data && <Pager page={page} total={data.total ?? data.returns.length} limit={data.limit ?? 20} onPage={setPage} />}
     </div>
   );
 }

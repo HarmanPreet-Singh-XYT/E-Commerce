@@ -10,15 +10,17 @@ const statusBadge = (s: string) => s === 'approved' ? 'Confirmed' : s === 'pendi
 export default function Affiliate() {
   const [data, setData] = useState<any>(null);
   const [signedOut, setSignedOut] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [details, setDetails] = useState('');
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const load = useCallback(async () => {
+    setFailed(false);
     const r = await affiliateMe();
     if (r.status === 401) { setSignedOut(true); return; }
-    if (r.status !== 200) { setMsg({ kind: 'error', text: r.error ?? 'Could not load your affiliate account' }); return; }
+    if (r.status !== 200) { setFailed(true); setMsg({ kind: 'error', text: r.error ?? 'Could not load your affiliate account' }); return; }
     setData(r.data);
     setDetails(r.data?.affiliate?.payout_details ?? '');
   }, []);
@@ -59,7 +61,8 @@ export default function Affiliate() {
           </Card>
         )}
 
-        {!signedOut && !data && <p className="text-sm text-gray-500">Loading&hellip;</p>}
+        {!signedOut && !data && !failed && <p className="text-sm text-gray-500">Loading&hellip;</p>}
+        {!signedOut && !data && failed && <Card title="Could not load"><Button onClick={load}>Try again</Button></Card>}
 
         {!signedOut && data && !plan && (
           <Card title="Apply to the programme">

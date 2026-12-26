@@ -1,5 +1,5 @@
 import express, { NextFunction, Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client, withTransaction } from '../data/DB';
 import { CheckoutError, toHttp } from '../lib/errors';
 import { badRequest } from '../lib/http';
@@ -108,6 +108,7 @@ router.post('/products/:id/duplicate', checkSchema({ id: id() }), async (req: Re
   const pid = matchedData(req).id as number;
   try {
     const copy = await withTransaction(async conn => {
+      if (sellerScoped) await assertProductRoom(req.sellerId as number, conn);
       const src = (await conn.query(`SELECT title, description, categoryid, price, discount, tags, seller_id, brandid, return_window_days, final_sale, tax_class FROM products WHERE productid = $1`, [pid])).rows[0];
       if (!src) throw new CheckoutError('NOT_FOUND', 'Product not found');
       const n = (await conn.query(
@@ -196,6 +197,8 @@ router.post('/products/:id/archive', adminArchive, async (req: Request, res: Res
       // A seller can bring back what they hid themselves, not what an admin took down.
       const why = (await client.query(`SELECT archive_reason FROM products WHERE productid = $1`, [d.id])).rows[0]?.archive_reason;
       if (why && why !== 'seller') return res.status(403).json({ error: 'This product was taken down by the store. Contact support to have it restored.' });
+      // Restoring brings a product back on sale, so it must fit the plan's live-product limit.
+      await assertProductRoom(req.sellerId as number);
     }
     const r = await client.query(
       `UPDATE products SET archived_at = ${d.archived ? 'COALESCE(archived_at, now())' : 'NULL'}, archive_reason = ${d.archived ? `COALESCE(archive_reason, '${sellerScoped ? 'seller' : 'admin'}')` : 'NULL'}

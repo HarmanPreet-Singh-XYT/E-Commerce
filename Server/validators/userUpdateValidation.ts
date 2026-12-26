@@ -1,5 +1,5 @@
 import { addressRules, PHONE_RE } from './addressRules';
-import { checkSchema } from "express-validator";
+import { checkSchema } from "../lib/expressValidator";
 const customValidation = (value:any, { req, location, path }:{req:any,location:any,path:any}) => {
     if (value === 'false') {
         return true; // Skip validation if 'false'
@@ -13,6 +13,13 @@ const userUpdateSchema = checkSchema({
         optional: { options: { nullable: true, checkFalsy: true } },
         isString: true,
         isLength: { options: { max: 128 } },
+    },
+    code: {
+        in: ['body'],
+        optional: { options: { nullable: true, checkFalsy: true } },
+        isString: true,
+        trim: true,
+        isLength: { options: { max: 20 } },
     },
     userName: {
         in: ['body'],

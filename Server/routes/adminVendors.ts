@@ -1,8 +1,8 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client, withTransaction } from '../data/DB';
 import { CheckoutError, toHttp } from '../lib/errors';
-import { CAPABILITIES, isCapabilityAvailable } from '../lib/capabilities';
+import { AVAILABLE_CAPABILITIES, CAPABILITIES, isCapabilityAvailable } from '../lib/capabilities';
 import { assertPlanCapacity, planForSeller } from '../lib/plans';
 import { accountMail } from '../lib/mailer';
 import { siteUrl } from '../lib/store';
@@ -57,16 +57,16 @@ router.patch('/vendor-plans/:id', checkSchema({
   active: flag(),
 }), async (req: Request, res: Response) => {
   if (!ok(req)) return res.status(400).json({ error: 'Check the plan details' });
-  const b = req.body ?? {};
+  const d = matchedData(req);
   const sets: string[] = [];
-  const args: unknown[] = [matchedData(req).id];
+  const args: unknown[] = [d.id];
   for (const [field, column] of [['name', 'name'], ['monthlyFee', 'monthly_fee'], ['commissionPercent', 'commission_percent'], ['trialDays', 'trial_days'], ['active', 'active']] as const) {
-    if (b[field] === undefined) continue;
-    args.push(b[field]); sets.push(`${column} = $${args.length}`);
+    if (d[field] === undefined) continue;
+    args.push(d[field]); sets.push(`${column} = $${args.length}`);
   }
   for (const [field, column] of [['productLimit', 'product_limit'], ['staffLimit', 'staff_limit']] as const) {
-    if (b[field] === undefined) continue;
-    args.push(b[field] === null || b[field] === '' ? null : Number(b[field])); sets.push(`${column} = $${args.length}`);
+    if (d[field] === undefined) continue;
+    args.push(d[field] === null || d[field] === '' ? null : Number(d[field])); sets.push(`${column} = $${args.length}`);
   }
   if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
   try {
@@ -100,7 +100,7 @@ router.get('/vendor-subscriptions', async (_req: Request, res: Response) => {
        FROM sellers s
        LEFT JOIN seller_subscriptions ss ON ss.seller_id = s.seller_id
        LEFT JOIN vendor_plans vp ON vp.planid = ss.planid
-       ORDER BY s.company_name`)).rows;
+       ORDER BY s.company_name LIMIT 1000`)).rows;
     res.json({ sellers });
   } catch (err) { fail(res, err); }
 });
@@ -171,14 +171,14 @@ router.patch('/onboarding-steps/:id', checkSchema({
   id, title: { ...str(2, 120), optional: true as const }, fields: { ...fieldList, optional: true as const }, required: flag(), sortOrder: { in: ['body'], optional: true, isInt: { options: { min: 0, max: 1000 } }, toInt: true }, active: flag(),
 }), async (req: Request, res: Response) => {
   if (!ok(req)) return res.status(400).json({ error: 'Check the step details' });
-  const b = req.body ?? {};
+  const d = matchedData(req);
   const sets: string[] = [];
-  const args: unknown[] = [matchedData(req).id];
-  if (b.title !== undefined) { args.push(b.title); sets.push(`title = $${args.length}`); }
-  if (b.fields !== undefined) { args.push(JSON.stringify(b.fields)); sets.push(`fields = $${args.length}::jsonb`); }
-  if (b.required !== undefined) { args.push(Boolean(b.required)); sets.push(`required = $${args.length}`); }
-  if (b.sortOrder !== undefined) { args.push(Number(b.sortOrder)); sets.push(`sort_order = $${args.length}`); }
-  if (b.active !== undefined) { args.push(Boolean(b.active)); sets.push(`active = $${args.length}`); }
+  const args: unknown[] = [d.id];
+  if (d.title !== undefined) { args.push(d.title); sets.push(`title = $${args.length}`); }
+  if (d.fields !== undefined) { args.push(JSON.stringify(d.fields)); sets.push(`fields = $${args.length}::jsonb`); }
+  if (d.required !== undefined) { args.push(Boolean(d.required)); sets.push(`required = $${args.length}`); }
+  if (d.sortOrder !== undefined) { args.push(Number(d.sortOrder)); sets.push(`sort_order = $${args.length}`); }
+  if (d.active !== undefined) { args.push(Boolean(d.active)); sets.push(`active = $${args.length}`); }
   if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
   try {
     const r = await client.query(`UPDATE onboarding_steps SET ${sets.join(', ')} WHERE stepid = $1 RETURNING *`, args);
@@ -253,7 +253,7 @@ router.get('/sellers/:id/capabilities', checkSchema({ id }), async (req: Request
   } catch (err) { fail(res, err); }
 });
 router.patch('/sellers/:id/capabilities', checkSchema({
-  id, capability: { in: ['body'], isIn: { options: [CAPABILITIES] } }, enabled: { in: ['body'], isBoolean: true, toBoolean: true },
+  id, capability: { in: ['body'], isIn: { options: [AVAILABLE_CAPABILITIES] } }, enabled: { in: ['body'], isBoolean: true, toBoolean: true },
 }), async (req: Request, res: Response) => {
   if (!ok(req)) return res.status(400).json({ error: 'Validation error' });
   const d = matchedData(req);

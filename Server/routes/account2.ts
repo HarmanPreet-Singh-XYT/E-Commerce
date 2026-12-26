@@ -1,5 +1,5 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client, withTransaction } from '../data/DB';
 import { verifyUnsubscribeToken } from '../lib/auth';
 import { addItemsToCart } from '../lib/cartItems';
@@ -68,7 +68,7 @@ router.post('/user/wishlist/move-to-cart', checkSchema({ wishlistItemID: { in: [
 router.get('/articles/:id', checkSchema({ id: { in: ['params'], isInt: { options: { min: 1, max: 2_147_483_647 } }, toInt: true } }), async (req: Request, res: Response) => {
   if (!validationResult(req).isEmpty()) return res.status(404).json({ error: 'Article not found' });
   try {
-    const { rows } = await client.query(`SELECT * FROM articles WHERE article_id = $1`, [matchedData(req).id]);
+    const { rows } = await client.query(`SELECT article_id, category, title, imglink, imgalt, author, published_date, content FROM articles WHERE article_id = $1 AND published_date IS NOT NULL`, [matchedData(req).id]);
     if (!rows[0]) return res.status(404).json({ error: 'Article not found' });
     res.json({ data: rows[0] });
   } catch (err) { fail(res, err); }

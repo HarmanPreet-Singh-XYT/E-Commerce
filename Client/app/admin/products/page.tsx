@@ -26,7 +26,7 @@ function Row({ p, onChanged, setMsg }: { p: any; onChanged: () => void; setMsg: 
       <td className="pr-4 text-gray-500">{money(p.price)}</td>
       <td className="pr-4">
         <div className="flex items-center gap-1">
-          <input aria-label={`Selling price for ${p.title}`} type="number" step="0.01" min="0" max="999.99" className={`${inputCls} w-24`} value={price} onChange={e => setPrice(e.target.value)} />
+          <input aria-label={`Selling price for ${p.title}`} type="number" step="0.01" min="0" max="99999999" className={`${inputCls} w-24`} value={price} onChange={e => setPrice(e.target.value)} />
           <Button variant="ghost" disabled={busy || !dirtyPrice || price === ''} onClick={() => go(() => adminUpdateProduct(p.productid, { discount: Number(price) }), `Price updated for ${p.title}`)}>Save</Button>
         </div>
       </td>
@@ -36,6 +36,10 @@ function Row({ p, onChanged, setMsg }: { p: any; onChanged: () => void; setMsg: 
         <div className="flex items-center gap-1">
           <input aria-label={`Stock change for ${p.title}`} type="number" step="1" className={`${inputCls} w-24`} placeholder="+/- units" value={delta} onChange={e => setDelta(e.target.value)} />
           <Button disabled={busy || !delta || !Number.isInteger(Number(delta)) || Number(delta) === 0} onClick={() => go(() => adminAdjustStock(p.productid, Number(delta)), `Stock adjusted for ${p.title}`)}>Apply</Button>
+        </div>
+      </td>
+      <td>
+        <div className="flex items-center gap-1">
           <Button variant="ghost" disabled={busy} onClick={copy}>Duplicate</Button>
           <Button variant="ghost" disabled={busy} onClick={() => { if (p.archived_at || confirm(`Archive "${p.title}"? It disappears from the store but keeps its order history.`)) go(() => adminArchiveProduct(p.productid, !p.archived_at), p.archived_at ? `${p.title} restored` : `${p.title} archived`); }}>{p.archived_at ? 'Restore' : 'Archive'}</Button>
         </div>
@@ -72,7 +76,7 @@ export default function AdminProducts() {
       <Card>
         {!data ? <Empty>Loading&hellip;</Empty> : data.products.length === 0 ? <Empty>No products match.</Empty> : (
           <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">Product</th><th className="pr-4">Status</th><th className="pr-4">List price</th><th className="pr-4">Selling price</th><th className="pr-4">In stock</th><th className="pr-4">Sold</th><th>Adjust stock</th></tr></thead>
+            <thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">Product</th><th className="pr-4">Status</th><th className="pr-4">List price</th><th className="pr-4">Selling price</th><th className="pr-4">In stock</th><th className="pr-4">Sold</th><th className="pr-4">Adjust stock</th><th>Actions</th></tr></thead>
             <tbody className="divide-y divide-gray-100">{data.products.map((p: any) => <Row key={p.productid} p={p} onChanged={load} setMsg={setMsg} />)}</tbody>
           </table></div>
         )}

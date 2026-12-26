@@ -38,7 +38,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     );
   }
   const groups: NavGroup[] = GROUPS
-    .map(g => ({ title: g.title, items: g.items.filter(([href]) => me.data?.role !== 'support' || SUPPORT_NAV.has(href)) }))
+    .map(g => ({ title: g.title, items: g.items.filter(([href]) => me.data?.role !== 'support' || (SUPPORT_NAV.has(href) && (href !== '/admin/pos' || me.data?.posAccess))) }))
     .filter(g => g.items.length > 0);
   return (
     <div className="min-h-screen bg-gray-50 md:flex">

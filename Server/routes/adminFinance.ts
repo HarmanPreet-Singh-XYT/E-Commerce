@@ -1,8 +1,9 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client } from '../data/DB';
 import { toHttp } from '../lib/errors';
 import { sendCsv } from '../lib/csv';
+import { REFUND_SHARE } from '../lib/sql';
 import { accountMail } from '../lib/mailer';
 import { siteUrl, storeName } from '../lib/store';
 
@@ -16,15 +17,23 @@ const ok = (req: Request) => validationResult(req).isEmpty();
 const idParam = { in: ['params' as const], isInt: { options: { min: 1, max: 2_147_483_647 } }, toInt: true as const };
 const date = { in: ['query' as const], optional: true as const, isISO8601: true as const };
 const range = (d: Record<string, unknown>) => {
-  const to = typeof d.to === 'string' && d.to ? d.to : new Date().toISOString().slice(0, 10);
-  const from = typeof d.from === 'string' && d.from ? d.from : `${to.slice(0, 8)}01`;
+  const to = typeof d.to === 'string' && d.to ? d.to.slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const from = typeof d.from === 'string' && d.from ? d.from.slice(0, 10) : `${to.slice(0, 8)}01`;
   return { from, to };
+};
+/** True when the queried window is backwards or absurdly wide. */
+const badRange = (d: Record<string, unknown>): boolean => {
+  const { from, to } = range(d);
+  const f = new Date(`${from}T00:00:00Z`).getTime(), t = new Date(`${to}T00:00:00Z`).getTime();
+  if (!Number.isFinite(f) || !Number.isFinite(t) || f > t) return true;
+  return (t - f) / 86_400_000 > 3660;
 };
 
 const money = (v: unknown) => Number(v ?? 0);
 
 router.get('/finance/overview', checkSchema({ from: date, to: date }), async (req: Request, res: Response) => {
   if (!ok(req)) return res.status(400).json({ error: 'Use valid dates' });
+  if (badRange(matchedData(req))) return res.status(400).json({ error: 'Choose a date range that starts before it ends (up to 10 years).' });
   const { from, to } = range(matchedData(req));
   try {
     const [orders, refunds, cogs, expenses, recent] = await Promise.all([
@@ -32,7 +41,7 @@ router.get('/finance/overview', checkSchema({ from: date, to: date }), async (re
         `SELECT COALESCE(SUM(o.totalamount),0) AS gross, COUNT(*)::int AS orders
          FROM orders o WHERE o.orderstatus NOT IN ('Failed','Cancelled') AND o.createdat::date BETWEEN $1 AND $2`, [from, to]),
       client.query(
-        `SELECT COALESCE(SUM(p.refunded_amount),0) AS refunded FROM payments p JOIN orders o ON o.orderid = p.orderid
+        `SELECT COALESCE(SUM(GREATEST(p.refunded_amount - COALESCE(p.item_refunded,0), 0)),0) AS refunded FROM payments p JOIN orders o ON o.orderid = p.orderid
          WHERE o.orderstatus NOT IN ('Failed','Cancelled') AND o.createdat::date BETWEEN $1 AND $2`, [from, to]),
       client.query(
         `SELECT COALESCE(SUM(oi.cost_price * oi.quantity),0) AS cogs,
@@ -119,13 +128,14 @@ router.get('/finance/receivables', async (_req: Request, res: Response) => {
   try {
     const rows = (await client.query(
       `SELECT s.seller_id, s.company_name,
-              COALESCE(SUM(oi.seller_earning),0) AS earnings,
+              COALESCE(SUM(oi.seller_earning * (1 - ${REFUND_SHARE})),0) AS earnings,
               COALESCE(SUM(oi.unit_price * oi.quantity),0) AS gross,
               COUNT(DISTINCT oi.orderid)::int AS orders,
               COALESCE((SELECT SUM(amount) FROM seller_payouts sp WHERE sp.seller_id = s.seller_id),0) AS paid
        FROM sellers s
-       JOIN orderitems oi ON oi.seller_id = s.seller_id
+       JOIN orderitems oi ON oi.seller_id = s.seller_id AND oi.fulfilment_status <> 'Cancelled'
        JOIN orders o ON o.orderid = oi.orderid AND o.orderstatus NOT IN ('Failed','Cancelled')
+       JOIN payments p ON p.orderid = o.orderid
        GROUP BY s.seller_id ORDER BY earnings DESC`)).rows.map(r => ({
       seller_id: r.seller_id, company_name: r.company_name, orders: Number(r.orders),
       gross: money(r.gross), earnings: money(r.earnings), commission: money(r.gross) - money(r.earnings),
@@ -185,6 +195,7 @@ router.get('/payments/transactions', checkSchema({
 // ------------------------------------------------------------------------ reports
 router.get('/finance/reports', checkSchema({ from: date, to: date }), async (req: Request, res: Response) => {
   if (!ok(req)) return res.status(400).json({ error: 'Use valid dates' });
+  if (badRange(matchedData(req))) return res.status(400).json({ error: 'Choose a date range that starts before it ends (up to 10 years).' });
   const { from, to } = range(matchedData(req));
   try {
     const [income, cogs, expenses] = await Promise.all([
@@ -211,6 +222,7 @@ router.get('/finance/reports', checkSchema({ from: date, to: date }), async (req
 
 router.get('/finance/reports.csv', checkSchema({ from: date, to: date }), async (req: Request, res: Response) => {
   if (!ok(req)) return res.status(400).json({ error: 'Use valid dates' });
+  if (badRange(matchedData(req))) return res.status(400).json({ error: 'Choose a date range that starts before it ends (up to 10 years).' });
   const { from, to } = range(matchedData(req));
   try {
     const { rows } = await client.query(
@@ -263,7 +275,8 @@ router.post('/orders/:id/balance-paid', checkSchema({ id: idParam }), async (req
   if (!ok(req)) return res.status(400).json({ error: 'Validation error' });
   try {
     const r = await client.query(
-      `UPDATE orders SET balance_due = 0, balance_paid_at = now() WHERE orderid = $1 AND is_preorder AND balance_paid_at IS NULL RETURNING orderid`, [matchedData(req).id]);
+      `UPDATE orders SET balance_paid_amount = balance_due, balance_due = 0, balance_paid_at = now()
+       WHERE orderid = $1 AND is_preorder AND balance_paid_at IS NULL RETURNING orderid`, [matchedData(req).id]);
     if (!r.rowCount) return res.status(404).json({ error: 'No pre-order balance is open for that order' });
     await client.query(`INSERT INTO order_status_history (orderid, status, note) SELECT orderid, orderstatus, 'Pre-order balance marked paid by staff' FROM orders WHERE orderid = $1`, [matchedData(req).id]);
     res.json({ ok: true });

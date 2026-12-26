@@ -46,7 +46,7 @@ const topCat = [{
 }];
 const navBtns = [
     {name:"Home",isExtendable:false,extendables:[],catLink:'/'},
-    {name:"Categories",isExtendable:false,extendables:[],catLink:''},
+    {name:"Categories",isExtendable:false,extendables:[],catLink:'/categories'},
     {name:"Brands",isExtendable:false,extendables:[],catLink:'/brands'},
     {name:"Men's",isExtendable:true,extendables:[
         {
@@ -394,9 +394,7 @@ const footerCategories = [
             { name: 'Bangles', subcatLink: '/sub-category/jewellery/bangles' },
             { name: 'Bracelets', subcatLink: '/sub-category/jewellery/bracelets' },
             { name: 'Nosepin', subcatLink: '/sub-category/jewellery/nosepin' },
-            { name: 'Chain', subcatLink: '/sub-category/jewellery/chain' },
-            { name: 'Earrings', subcatLink: '/sub-category/jewellery/earrings' },
-            { name: 'Couple Rings', subcatLink: '/sub-category/jewellery/couple-rings' }
+            { name: 'Chain', subcatLink: '/sub-category/jewellery/chain' }
         ]
     },
     {
@@ -415,9 +413,7 @@ const footerCategories = [
             { name: 'Hair Colors', subcatLink: '/sub-category/cosmetics/hair-colors' },
             { name: 'Hair Dye', subcatLink: '/sub-category/cosmetics/hair-dye' },
             { name: 'Sunscreen', subcatLink: '/sub-category/cosmetics/sunscreen' },
-            { name: 'Skin Lotion', subcatLink: '/sub-category/cosmetics/skin-lotion' },
-            { name: 'Liner', subcatLink: '/sub-category/cosmetics/liner' },
-            { name: 'Lipstick', subcatLink: '/sub-category/cosmetics/lipstick' }
+            { name: 'Skin Lotion', subcatLink: '/sub-category/cosmetics/skin-lotion' }
         ]
     }
 ];
@@ -538,7 +534,7 @@ const featuresSec = [
         title: "Return Policy",
         description: "Easy & Free Return",
         siteLink:"",
-        icon:'fa-solid fa-backward fa-2xl',
+        icon:'fa-solid fa-rotate-left fa-2xl',
     },
     {
         title: "30% Money Back",
@@ -547,27 +543,13 @@ const featuresSec = [
         icon:'fa-solid fa-gift fa-2xl',
     }
 ];
-const currentEvent = {
-    discount:25,
-    titleFirst:"Summer",
-    titleLast:"Collection",
-    starting:10,
-    isDiscount:true,
-    eventLink:''
-}
-const testimonial = {
-    imgLink:'/assets/testimonial-1.jpg',
-    name:'ALAN DOE',
-    position:'CEO & Founder Invision',
-    description:'Quality products, fair prices, and fast delivery.'
-}
 const categoryDropDown = [
     {
         title:'Electronics',
-        catLink:"/electronics",
+        catLink:"electronics",
         imgLink:"/assets/electronics-banner-1.jpg",
         imgAlt:"",
-        imgRedirectLink:"",
+        imgRedirectLink:"/categories/electronics",
         subCategories:[
             {
                 title:"Desktop",
@@ -589,14 +571,34 @@ const categoryDropDown = [
                 title:"Headphone",
                 link:"/sub-category/electronics/headphone",
             },
+            {
+                title:"Smart Watch",
+                link:"/sub-category/electronics/smart-watch",
+            },
+            {
+                title:"Smart TV",
+                link:"/sub-category/electronics/smart-TV",
+            },
+            {
+                title:"Keyboard",
+                link:"/sub-category/electronics/keyboard",
+            },
+            {
+                title:"Mouse",
+                link:"/sub-category/electronics/mouse",
+            },
+            {
+                title:"Microphone",
+                link:"/sub-category/electronics/microphone",
+            },
         ]
     },
     {
         title:"Men's",
-        catLink:"/men",
+        catLink:"men",
         imgLink:"/assets/mens-banner.jpg",
         imgAlt:"",
-        imgRedirectLink:"",
+        imgRedirectLink:"/categories/men",
         subCategories:[
             {
                 title:"Formal",
@@ -622,10 +624,10 @@ const categoryDropDown = [
     },
     {
         title:"Women's",
-        catLink:"/women",
+        catLink:"women",
         imgLink:"/assets/womens-banner.jpg",
         imgAlt:"",
-        imgRedirectLink:"",
+        imgRedirectLink:"/categories/women",
         subCategories:[
             {
                 title:"Formal",
@@ -646,35 +648,6 @@ const categoryDropDown = [
             {
                 title:"Bags",
                 link:"/sub-category/women/bags",
-            },
-        ]
-    },
-    {
-        title:'Electronics',
-        catLink:"/electronics",
-        imgLink:"/assets/electronics-banner-2.jpg",
-        imgAlt:"",
-        imgRedirectLink:"",
-        subCategories:[
-            {
-                title:"Smart Watch",
-                link:"/sub-category/electronics/smart-watch",
-            },
-            {
-                title:"Smart TV",
-                link:"/sub-category/electronics/smart-TV",
-            },
-            {
-                title:"Keyboard",
-                link:"/sub-category/electronics/keyboard",
-            },
-            {
-                title:"Mouse",
-                link:"/sub-category/electronics/mouse",
-            },
-            {
-                title:"Microphone",
-                link:"/sub-category/electronics/microphone",
             },
         ]
     },
@@ -921,4 +894,4 @@ const serviceFeatures = [
     },
 ];
 const allCategories = [{name:"Men's",link:'/categories/MEN'},{name:"Women's",link:'/categories/WOMEN'},{name:'Cosmetics',link:'/categories/Cosmetics'},{name:'Electronics',link:'/categories/electronics'},{name:'Perfume',link:'/categories/perfume'},{name:'Jewellery',link:'/categories/jewellery'},{name:'Footwear',link:'/categories/footwear'},{name:'Fashion',link:'/categories/fashion'}]
-export {topCat, allCategories, serviceFeatures, loginFeatures,  navBtns,  aboutUS, availableCategories, paymentSecure, leftStatus, categoryDropDown,  footerCategories, footerSections, featuresSec, currentEvent, testimonial};
+export {topCat, allCategories, serviceFeatures, loginFeatures,  navBtns,  aboutUS, availableCategories, paymentSecure, leftStatus, categoryDropDown,  footerCategories, footerSections, featuresSec};

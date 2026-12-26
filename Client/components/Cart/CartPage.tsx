@@ -43,7 +43,14 @@ export default function CartPage() {
             <p className="text-sm text-gray-500">Shipping and taxes are worked out at checkout.</p>
             <div className="flex flex-wrap justify-end gap-3">
               <button type="button" onClick={toggleCart} className="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-800 hover:bg-gray-50">Change quantities</button>
-              <Link href={appState.loggedIn ? '/cart-checkout' : '/sign-in?next=/cart-checkout'} className="rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-700">Checkout</Link>
+              {appState.loggedIn ? (
+                <Link href="/cart-checkout" className="rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-700">Checkout</Link>
+              ) : (
+                <>
+                  <Link href="/guest-cart-checkout" className="rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-700">Checkout as guest</Link>
+                  <Link href="/sign-in?next=/cart-checkout" className="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-800 hover:bg-gray-50">Log in to checkout</Link>
+                </>
+              )}
             </div>
           </div>
         </>

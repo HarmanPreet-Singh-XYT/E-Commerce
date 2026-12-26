@@ -1,7 +1,8 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client, withTransaction } from '../data/DB';
-import { toHttp } from '../lib/errors';
+import { CheckoutError, toHttp } from '../lib/errors';
+import { clientIp, keyedLimiter } from '../middleware/rateLimit';
 import { CAPABILITIES, capabilityEnabled, isCapabilityAvailable } from '../lib/capabilities';
 import { assertPlanCapacity, planForSeller, sellerProductCount } from '../lib/plans';
 import { SELLER_SECTIONS, requireSellerOwner, requireSellerSubscription } from '../lib/sellerPermissions';
@@ -77,7 +78,8 @@ router.put('/plan', requireSellerOwner, checkSchema({ planid: { in: ['body'], is
       return res.status(409).json({ error: 'This plan is billed monthly. Use the subscription checkout to switch.', code: 'PLAN_CHECKOUT_REQUIRED' });
     }
     if (Number(plan.monthly_fee) === 0) {
-      await applySubscription({ sellerId: req.sellerId as number, planid, status: 'active', currentPeriodEnd: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) });
+      // Going free ends an active paid subscription rather than leaving Stripe billing in the background.
+      await startPlanCheckout(req.sellerId as number, planid, req.userId as number);
     } else {
       const trialEnds = new Date(Date.now() + Number(plan.trial_days) * 86_400_000).toISOString().slice(0, 10);
       await applySubscription({ sellerId: req.sellerId as number, planid, status: 'trial', trialEnds, currentPeriodEnd: trialEnds });
@@ -117,7 +119,9 @@ router.get('/ai', requireSellerOwner, requireCapability('ai_studio'), async (_re
   res.json({ configured: aiConfigured(), model: aiModel() });
 });
 
-router.post('/ai/generate', requireSellerOwner, requireCapability('ai_studio'), requireSellerSubscription, async (req: Request, res: Response) => {
+router.post('/ai/generate', requireSellerOwner, requireCapability('ai_studio'), requireSellerSubscription,
+  keyedLimiter(20, 60 * 60, (req: Request) => `sellerai:${req.sellerId ?? clientIp(req)}`, 'Too many AI requests. Please try again later.'),
+  async (req: Request, res: Response) => {
   if (!aiConfigured()) return res.status(503).json({ error: 'AI is not configured on this store.', code: 'AI_NOT_CONFIGURED' });
   const prompt = String(req.body?.prompt ?? '').trim().slice(0, 4000);
   const kind = String(req.body?.kind ?? 'product description').slice(0, 40);
@@ -155,9 +159,11 @@ router.post('/boosts', requireSellerOwner, requireCapability('boosts'), requireS
       `SELECT productid FROM products WHERE productid = $1 AND seller_id = $2 AND archived_at IS NULL`, [d.productid, req.sellerId])).rows[0];
     if (!product) return res.status(404).json({ error: 'Product not found' });
     const total = Math.round(Number(d.daily_rate) * Number(d.days) * 100) / 100;
-    const bal = await sellerBalance(req.sellerId as number);
-    if (total > bal.available + 0.001) return res.status(409).json({ error: `A boost of ${total.toFixed(2)} needs available earnings. Only ${bal.available.toFixed(2)} is available.` });
     const out = await withTransaction(async conn => {
+      // Lock the seller row so a boost cannot race a payout or a settlement run and overspend.
+      await conn.query(`SELECT seller_id FROM sellers WHERE seller_id = $1 FOR UPDATE`, [req.sellerId]);
+      const bal = await sellerBalance(req.sellerId as number, conn);
+      if (total > bal.available + 0.001) throw new CheckoutError('INVALID_STATE', `A boost of ${total.toFixed(2)} needs available earnings. Only ${bal.available.toFixed(2)} is available.`);
       const c = await conn.query(
         `INSERT INTO boost_campaigns (seller_id, productid, daily_rate, starts_on, ends_on)
          VALUES ($1,$2,$3,CURRENT_DATE,CURRENT_DATE + ($4::int - 1)) RETURNING *`,

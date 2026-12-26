@@ -5,12 +5,14 @@ import { Badge, Button, Card, Empty, Notice, money } from '@/components/Admin/ui
 
 export default function SellerPlan() {
   const [data, setData] = useState<any>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
+    setLoadError(null);
     const r = await sellerPlan();
-    if (r.status === 200) setData(r.data); else setMsg({ kind: 'error', text: r.error ?? 'Could not load your plan' });
+    if (r.status === 200) setData(r.data); else setLoadError(r.error ?? 'Could not load your plan');
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -52,7 +54,8 @@ export default function SellerPlan() {
         <p className="mt-1 text-sm text-gray-600">Monthly fee, commission and listing limits. A change applies from now on; past orders keep their original rate.</p>
       </div>
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
-      {!data ? <Empty>Loading&hellip;</Empty> : <>
+      {loadError && <Notice kind="error">{loadError} <button type="button" onClick={load} className="ml-2 underline">Try again</button></Notice>}
+      {!data && !loadError ? <Empty>Loading&hellip;</Empty> : !data ? null : <>
         <Card title="Current plan">
           <div className="grid gap-3 text-sm sm:grid-cols-4">
             <div><div className="text-gray-500">Plan</div><div className="text-lg font-semibold">{plan.name ?? 'No plan'}</div><Badge value={plan.status === 'trial' ? 'Requested' : plan.status === 'past_due' ? 'Rejected' : 'Confirmed'} /></div>

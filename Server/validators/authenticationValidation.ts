@@ -1,5 +1,5 @@
 import { PHONE_RE } from './addressRules';
-import { checkSchema } from 'express-validator'
+import { checkSchema } from '../lib/expressValidator'
 const signUpSchema = checkSchema({
     userName: {
         errorMessage: 'The userName must be at least 2 characters',

@@ -1,6 +1,6 @@
 import { sendCsv } from '../lib/csv';
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client, withTransaction } from '../data/DB';
 import { CheckoutError, toHttp } from '../lib/errors';
 import { randomInt } from 'crypto';
@@ -75,7 +75,7 @@ const newGiftCode = () => 'GC-' + Array.from({ length: 12 }, (_, i) => (i && i %
 router.get('/gift-cards', async (_req, res) => {
   try {
     const { rows } = await client.query(
-      `SELECT g.cardid, g.cardname, g.cardcode, g.balance, g.currency, g.expirydate, g.status, g.recipientemail, g.createdat,
+      `SELECT g.cardid, g.cardname, g.cardcode, g.balance, g.currency, g.expirydate, g.status, g.recipientemail, g.message, g.createdat,
               COALESCE(SUM(o.gift_card_amount) FILTER (WHERE NOT o.gift_restored), 0) AS spent
        FROM giftcards g LEFT JOIN orders o ON o.gift_card_id = g.cardid
        GROUP BY g.cardid ORDER BY g.createdat DESC NULLS LAST, g.cardid DESC LIMIT 500`);

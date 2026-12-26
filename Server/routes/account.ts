@@ -1,5 +1,5 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { confirmEmail, deleteAccount, exportAccount, issueEmailVerification, sendDeletionCode } from '../lib/account';
 import { toHttp } from '../lib/errors';
 import { client } from '../data/DB';
@@ -21,12 +21,13 @@ router.post('/user/verify-email', checkSchema({ token: { in: ['body'], isString:
 });
 
 // Public: for someone who signed up but cannot sign in until they confirm. Always answers the same, so it reveals nothing.
-const confirmationLimiter = keyedLimiter(3, 60 * 60, req => (typeof req.body?.email === 'string' ? `confirm:${req.body.email}` : undefined), 'Too many requests. Please try again later.');
+const normaliseEmail = (req: Request): string => typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+const confirmationLimiter = keyedLimiter(3, 60 * 60, req => { const e = normaliseEmail(req); return e ? `confirm:${e}` : undefined; }, 'Too many requests. Please try again later.');
 router.post('/user/resend-confirmation', confirmationLimiter, async (req: Request, res: Response) => {
   try {
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+    const email = normaliseEmail(req);
     if (email) {
-      const u = (await client.query(`SELECT userid FROM users WHERE email = $1 AND email_verified_at IS NULL AND deleted_at IS NULL`, [email])).rows[0];
+      const u = (await client.query(`SELECT userid FROM users WHERE lower(email) = lower($1) AND email_verified_at IS NULL AND deleted_at IS NULL`, [email])).rows[0];
       if (u) void issueEmailVerification(u.userid).catch(err => console.error('verification email failed', err));
     }
     res.status(200).json({ message: 'If that address needs confirming, we have sent a new link.' });
@@ -52,6 +53,14 @@ router.post('/user/export', async (req: Request, res: Response) => {
   } catch (err) { fail(res, err); }
 });
 
+// Signs out everywhere: the copied/browser token is revoked by bumping its version.
+router.post('/user/logout', async (req: Request, res: Response) => {
+  try {
+    await client.query(`UPDATE users SET token_version = token_version + 1 WHERE userid = $1`, [req.userId]);
+    res.status(200).json({ ok: true });
+  } catch (err) { fail(res, err); }
+});
+
 router.post('/user/delete-account/code', deleteLimiter, async (req: Request, res: Response) => {
   try {
     await sendDeletionCode(req.userId as number);
@@ -62,11 +71,12 @@ router.post('/user/delete-account/code', deleteLimiter, async (req: Request, res
 router.post('/user/delete-account', deleteLimiter, checkSchema({
   password: { in: ['body'], optional: true, isString: true, notEmpty: true, isLength: { options: { max: 128 } } },
   otp: { in: ['body'], optional: true, isString: true, isLength: { options: { min: 6, max: 6 } } },
+  code: { in: ['body'], optional: true, isString: true, trim: true, isLength: { options: { max: 20 } } },
 }), async (req: Request, res: Response) => {
   const d = matchedData(req);
   if (!validationResult(req).isEmpty() || (!d.password && !d.otp)) return res.status(400).json({ error: 'Password is required' });
   try {
-    await deleteAccount(req.userId as number, { password: d.password, otp: d.otp });
+    await deleteAccount(req.userId as number, { password: d.password, otp: d.otp, code: d.code });
     res.status(200).json({ message: 'Account deleted' });
   } catch (err) { fail(res, err); }
 });

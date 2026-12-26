@@ -10,7 +10,8 @@ export default function AdminAnalytics() {
   const [data, setData] = useState<any>(null);
   const [msg, setMsg] = useState<string | null>(null);
   useEffect(() => {
-    adminAnalytics(days).then(r => { if (r.status === 200) setData(r.data); else setMsg(r.error ?? 'Could not load analytics'); });
+    setMsg(null);
+    adminAnalytics(days).then(r => { if (r.status === 200) { setData(r.data); setMsg(null); } else { setData(null); setMsg(r.error ?? 'Could not load analytics'); } });
   }, [days]);
   const max = Math.max(1, ...(data?.daily ?? []).map((d: any) => d.views));
   return (
@@ -24,7 +25,7 @@ export default function AdminAnalytics() {
         </label>
       </div>
       {msg && <Notice kind="error">{msg}</Notice>}
-      {!data ? <p className="text-sm text-gray-500">Loading&hellip;</p> : <>
+      {!data && !msg ? <p className="text-sm text-gray-500">Loading&hellip;</p> : !data ? null : <>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat label="Page views" value={data.views} />
           <Stat label="Visitors" value={data.visitors} />

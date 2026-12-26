@@ -7,14 +7,17 @@ import { Badge, Card, Empty, Notice, Pager, Stat, money, when } from '@/componen
 export default function SellerEarnings() {
   const [page, setPage] = useState(1);
   const [d, setD] = useState<any>(null);
-  const [payouts, setPayouts] = useState<any[]>([]);
+  const [payouts, setPayouts] = useState<any[] | null>(null);
+  const [payoutError, setPayoutError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(async () => {
     const r = await sellerEarnings({ page });
-    if (r.status === 200) setD(r.data); else setError(r.error ?? 'Could not load earnings');
+    if (r.status === 200) { setD(r.data); setError(null); } else setError(r.error ?? 'Could not load earnings');
   }, [page]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { sellerPayouts().then(r => r.status === 200 && setPayouts(r.data.payouts)); }, []);
+  useEffect(() => {
+    sellerPayouts().then(r => r.status === 200 ? setPayouts(r.data.payouts ?? []) : setPayoutError(r.error ?? 'Could not load payouts'));
+  }, []);
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold text-gray-900">Earnings & payouts</h1>
@@ -43,9 +46,10 @@ export default function SellerEarnings() {
         </Card>
       </>}
       <Card title="Payout history">
-        {payouts.length === 0 ? <Empty>No payouts yet.</Empty> : (
-          <table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">Date</th><th className="pr-4">Method</th><th className="pr-4">Reference</th><th className="text-right">Amount</th></tr></thead>
-            <tbody className="divide-y divide-gray-100">{payouts.map(p => <tr key={p.payoutid}><td className="py-2 pr-4">{when(p.createdat)}</td><td className="pr-4">{p.method}</td><td className="pr-4 text-gray-600">{p.reference ?? '—'}</td><td className="text-right font-medium">{money(p.amount)}</td></tr>)}</tbody></table>
+        {payoutError && <Notice kind="error">{payoutError}</Notice>}
+        {payouts === null ? <Empty>Loading&hellip;</Empty> : payouts.length === 0 ? <Empty>No payouts yet.</Empty> : (
+          <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">Date</th><th className="pr-4">Method</th><th className="pr-4">Reference</th><th className="text-right">Amount</th></tr></thead>
+            <tbody className="divide-y divide-gray-100">{payouts.map(p => <tr key={p.payoutid}><td className="py-2 pr-4">{when(p.createdat)}</td><td className="pr-4">{p.method}</td><td className="pr-4 text-gray-600">{p.reference ?? '—'}</td><td className="text-right font-medium">{money(p.amount)}</td></tr>)}</tbody></table></div>
         )}
       </Card>
     </div>

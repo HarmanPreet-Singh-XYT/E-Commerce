@@ -1,5 +1,5 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client } from '../data/DB';
 import { accountMail } from '../lib/mailer';
 import { siteUrl } from '../lib/store';
@@ -26,7 +26,7 @@ router.get('/affiliates', checkSchema({
               (SELECT COALESCE(SUM(amount),0) FROM affiliate_payouts p WHERE p.affiliateid = a.affiliateid) AS paid
        FROM affiliates a JOIN users u ON u.userid = a.userid
        ${status ? 'WHERE a.status = $1' : ''}
-       ORDER BY a.affiliateid DESC`, status ? [status] : [])).rows;
+       ORDER BY a.affiliateid DESC LIMIT 1000`, status ? [status] : [])).rows;
     res.json({ affiliates: rows });
   } catch (err) { fail(res, err); }
 });

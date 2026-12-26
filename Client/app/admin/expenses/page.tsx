@@ -2,21 +2,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { adminCreateExpense, adminDeleteExpense, adminFinanceExpenses } from '@/app/api/admin';
-import { Button, Card, Empty, Notice, inputCls, money, run } from '@/components/Admin/ui';
+import { Button, Card, Empty, Notice, Pager, inputCls, money, run } from '@/components/Admin/ui';
 
 const blank = { category: '', description: '', amount: '', spentOn: new Date().toISOString().slice(0, 10) };
 const CATEGORIES = ['Rent', 'Salaries', 'Advertising', 'Shipping supplies', 'Software', 'Utilities', 'Other'];
 
 export default function Expenses() {
+  const [page, setPage] = useState(1);
   const [data, setData] = useState<any>(null);
   const [f, setF] = useState(blank);
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const r = await adminFinanceExpenses();
+    const r = await adminFinanceExpenses(page);
     if (r.status === 200) setData(r.data); else setMsg({ kind: 'error', text: r.error ?? 'Could not load expenses' });
-  }, []);
+  }, [page]);
   useEffect(() => { load(); }, [load]);
 
   const add = async (e: React.FormEvent) => {
@@ -68,6 +69,7 @@ export default function Expenses() {
             </tbody>
           </table></div>
         )}
+        {data && <Pager page={page} total={data.total ?? data.expenses.length} limit={data.limit ?? 50} onPage={setPage} />}
       </Card>
     </div>
   );

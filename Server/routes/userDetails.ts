@@ -5,6 +5,7 @@ import { client } from '../data/DB';
 import jwt from 'jsonwebtoken';
 import { AddressInsertSchema, cartActionSchema, cartItemSchema, orderSchema, userIDSchema, userTokenSchema, wishlistActionSchema, wishlistRemoveSchema } from '../validators/userDetailsValidation';
 import { matchedData, validationResult } from 'express-validator';
+import { addItemsToCart } from '../lib/cartItems';
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_ENCRYPTION_KEY as string;
 interface JwtPayload {
@@ -282,41 +283,12 @@ router.post('/user/insert/cartitem',cartItemSchema,async(req:Request,res:Respons
     const result = validationResult(req);
     if(result.isEmpty()){
         const { userID, productID, quantity, sizeID, colorID } = matchedData(req);
-        
-        const checkQuery = `
-            SELECT cartitemid, quantity 
-            FROM cartitems 
-            WHERE userid = $1 AND productid = $2 AND sizeid = $3 AND colorid = $4
-        `;
-        const checkValues = [userID, productID, sizeID, colorID];
-    
-        const insertQuery = `
-            INSERT INTO cartitems (userid, productid, quantity, sizeid, colorid) 
-            VALUES ($1, $2, $3, $4, $5)
-        `;
-        const insertValues = [userID, productID, quantity, sizeID, colorID];
-    
-        const updateQuery = `
-            UPDATE cartitems 
-            SET quantity = quantity + $1 
-            WHERE cartitemid = $2
-        `;
-    
         try {
-            const stock = await client.query(`SELECT stock FROM products WHERE productid = $1 AND archived_at IS NULL`, [productID]);
-            if (!stock.rows[0]) return res.status(404).json({ error: 'This product is no longer available' });
-            if (stock.rows[0].stock <= 0) return res.status(409).json({ error: 'This product is out of stock', code: 'OUT_OF_STOCK' });
-            const checkResult = await client.query(checkQuery, checkValues);
-    
-            if (checkResult.rows.length > 0) {
-                // Item already exists, update its quantity
-                const existingCartItemID = checkResult.rows[0].cartitemid;
-                await client.query(updateQuery, [quantity, existingCartItemID]);
-            } else {
-                // Item does not exist, insert a new row
-                await client.query(insertQuery, insertValues);
-            }
-    
+            // One shared validator: the option must belong to the product, be available and in stock.
+            const out = await addItemsToCart(client as never, Number(userID), [{
+                productID: Number(productID), colorID: Number(colorID) || 0, sizeID: Number(sizeID) || 0, quantity: Number(quantity),
+            }]);
+            if (out.added === 0) return res.status(409).json({ error: 'This product is out of stock or no longer available', code: 'OUT_OF_STOCK' });
             res.status(200).json({ message: 'CartItem added or updated successfully' });
         } catch (error) {
             res.status(500).json({ message: 'Internal Server Error' });
@@ -355,28 +327,22 @@ router.post('/user/insert/wishlistitem',wishlistActionSchema,async(req:Request,r
         `;
         const checkValues = [userID, productID];
     
-        const insertQuery = `
-            INSERT INTO wishlistitems (wishlistitemid, userid, productid) 
-            VALUES ($1, $2, $3)
-        `;
-        const insertValues = [wishlistItemID, userID, productID];
-    
         try {
             const checkResult = await client.query(checkQuery, checkValues);
     
             if (checkResult.rows.length > 0) {
                 // Item already exists, do not insert again
-                res.status(200).json({ message: 'Item already exists in wishlist' });
+                res.status(200).json({ message: 'Item already exists in wishlist', wishlistItemID: checkResult.rows[0].wishlistitemid });
             } else {
-                // Item does not exist, insert a new row
-                await client.query(insertQuery, insertValues);
-                res.status(200).json({ message: 'Item added Successfully' });
+                // The database assigns the id: a client-made one could collide with another user's row.
+                const inserted = await client.query(`INSERT INTO wishlistitems (userid, productid) VALUES ($1, $2) RETURNING wishlistitemid`, [userID, productID]);
+                res.status(200).json({ message: 'Item added Successfully', wishlistItemID: inserted.rows[0].wishlistitemid });
             }
         } catch (error) {
             res.status(500).json({ message: 'Internal Server Error' });
         }
     }
-    else res.status(500).json({ message: 'Internal Server Error' });
+    else res.status(400).json({ message: 'Validation error' });
 });
 router.delete('/user/delete/wishlistitem',wishlistRemoveSchema,async(req:Request,res:Response)=>{
     const result = validationResult(req);

@@ -30,8 +30,10 @@ export default function Settlements() {
   };
 
   const open = async (id: number) => {
+    setDetail(null);
     const r = await adminSettlement(id);
     if (r.status === 200) setDetail(r.data);
+    else setMsg({ kind: 'error', text: r.error ?? 'Could not load that settlement run' });
   };
 
   const downloadCsv = () => {

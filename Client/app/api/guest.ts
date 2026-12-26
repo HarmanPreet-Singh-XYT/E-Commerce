@@ -1,6 +1,7 @@
 "use server"
 import backendClient from '../../Helpers/backendClient';
 import { setSessionCookie } from '../../Helpers/session';
+import { cookies } from 'next/headers';
 
 export interface GuestForm {
   email: string; name: string; phone: string;
@@ -12,6 +13,8 @@ export interface GuestForm {
 /** Starts an isolated guest session (2 hours) and signs the browser in to it, so the normal checkout can take over. */
 export async function guestStartHandler(form: GuestForm) {
   try {
+    // A signed-in shopper must never be swapped onto an isolated guest session.
+    if ((await cookies()).get('sessionhold')?.value) return { status: 409, data: { error: 'You are already signed in. Continue with your account instead.' } };
     const response = await backendClient.post(`/api/guest/start`, form);
     await setSessionCookie(response.data.token, false);
     return { status: response.status };

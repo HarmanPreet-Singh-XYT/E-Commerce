@@ -11,6 +11,7 @@ interface propForm{
   dob: string|boolean;
   password:string|boolean;
   currentPassword?:string;
+  code?:string;
 }
 interface Address {
     addressType:string;
@@ -24,12 +25,12 @@ interface Address {
     userName:string;
 }
 
-export async function userUpdateHandler({ userID,userName, email, mobile_number, dob,password,currentPassword }:propForm) {
+export async function userUpdateHandler({ userID,userName, email, mobile_number, dob,password,currentPassword,code }:propForm) {
   try {
-    const response = await (await userClient()).put(`/api/update/user`, { userID, userName, email, mobile_number, dob,password,currentPassword });
+    const response = await (await userClient()).put(`/api/update/user`, { userID, userName, email, mobile_number, dob,password,currentPassword,code });
     // Changing the password signs out every session; this one is handed a fresh token.
     if (response.data?.token) await setSessionCookie(response.data.token);
-    return {status:response.status}
+    return {status:response.status, data: response.data}
   } catch (error: any) {
     if (error.response) {
       return { status: error.response.status, data: error.response.data };
@@ -126,12 +127,12 @@ export async function sendDeletionCodeHandler() {
 }
 
 /** `proof` is the password, or the six-digit emailed code for accounts that have no password (Google sign-in). */
-export async function deleteAccountHandler(proof: string, kind: 'password' | 'otp' = 'password') {
+export async function deleteAccountHandler(proof: string, kind: 'password' | 'otp' = 'password', code?: string) {
   try {
-    const response = await (await userClient()).post(`/api/user/delete-account`, kind === 'otp' ? { otp: proof } : { password: proof });
+    const response = await (await userClient()).post(`/api/user/delete-account`, { ...(kind === 'otp' ? { otp: proof } : { password: proof }), ...(code?.trim() ? { code: code.trim() } : {}) });
     // The account (and so the session) is gone: drop the cookie too.
     (await cookies()).delete('sessionhold');
-    return { status: response.status };
+    return { status: response.status, data: response.data };
   } catch (error: any) {
     if (error.response) return { status: error.response.status, data: error.response.data };
     return { status: 500, error: 'Internal Server Error' };

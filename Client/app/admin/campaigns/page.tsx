@@ -4,6 +4,15 @@ import { adminCampaigns, adminCreateCampaign, adminDeleteCampaign, adminUpdateCa
 import { Badge, Button, Card, Empty, Notice, inputCls, run, when } from '@/components/Admin/ui';
 
 const blank = { title: '', body: '', link_url: '', image_url: '', placement: 'home_top', starts_at: '', ends_at: '', priority: '0', active: true };
+/** ISO from the server -> value for a datetime-local input, in the admin's own timezone. */
+const localInput = (v?: string | null) => {
+  if (!v) return '';
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+const toIso = (v: string) => { if (!v) return undefined; const d = new Date(v); return Number.isNaN(d.getTime()) ? undefined : d.toISOString(); };
 
 export default function AdminCampaigns() {
   const [items, setItems] = useState<any[] | null>(null);
@@ -22,7 +31,7 @@ export default function AdminCampaigns() {
     setEditing(c.bannerid);
     setF({
       title: c.title, body: c.body ?? '', link_url: c.link_url ?? '', image_url: c.image_url ?? '', placement: c.placement,
-      starts_at: c.starts_at ? String(c.starts_at).slice(0, 16) : '', ends_at: c.ends_at ? String(c.ends_at).slice(0, 16) : '',
+      starts_at: localInput(c.starts_at), ends_at: localInput(c.ends_at),
       priority: String(c.priority ?? 0), active: c.active,
     });
   };
@@ -32,7 +41,7 @@ export default function AdminCampaigns() {
     setBusy(true);
     const body: Record<string, unknown> = {
       title: f.title.trim(), body: f.body.trim() || undefined, link_url: f.link_url.trim() || undefined, image_url: f.image_url.trim() || undefined,
-      placement: f.placement.trim() || 'home_top', starts_at: f.starts_at || undefined, ends_at: f.ends_at || undefined,
+      placement: f.placement.trim() || 'home_top', starts_at: toIso(f.starts_at), ends_at: toIso(f.ends_at),
       priority: Number(f.priority) || 0, active: f.active,
     };
     const ok = editing ? await run(setMsg, () => adminUpdateCampaign(editing, body), 'Campaign saved') : await run(setMsg, () => adminCreateCampaign(body), 'Campaign created');
@@ -52,6 +61,7 @@ export default function AdminCampaigns() {
           <label className="text-sm text-gray-700 sm:col-span-2">Title<input required maxLength={120} className={`${inputCls} mt-1 w-full`} value={f.title} onChange={e => setF({ ...f, title: e.target.value })} /></label>
           <label className="text-sm text-gray-700 sm:col-span-2">Message<textarea rows={2} maxLength={500} className={`${inputCls} mt-1 w-full`} value={f.body} onChange={e => setF({ ...f, body: e.target.value })} /></label>
           <label className="text-sm text-gray-700">Link<input maxLength={255} className={`${inputCls} mt-1 w-full`} placeholder="/deals" value={f.link_url} onChange={e => setF({ ...f, link_url: e.target.value })} /></label>
+          <label className="text-sm text-gray-700">Image link<input maxLength={255} className={`${inputCls} mt-1 w-full`} placeholder="https://… or /uploads/…" value={f.image_url} onChange={e => setF({ ...f, image_url: e.target.value })} /></label>
           <label className="text-sm text-gray-700">Placement<input maxLength={40} className={`${inputCls} mt-1 w-full`} value={f.placement} onChange={e => setF({ ...f, placement: e.target.value })} /></label>
           <label className="text-sm text-gray-700">Starts<input type="datetime-local" className={`${inputCls} mt-1 w-full`} value={f.starts_at} onChange={e => setF({ ...f, starts_at: e.target.value })} /></label>
           <label className="text-sm text-gray-700">Ends<input type="datetime-local" className={`${inputCls} mt-1 w-full`} value={f.ends_at} onChange={e => setF({ ...f, ends_at: e.target.value })} /></label>

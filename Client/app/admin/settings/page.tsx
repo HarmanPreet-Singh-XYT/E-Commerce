@@ -8,11 +8,16 @@ const FIELDS: { key: string; label: string; help: string; step?: string; blankMe
   { key: 'freeShippingThreshold', label: 'Free shipping over', help: 'Orders at or above this amount (after discounts) ship free.', step: '0.01', blankMeans: 'Never' },
   { key: 'codFee', label: 'Cash on delivery fee', help: 'Added to cash-on-delivery orders.', step: '0.01' },
   { key: 'taxRatePercent', label: 'Sales tax (%)', help: 'Added to every order, e.g. 8.5.', step: '0.01', max: '100' },
+  { key: 'taxReducedPercent', label: 'Reduced tax rate (%)', help: 'Rate for products in the reduced tax class (e.g. food or books).', step: '0.01', max: '100' },
+  { key: 'riskMediumThreshold', label: 'Risk score: medium at', help: 'Orders scoring at or above this are marked medium risk.', step: '1', max: '100' },
+  { key: 'riskHighThreshold', label: 'Risk score: high at', help: 'Orders scoring at or above this are marked high risk.', step: '1', max: '100' },
+  { key: 'riskHoldThreshold', label: 'Risk score: hold orders at', help: 'Orders scoring at or above this are held for review before fulfilment.', step: '1', max: '100' },
   { key: 'returnWindowDays', label: 'Return window (days)', help: 'How long after delivery a customer can request a return.', step: '1' },
   { key: 'deliveryDays', label: 'Delivery estimate (days)', help: 'Used for the estimated delivery date on new orders.', step: '1' },
   { key: 'fxMarkupPercent', label: 'Currency conversion markup (%)', help: 'Added to the exchange rate when a customer pays in another currency, to cover the card network’s conversion cost. 0 charges the plain rate.', step: '0.1', max: '100' },
   { key: 'commissionPercent', label: 'Seller commission (%)', help: 'The share of each seller item’s price the store keeps. A seller can have their own rate, and a change only affects new orders.', step: '0.01', max: '100' },
   { key: 'lowStockThreshold', label: 'Low-stock warning at', help: 'Products at or below this many units show up under “Low stock”.', step: '1' },
+  { key: 'newsletterDoubleOptIn', label: 'Newsletter double opt-in', help: 'When on, new subscribers must click a confirmation link before they count as subscribed.', step: '1', toggle: true },
   { key: 'vendorRegistrationOpen', label: 'Seller applications open', help: '0 closes the “Sell on this store” application form. Existing sellers keep working.', step: '1', toggle: true },
   { key: 'vendorRequirePlan', label: 'Require a vendor plan when applying', help: 'When on, applicants must choose a plan before their application is accepted.', step: '1', toggle: true },
   { key: 'affiliateCommissionPercent', label: 'Affiliate commission (%)', help: 'The default share of a referred order’s goods value an affiliate earns. Each affiliate can have their own rate.', step: '0.01', max: '100' },
@@ -40,7 +45,11 @@ export default function AdminSettings() {
       ga4Id: val('ga4Id'), gtmId: val('gtmId'), metaPixelId: val('metaPixelId'), tiktokPixelId: val('tiktokPixelId'), plausibleDomain: val('plausibleDomain'),
     });
   };
-  const apply = (s: any) => { setData(s); setF(Object.fromEntries(FIELDS.map(x => [x.key, s[x.key].value === null ? '' : String(s[x.key].value)]))); };
+  const apply = (s: any) => {
+    if (!s) return;
+    setData(s);
+    setF(Object.fromEntries(FIELDS.map(x => [x.key, s[x.key]?.value == null ? '' : String(s[x.key].value)])));
+  };
   useEffect(() => { adminSettings().then(r => { if (r.status !== 200) return setMsg({ kind: 'error', text: r.error ?? 'Could not load settings' }); apply(r.data.settings); applyText(r.data.text); }); }, []);
 
   const save = async (e: React.FormEvent) => {
@@ -59,8 +68,10 @@ export default function AdminSettings() {
     setBusy(false);
   };
   const reset = async (key: string) => {
+    setBusy(true);
     let next: any = null;
     if (await run(setMsg, async () => { const r = await adminSaveSettings({ [key]: null }); if (r.status === 200) next = r.data.settings; return r; }, 'Back to the server default')) apply(next);
+    setBusy(false);
   };
   const saveText = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,8 +99,8 @@ export default function AdminSettings() {
               {x.toggle
                 ? <input id={x.key} type="checkbox" role="switch" className="h-5 w-5 accent-primary-600" checked={f[x.key] === '1'} onChange={e => setF({ ...f, [x.key]: e.target.checked ? '1' : '0' })} />
                 : <input id={x.key} type="number" min="0" max={x.max} step={x.step} className={`${inputCls} w-40`} value={f[x.key] ?? ''} placeholder={x.blankMeans ?? ''} onChange={e => setF({ ...f, [x.key]: e.target.value })} />}
-              <span className="text-xs text-gray-500">{data[x.key].source === 'admin' ? 'Set here' : data[x.key].source === 'environment' ? 'From server config' : 'Default'}</span>
-              {data[x.key].source === 'admin' && <button type="button" className="text-xs font-medium text-primary-700 hover:underline" onClick={() => reset(x.key)}>Use server default</button>}
+              <span className="text-xs text-gray-500">{data[x.key]?.source === 'admin' ? 'Set here' : data[x.key]?.source === 'environment' ? 'From server config' : 'Default'}</span>
+              {data[x.key]?.source === 'admin' && <button type="button" disabled={busy} className="text-xs font-medium text-primary-700 hover:underline disabled:opacity-50" onClick={() => reset(x.key)}>Use server default</button>}
             </div>
             <p className="mt-1 text-xs text-gray-500">{x.help}{x.blankMeans ? ` Leave blank for: ${x.blankMeans}.` : ''}</p>
           </div>

@@ -18,6 +18,8 @@ declare module 'express-serve-static-core' {
  */
 const SUPPORT_ALLOWED: [string, RegExp][] = [
   ['GET', /^\/(me|stats|orders|customers|returns|messages|conversations|reviews)(\/\d+)?$/],
+  ['GET', /^\/orders\/\d+\/invoice\/(online|pos|sticker)$/],
+  ['GET', /^\/consignments\/\d+\/label$/],
   ['GET', /^\/pos(\/.*)?$/],
   ['POST', /^\/pos\/sale$/],
   ['PATCH', /^\/orders\/\d+\/(status|tracking)$/],
@@ -50,6 +52,14 @@ const requireAdmin = async (req: Request, res: Response, next: NextFunction) => 
     if (!who) return res.status(401).json({ error: 'Unauthorized' });
     if (who.role === 'support') {
       if (!supportMay(req.method, req.path)) return res.status(403).json({ error: 'Your support account cannot do this. Ask an admin.', code: 'SUPPORT_ONLY' });
+      // Money stays with admins: support can move an order forward or handle a return,
+      // but cancelling a paid order or refunding a return triggers real refunds.
+      if (req.method === 'PATCH' && /^\/orders\/\d+\/status$/.test(req.path) && req.body?.status === 'Cancelled') {
+        return res.status(403).json({ error: 'Only an admin can cancel an order.', code: 'SUPPORT_ONLY' });
+      }
+      if (req.method === 'PATCH' && /^\/returns\/\d+$/.test(req.path) && req.body?.status === 'Refunded') {
+        return res.status(403).json({ error: 'Only an admin can refund a return.', code: 'SUPPORT_ONLY' });
+      }
       // A staff member can be paused, or limited to some sections.
       const staff = (await client.query(`SELECT active, permissions FROM staff_members WHERE userid = $1`, [who.userId])).rows[0];
       if (staff && staff.active === false) return res.status(403).json({ error: 'Your staff access has been paused.', code: 'STAFF_DISABLED' });
@@ -67,11 +77,12 @@ const requireAdmin = async (req: Request, res: Response, next: NextFunction) => 
   }
 };
 
-const SENSITIVE_KEY = /pass|token|secret|code|otp|payout|iban|account_?number|card|authorization|api_?key/i;
+const SENSITIVE_KEY = /pass|token|secret|code|otp|payout|iban|account_?number|card|authorization|api_?key|email|phone|mobile|contact/i;
 /** A copy of a request body that is safe to keep: secret-looking fields blanked, long text cut short. */
 export const redactBody = (value: unknown, depth = 0): unknown => {
   if (typeof value === 'string') return value.length > 500 ? `${value.slice(0, 500)}…` : value;
   if (value === null || typeof value !== 'object') return value;
+  if (Buffer.isBuffer(value) || ArrayBuffer.isView(value)) return '[binary upload]';
   if (depth > 4) return '[nested]';
   if (Array.isArray(value)) return value.slice(0, 50).map(v => redactBody(v, depth + 1));
   return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, SENSITIVE_KEY.test(k) ? '[redacted]' : redactBody(v, depth + 1)]));

@@ -44,6 +44,7 @@ import aiChat from './routes/aiChat'
 import savedCards from './routes/savedCards'
 import { issueFormToken } from './lib/botguard';
 import { baseCode, enabledCurrencies } from './lib/currency';
+import { aiConfigured } from './lib/ai';
 import { authRateLimiterMiddleware, clientIp, keyedLimiter, contactLimiter, couponLimiter, otpSendLimiter, signinLimiter } from './middleware/rateLimit';
 import { requireUser } from './lib/auth';
 import { client } from './data/DB';
@@ -67,7 +68,7 @@ router.get('/store-info', (_req, res) => {
       ga4: getTextSetting('ga4Id'), gtm: getTextSetting('gtmId'), meta: getTextSetting('metaPixelId'),
       tiktok: getTextSetting('tiktokPixelId'), plausible: getTextSetting('plausibleDomain'),
     },
-    aiConfigured: !!process.env.OPENAI_API_KEY,
+    aiConfigured: aiConfigured(),
   });
 });
 // The currencies a shopper can see prices and pay in (rates already include the store's conversion markup).
@@ -85,7 +86,7 @@ router.use([
   '/cart-payment-on-delivery', '/cart-card', '/create/cart-payment', '/checkout-cart/product-details/:userID',
   '/payment-on-delivery', '/card', '/create/payment', '/checkout/quote', '/coupon', '/orders/status',
   '/user/addresses', '/user/cart-items', '/user/wishlist-items', '/user/coupons', '/user/all-data', '/user/orders',
-  '/user/returns', '/user/cart/merge', '/user/preferences', '/user/wishlist', '/user/resend-verification', '/user/export', '/user/delete-account', '/user/insert', '/user/delete', '/user/order-detail', '/user/invoice', '/update',
+  '/user/returns', '/user/cart/merge', '/user/preferences', '/user/wishlist', '/user/resend-verification', '/user/export', '/user/delete-account', '/user/logout', '/user/insert', '/user/delete', '/user/order-detail', '/user/invoice', '/update',
   '/review/create', '/review/edit', '/review/delete', '/seller', '/messages', '/user/2fa', '/user/saved-cards',
 ], requireUser);
 router.use('/coupon', couponLimiter);

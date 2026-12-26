@@ -168,13 +168,23 @@ export const recordAttempt = async (p: { userid?: number | null; fingerprint?: s
 
 /** An admin has looked at a held order and decided what to do with it. */
 export const reviewRisk = async (orderid: number, decision: 'approve' | 'hold' | 'cancel', by: number | undefined, note?: string): Promise<boolean> => {
-  const r = await client.query(
-    `UPDATE order_risk SET decision = $2, reviewed_by = $3, reviewed_at = now(), note = $4 WHERE orderid = $1 RETURNING orderid`,
+  const exists = (await client.query(`SELECT 1 FROM order_risk WHERE orderid = $1`, [orderid])).rowCount;
+  if (!exists) return false;
+  if (decision === 'cancel') {
+    // A cancel decision must actually cancel (and refund, when paid), not just record an opinion.
+    const { cancelOrder } = await import('./orders');
+    await cancelOrder(orderid, { by, note: note ?? 'Cancelled after risk review' });
+  }
+  await client.query(
+    `UPDATE order_risk SET decision = $2, reviewed_by = $3, reviewed_at = now(), note = $4 WHERE orderid = $1`,
     [orderid, decision, by ?? null, note ?? null]);
-  if (!r.rows[0]) return false;
   if (decision === 'approve') {
     // Releasing the hold is what lets the order progress to fulfilment.
     await client.query(`UPDATE orders SET held_at = NULL, hold_reason = NULL WHERE orderid = $1`, [orderid]);
+  } else if (decision === 'hold') {
+    await client.query(
+      `UPDATE orders SET held_at = COALESCE(held_at, now()), hold_reason = COALESCE(hold_reason, left($2, 200)) WHERE orderid = $1`,
+      [orderid, note ?? 'Held for review']);
   }
   return true;
 };

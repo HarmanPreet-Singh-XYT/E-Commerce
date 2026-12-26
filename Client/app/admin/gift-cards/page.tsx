@@ -12,6 +12,7 @@ export default function AdminGiftCards() {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<any>(null);
   const [delta, setDelta] = useState<Record<number, string>>({});
+  const [lastCode, setLastCode] = useState('');
 
   const load = useCallback(async () => {
     const r = await adminGiftCards();
@@ -23,7 +24,7 @@ export default function AdminGiftCards() {
     e.preventDefault();
     setBusy(true);
     if (editing) {
-      const saved = await run(setMsg, () => adminEditGiftCard(editing.cardid, { name: f.name || undefined, expiresOn: f.expiresOn || undefined, recipientEmail: f.recipientEmail || undefined, message: f.message || undefined }), 'Gift card saved');
+      const saved = await run(setMsg, () => adminEditGiftCard(editing.cardid, { name: f.name || undefined, expiresOn: f.expiresOn || undefined, recipientEmail: f.recipientEmail || undefined, message: f.message }), 'Gift card saved');
       if (saved) { setEditing(null); setF(blank); await load(); }
       setBusy(false);
       return;
@@ -37,26 +38,27 @@ export default function AdminGiftCards() {
       if (r.status === 201) code = r.data.code;
       return r;
     }, 'Gift card created');
-    if (ok) { setMsg({ kind: 'ok', text: `Gift card created. Its code is ${code}: copy it now to send to the customer.` }); setF(blank); await load(); }
+    if (ok) { setLastCode(code); setMsg({ kind: 'ok', text: `Gift card created. Its code is ${code}: copy it now to send to the customer.` }); setF(blank); await load(); }
     setBusy(false);
   };
 
   const startEdit = (c: any) => {
     setEditing(c);
-    setF({ name: c.cardname ?? '', amount: String(Number(c.balance)), expiresOn: c.expirydate ? String(c.expirydate).slice(0, 10) : '', recipientEmail: c.recipientemail ?? '', message: '' });
+    setF({ name: c.cardname ?? '', amount: String(Number(c.balance)), expiresOn: c.expirydate ? String(c.expirydate).slice(0, 10) : '', recipientEmail: c.recipientemail ?? '', message: c.message ?? '' });
     setMsg(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const adjust = async (c: any) => {
     const n = Number(delta[c.cardid]);
     if (!n) return;
+    if (!confirm(`Adjust the balance of ${c.cardcode} by ${n > 0 ? '+' : ''}${n.toFixed(2)}? This changes real stored value.`)) return;
     if (await run(setMsg, () => adminAdjustGiftCard(c.cardid, n), `Balance ${n > 0 ? 'increased' : 'reduced'} by ${Math.abs(n).toFixed(2)}`)) { setDelta({ ...delta, [c.cardid]: '' }); load(); }
   };
 
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold text-gray-900">Gift cards</h1>
-      {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
+      {msg && <Notice kind={msg.kind}>{msg.text} {lastCode && msg.kind === 'ok' && <button type="button" className="ml-2 underline" onClick={() => navigator.clipboard?.writeText(lastCode).catch(() => {})}>Copy code</button>}</Notice>}
       <Card title={editing ? `Edit ${editing.cardcode}` : "Issue a gift card"}>
         <form onSubmit={create} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="text-sm text-gray-700">Name<input className={`${inputCls} mt-1 w-full`} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="Gift card" maxLength={100} /></label>

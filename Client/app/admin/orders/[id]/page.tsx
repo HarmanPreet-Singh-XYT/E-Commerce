@@ -12,7 +12,7 @@ const NEXT: Record<string, string[]> = {
 };
 
 /** One parcel: status, courier, tracking and a printable label. */
-function ConsignmentRow({ c, onSaved, setMsg }: { c: any; onSaved: () => void; setMsg: (m: { kind: 'error' | 'ok'; text: string } | null) => void }) {
+function ConsignmentRow({ c, onSaved, setMsg, readOnly }: { c: any; onSaved: () => void; setMsg: (m: { kind: 'error' | 'ok'; text: string } | null) => void; readOnly?: boolean }) {
   const [status, setStatus] = useState(c.status ?? 'pending');
   const [carrier, setCarrier] = useState(c.carrier ?? '');
   const [tracking, setTracking] = useState(c.trackingnumber ?? '');
@@ -26,7 +26,7 @@ function ConsignmentRow({ c, onSaved, setMsg }: { c: any; onSaved: () => void; s
         </div>
         <a href={`/admin/consignments/${c.consignmentid}/label`} className="text-sm font-medium text-primary-700 hover:underline">Shipping label (PDF)</a>
       </div>
-      <div className="mt-2 flex flex-wrap items-end gap-2">
+      {!readOnly && <div className="mt-2 flex flex-wrap items-end gap-2">
         <label className="text-xs text-gray-600">Status
           <select className={`${inputCls} mt-1 block`} value={status} onChange={e => setStatus(e.target.value)}>
             {['pending', 'ready', 'shipped', 'delivered', 'cancelled'].map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
@@ -42,7 +42,7 @@ function ConsignmentRow({ c, onSaved, setMsg }: { c: any; onSaved: () => void; s
           if (await run(setMsg, () => adminUpdateConsignment(c.consignmentid, { status, carrier: carrier || null, trackingnumber: tracking.trim() || null }), 'Consignment saved')) onSaved();
           setBusy(false);
         }}>Save parcel</Button>
-      </div>
+      </div>}
     </li>
   );
 }
@@ -69,8 +69,10 @@ export default function AdminOrderDetail() {
 
   const act = async (fn: () => Promise<any>, okText: string) => {
     setBusy(true);
-    if (await run(setMsg, fn, okText)) await load();
+    const ok = await run(setMsg, fn, okText);
+    if (ok) await load();
     setBusy(false);
+    return ok;
   };
 
   if (loadError) return <div className="space-y-3"><Notice kind="error">{loadError}</Notice><Link className="text-sm text-primary-700" href="/admin/orders">&larr; Orders</Link></div>;
@@ -122,7 +124,7 @@ export default function AdminOrderDetail() {
           {(d.consignments ?? []).length > 0 && (
             <Card title="Consignments">
               <p className="mb-3 text-xs text-gray-500">One parcel per seller. Update the courier and tracking, then print the label.</p>
-              <ul className="space-y-2">{d.consignments.map((c: any) => <ConsignmentRow key={c.consignmentid} c={c} onSaved={load} setMsg={setMsg} />)}</ul>
+              <ul className="space-y-2">{d.consignments.map((c: any) => <ConsignmentRow key={c.consignmentid} c={c} onSaved={load} setMsg={setMsg} readOnly={support} />)}</ul>
             </Card>
           )}
           <Card title="Items">
@@ -156,7 +158,7 @@ export default function AdminOrderDetail() {
             <ol className="space-y-2 text-sm">
               {d.history.map((h: any, i: number) => (
                 <li key={i} className={`flex flex-wrap items-center gap-2 ${h.internal ? 'rounded bg-amber-50 px-2 py-1' : ''}`}><Badge value={h.status} /><span className="text-gray-500">{when(h.createdat)}</span>{h.internal && <span className="text-xs font-medium text-amber-800">Internal note</span>}{h.note && <span className="text-gray-700">&mdash; {h.note}</span>}
-                  {h.internal && h.note && <button type="button" className="text-xs font-medium text-red-600 hover:underline" onClick={() => { if (confirm('Delete this note?')) act(() => adminDeleteOrderNote(orderId, h.historyid), 'Note deleted'); }}>Delete</button>}</li>
+                  {!support && h.internal && h.note && <button type="button" className="text-xs font-medium text-red-600 hover:underline" onClick={() => { if (confirm('Delete this note?')) act(() => adminDeleteOrderNote(orderId, h.historyid), 'Note deleted'); }}>Delete</button>}</li>
               ))}
             </ol>
           </Card>
@@ -185,7 +187,7 @@ export default function AdminOrderDetail() {
               {o.trackingnumber && !fix && <div>Tracking{o.carrier ? ` (${o.carrier})` : ''}: <span className="font-mono">{o.trackingnumber}</span>
                 {['Processing', 'Shipped', 'Delivered'].includes(o.orderstatus) && <button type="button" className="ml-2 text-xs font-medium text-primary-700 hover:underline" onClick={() => setFix({ tracking: o.trackingnumber, carrier: o.carrier ?? '' })}>Edit</button>}</div>}
               {fix && (
-                <form className="space-y-2" onSubmit={e => { e.preventDefault(); act(() => adminFixTracking(orderId, fix.tracking, fix.carrier || undefined), 'Tracking updated'); setFix(null); }}>
+                <form className="space-y-2" onSubmit={async e => { e.preventDefault(); const ok = await act(() => adminFixTracking(orderId, fix.tracking, fix.carrier || undefined), 'Tracking updated'); if (ok) setFix(null); }}>
                   <select aria-label="Carrier" className={`${inputCls} w-full`} value={fix.carrier} onChange={e => setFix({ ...fix, carrier: e.target.value })}><option value="">Carrier (optional)</option>{['UPS', 'FedEx', 'USPS', 'DHL', 'Royal Mail', 'Other'].map(c => <option key={c} value={c}>{c}</option>)}</select>
                   <input required minLength={3} maxLength={100} aria-label="Tracking number" className={`${inputCls} w-full`} value={fix.tracking} onChange={e => setFix({ ...fix, tracking: e.target.value })} />
                   <div className="flex gap-2"><Button disabled={busy}>Save tracking</Button><Button type="button" variant="ghost" onClick={() => setFix(null)}>Cancel</Button></div>
@@ -222,6 +224,10 @@ export default function AdminOrderDetail() {
                 <p className="text-gray-600">Up to {money(refundable)} can be refunded{o.paymentmethod === 'Card' ? ' to the customer’s card' : ' (cash on delivery, recorded only)'}.</p>
                 <input aria-label="Refund amount" type="number" step="0.01" min="0.01" max={refundable} className={`${inputCls} w-full`} placeholder={`Amount (blank = full ${money(refundable)})`} value={refundAmount} onChange={e => setRefundAmount(e.target.value)} />
                 <Button variant="dangerGhost" disabled={busy} onClick={() => {
+                  if (refundAmount) {
+                    const n = Number(refundAmount);
+                    if (!Number.isFinite(n) || n <= 0 || n > refundable) { setMsg({ kind: 'error', text: `Enter a refund between 0.01 and ${money(refundable)}.` }); return; }
+                  }
                   const amt = refundAmount ? Number(refundAmount) : undefined;
                   if (!confirm(`Refund ${money(amt ?? refundable)}? This cannot be undone.`)) return;
                   act(async () => { const r = await adminRefund(orderId, amt); if (r.status === 200) setRefundAmount(''); return r; }, 'Refund issued');

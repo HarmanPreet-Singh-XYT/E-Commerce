@@ -1,5 +1,5 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client, withTransaction } from '../data/DB';
 import { getConfig } from '../lib/config';
 import { CheckoutError, toHttp } from '../lib/errors';
@@ -42,7 +42,7 @@ router.get('/pos/customers', checkSchema({
   try {
     const rows = (await client.query(
       `SELECT userid, username, email, mobile_number FROM users
-       WHERE ($1 = '' OR email ILIKE $2 OR username ILIKE $2 OR mobile_number ILIKE $2) AND role <> 'admin'
+       WHERE ($1 = '' OR email ILIKE $2 OR username ILIKE $2 OR mobile_number ILIKE $2) AND role <> 'admin' AND NOT is_guest AND deleted_at IS NULL
        ORDER BY username LIMIT 20`, [q, `%${q}%`])).rows;
     res.json({ customers: rows });
   } catch (err) { fail(res, err); }
@@ -68,6 +68,10 @@ router.post('/pos/sale', checkSchema({
   const d = matchedData(req);
   try {
     const out = await withTransaction(async conn => {
+      if (d.customer_userid) {
+        const exists = (await conn.query(`SELECT 1 FROM users WHERE userid = $1 AND NOT is_guest AND deleted_at IS NULL`, [d.customer_userid])).rowCount;
+        if (!exists) throw new CheckoutError('NOT_FOUND', 'Customer not found');
+      }
       const lines: { productid: number; title: string; quantity: number; unit_price: number; tax_class: string; stock: number; allow_backorder: boolean }[] = [];
       for (const item of d.items as { productid: number; quantity: number }[]) {
         const p = (await conn.query(

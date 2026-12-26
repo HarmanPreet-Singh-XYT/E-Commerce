@@ -1,5 +1,5 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client } from '../data/DB';
 import { requireUser } from '../lib/auth';
 import { toHttp } from '../lib/errors';
@@ -47,7 +47,7 @@ router.post('/apply', requireUser, checkSchema({
 
 router.patch('/assignments/:id', requireUser, checkSchema({
   id, status: { in: ['body'], isIn: { options: [['picked_up', 'delivered', 'failed']] } },
-  cash_collected: { in: ['body'], optional: { options: { values: 'falsy' } }, isFloat: { options: { min: 0, max: 10_000_000 } }, toFloat: true },
+  cash_collected: { in: ['body'], optional: true, isFloat: { options: { min: 0, max: 10_000_000 } }, toFloat: true },
   note: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, trim: true, isLength: { options: { max: 500 } } },
 }), async (req: Request, res: Response) => {
   if (!ok(req)) return res.status(400).json({ error: 'Invalid delivery update' });

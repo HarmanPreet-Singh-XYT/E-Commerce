@@ -1,7 +1,7 @@
 import { orderShipments } from '../lib/fulfilment';
 import { LIVE_ITEM } from '../lib/sql';
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client } from '../data/DB';
 import { signTrackToken, verifyTrackToken } from '../lib/auth';
 import { startGuest } from '../lib/guest';
@@ -35,10 +35,11 @@ const guestSchema = checkSchema({
   ...cartItemRules('items.*'),
 });
 
-// 5 guest sessions per email per hour: enough for retries, too few to spray accounts.
-const guestLimiter = keyedLimiter(5, 60 * 60, req => (typeof req.body?.email === 'string' ? `guest:${req.body.email}` : undefined), 'Too many attempts. Please try again later.');
+// 5 guest sessions per email per hour and a broader per-address ceiling, so changing the email cannot spray accounts.
+const guestLimiter = keyedLimiter(5, 60 * 60, req => (typeof req.body?.email === 'string' ? `guest:${req.body.email.trim().toLowerCase()}` : undefined), 'Too many attempts. Please try again later.');
+const guestIpLimiter = keyedLimiter(60, 60 * 60, req => `guest-ip:${clientIp(req)}`, 'Too many attempts. Please try again later.');
 
-router.post('/guest/start', guestLimiter, guestSchema, async (req: Request, res: Response) => {
+router.post('/guest/start', guestIpLimiter, guestLimiter, guestSchema, async (req: Request, res: Response) => {
   const v = validationResult(req);
   if (!v.isEmpty()) return res.status(400).json({ error: 'Please check your details', fields: v.array().map(e => (e as any).path) });
   const d = matchedData(req);
@@ -69,7 +70,9 @@ router.post('/track/lookup',
     const digits = String(contact).replace(/\D/g, '');
     try {
       const o = (await client.query(
-        `SELECT o.orderid, COALESCE(o.contact_email, u.email) AS email, u.mobile_number AS phone
+        `SELECT o.orderid, COALESCE(o.contact_email, u.email) AS email,
+                COALESCE((SELECT a.contactnumber FROM shipping sh JOIN addresses a ON a.addressid = sh.addressid
+                          WHERE sh.orderid = o.orderid LIMIT 1), u.mobile_number) AS phone
          FROM orders o JOIN users u ON u.userid = o.userid
          WHERE o.orderid = $1 AND o.contact_email IS NOT NULL`, [orderNumber])).rows[0];
       const emailMatches = !!o?.email && String(o.email).toLowerCase() === email;

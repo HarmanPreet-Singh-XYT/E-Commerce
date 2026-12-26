@@ -57,9 +57,11 @@ export default function CheckoutForm({orderID,userID,beforePay}:{orderID:number,
       switch (paymentIntent.status) {
         case "succeeded":
           setMessage("Payment succeeded!");
+          await createOrder(paymentIntent.id, 'Succeeded');
           break;
         case "processing":
           setMessage("Your payment is processing.");
+          await createOrder(paymentIntent.id, 'Processing');
           break;
         case "requires_payment_method":
           setMessage("Your payment was not successful, please try again.");
@@ -115,7 +117,7 @@ export default function CheckoutForm({orderID,userID,beforePay}:{orderID:number,
     const { error, paymentIntent } = await stripe.confirmPayment({
       elements,
       confirmParams: {
-        // Remove the return_url
+        return_url: window.location.href,
       },
       redirect: 'if_required', // This ensures that if a redirect is needed, it will handle it
     });

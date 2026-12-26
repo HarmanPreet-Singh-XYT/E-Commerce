@@ -42,7 +42,7 @@ export default function NewProduct() {
   const [created, setCreated] = useState<number | null>(null);
 
   useEffect(() => {
-    adminCategories().then(r => r.status === 200 && setCategories(r.data.categories));
+    adminCategories().then(r => { if (r.status === 200) setCategories(r.data.categories); else setMsg({ kind: 'error', text: 'Could not load categories. Reload the page and try again.' }); });
     adminVariantPresets().then(r => r.status === 200 && setPresets(r.data.presets));
     adminAi().then(r => setAiReady(r.status === 200 && !!r.data?.configured));
   }, []);
@@ -52,8 +52,22 @@ export default function NewProduct() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true); setMsg(null);
+    setMsg(null);
     const keys = [...new Set([...Object.keys(combos), ...Object.keys(comboPrices)])];
+    // A malformed stock/price box must be an error, not a silently dropped variant row.
+    for (const k of keys) {
+      const [color, size] = k.split(':').map(Number);
+      if (color >= colors.length || size >= sizes.length) continue;
+      if (parseCount(combos[k] ?? '') === undefined || parseCount(comboPrices[k] ?? '', true) === undefined) {
+        setMsg({ kind: 'error', text: 'Each colour/size stock must be a whole number and each price a number, or leave them blank.' });
+        return;
+      }
+    }
+    if (specs.some(s => (s.group.trim() || s.label.trim() || s.value.trim()) && (!s.label.trim() || !s.value.trim()))) {
+      setMsg({ kind: 'error', text: 'Every specification row needs both a label and a value (or remove the half-filled row).' });
+      return;
+    }
+    setBusy(true);
     const variants = keys.flatMap(k => {
       const [color, size] = k.split(':').map(Number);
       const stock = parseCount(combos[k] ?? '');
@@ -75,14 +89,14 @@ export default function NewProduct() {
     <form onSubmit={submit} className="max-w-3xl space-y-4">
       <h1 className="text-2xl font-semibold text-gray-900">Add product</h1>
       <p className="text-xs text-gray-500">Fields marked * are required.</p>
-      {msg && <Notice kind={msg.kind}>{msg.text} {created && msg.kind === 'ok' && <Link className="underline" href={`/product/${created}`}>View in store</Link>}</Notice>}
+      {msg && <Notice kind={msg.kind}>{msg.text} {created && msg.kind === 'ok' && <><Link className="underline" href={`/product/${created}`}>View in store</Link> <Link className="underline" href={`/admin/products/${created}`}>Edit stock, cost &amp; specs</Link></>}</Notice>}
 
       <Card title="Basics">
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm text-gray-700 sm:col-span-2">Title *<input required minLength={2} maxLength={255} className={`${inputCls} mt-1 w-full`} value={f.title} onChange={e => setF({ ...f, title: e.target.value })} /></label>
           <label className="text-sm text-gray-700 sm:col-span-2">
             <span className="flex items-center justify-between">Description *
-              <button type="button" disabled={!aiReady || aiBusy || f.title.trim().length < 3} title={!aiReady ? 'Add OPENAI_API_KEY to the server to turn this on' : f.title.trim().length < 3 ? 'Enter a title first' : undefined}
+              <button type="button" disabled={!aiReady || aiBusy || f.title.trim().length < 3} title={!aiReady ? 'Add an AI key to the server to turn this on' : f.title.trim().length < 3 ? 'Enter a title first' : undefined}
                 onClick={async () => {
                   setAiBusy(true); setMsg(null);
                   const cat = categories.find(c => String(c.categoryid) === f.categoryID)?.name;
@@ -122,10 +136,10 @@ export default function NewProduct() {
           {images.map((im, i) => (
             <div key={i} className="flex flex-wrap gap-2">
               {im.link && <img src={im.link} alt="" className="h-9 w-9 rounded border object-cover" />}
-              <ImageUpload onUploaded={url => setImages(images.map((x, j) => j === i ? { ...x, link: url } : x))} />
-              <input required type="text" aria-label={`Image ${i + 1} link`} placeholder="Image link (https://…)" maxLength={255} className={`${inputCls} min-w-0 flex-1`} value={im.link} onChange={e => setImages(images.map((x, j) => j === i ? { ...x, link: e.target.value } : x))} />
-              <input required aria-label={`Image ${i + 1} description`} placeholder="Describe the image" maxLength={200} className={`${inputCls} w-56`} value={im.alt} onChange={e => setImages(images.map((x, j) => j === i ? { ...x, alt: e.target.value } : x))} />
-              {images.length > 1 && <Button type="button" variant="ghost" onClick={() => setImages(images.filter((_, j) => j !== i))}>Remove</Button>}
+              <ImageUpload onUploaded={url => setImages(list => list.map((x, j) => j === i ? { ...x, link: url } : x))} />
+              <input required type="text" aria-label={`Image ${i + 1} link`} placeholder="Image link (https://…)" maxLength={255} className={`${inputCls} min-w-0 flex-1`} value={im.link} onChange={e => { const link = e.target.value; setImages(list => list.map((x, j) => j === i ? { ...x, link } : x)); }} />
+              <input required aria-label={`Image ${i + 1} description`} placeholder="Describe the image" maxLength={200} className={`${inputCls} w-56`} value={im.alt} onChange={e => { const alt = e.target.value; setImages(list => list.map((x, j) => j === i ? { ...x, alt } : x)); }} />
+              {images.length > 1 && <Button type="button" variant="ghost" onClick={() => setImages(list => list.filter((_, j) => j !== i))}>Remove</Button>}
             </div>
           ))}
         </div>

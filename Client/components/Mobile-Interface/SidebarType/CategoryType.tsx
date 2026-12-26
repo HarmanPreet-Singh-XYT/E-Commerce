@@ -34,11 +34,11 @@ const CategoryType = () => {
                         {(
                             <div className='border-b pb-2'>
                                 {each.links.map((link, linkIndex) =>
-                                    <a href={link.link} key={linkIndex} className='flex justify-between mt-1 items-center text-silver hover:text-black'>
+                                    <Link href={link.link} key={linkIndex} className='flex justify-between mt-1 items-center text-silver hover:text-black'>
                                         <p className='tracking-[1px]'>{link.title}</p>
                                         {/* <p className='text-[17px]'>{link.quantity}</p> */}
                                         <p>{'>'}</p>
-                                    </a>
+                                    </Link>
                                 )}
                             </div>
                         )}

@@ -16,7 +16,7 @@ export interface ApiKeyRequest extends Request {
  * that a third party uses, so an ERP can read orders without being able to see customers
  * or change prices.
  */
-export const requireApiKey = (scope: Scope) => async (req: Request, res: Response, next: NextFunction) => {
+export const requireApiKey = (scope: Scope | null) => async (req: Request, res: Response, next: NextFunction) => {
   // Our own server still gets in on the shared secret, which it needs for the admin app.
   if (hasValidSecret(req)) return next();
 
@@ -28,7 +28,7 @@ export const requireApiKey = (scope: Scope) => async (req: Request, res: Respons
     const key = await verifyApiKey(client, raw);
     // Same answer for unknown, revoked and expired keys, so a key cannot be probed.
     if (!key) return res.status(401).json({ error: 'Invalid API key' });
-    if (!allows(key.scopes, scope)) return res.status(403).json({ error: `This key does not have the ${scope} scope` });
+    if (scope !== null && !allows(key.scopes, scope)) return res.status(403).json({ error: `This key does not have the ${scope} scope` });
     (req as ApiKeyRequest).apiKeyId = key.keyid;
     (req as ApiKeyRequest).apiScopes = key.scopes;
     touchApiKey(client, key.keyid);

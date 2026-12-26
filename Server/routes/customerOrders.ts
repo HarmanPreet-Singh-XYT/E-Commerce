@@ -1,7 +1,7 @@
 import { orderShipments } from '../lib/fulfilment';
 import { LIVE_ITEM } from '../lib/sql';
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client } from '../data/DB';
 import { validateCoupon } from '../lib/coupons';
 import { toHttp } from '../lib/errors';
@@ -99,7 +99,14 @@ router.post('/coupon/validate', couponValidateSchema, async (req: Request, res: 
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Validation error' });
   const d = matchedData(req);
   try {
-    const c = await validateCoupon(client, d.userid, d.code, d.subtotal);
+    // Seller coupons are judged on that seller's share of the cart, exactly as checkout does.
+    const sellerRows = (await client.query(
+      `SELECT p.seller_id, SUM(COALESCE((SELECT price FROM product_variants WHERE productid = p.productid AND colorid = c.colorid AND sizeid = c.sizeid), p.discount) * c.quantity) AS subtotal
+       FROM cartitems c JOIN products p ON p.productid = c.productid
+       WHERE c.userid = $1 AND p.seller_id IS NOT NULL AND p.archived_at IS NULL
+       GROUP BY p.seller_id`, [d.userid])).rows;
+    const bySeller = new Map<number, number>(sellerRows.map((r: { seller_id: number; subtotal: string | number }) => [Number(r.seller_id), Number(r.subtotal)]));
+    const c = await validateCoupon(client, d.userid, d.code, d.subtotal, bySeller);
     res.status(200).json({ code: c.code, discount: c.discount, freeShipping: c.freeShipping });
   } catch (err) { fail(res, err); }
 });

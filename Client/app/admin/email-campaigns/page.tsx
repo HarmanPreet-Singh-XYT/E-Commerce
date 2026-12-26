@@ -37,8 +37,9 @@ export default function AdminEmailCampaigns() {
   const loadDetail = useCallback(async (id: number) => {
     const r = await adminEmailCampaign(id);
     if (r.status === 200) setDetail(r.data);
+    else { setDetail(null); setMsg({ kind: 'error', text: r.error ?? 'Could not load that campaign' }); }
   }, []);
-  useEffect(() => { if (selected) loadDetail(selected); else setDetail(null); }, [selected, loadDetail]);
+  useEffect(() => { setDetail(null); if (selected) loadDetail(selected); }, [selected, loadDetail]);
 
   const edit = (c: any) => {
     setEditing(c.campaignid);
@@ -59,8 +60,13 @@ export default function AdminEmailCampaigns() {
   const sendAll = async (id: number, matched: number) => {
     if (!confirm(`Send this email to ${matched} recipient${matched === 1 ? '' : 's'}? This cannot be undone, and a sent campaign cannot be edited or deleted.`)) return;
     setBusy(true);
-    const ok = await run(setMsg, () => adminSendAllEmailCampaign(id), 'Campaign sent');
-    if (ok) { await load(); if (selected === id) await loadDetail(id); }
+    setMsg(null);
+    const r = await adminSendAllEmailCampaign(id);
+    if (r.status >= 200 && r.status < 300) {
+      if (r.data?.done === false) setMsg({ kind: 'error', text: `The campaign is still sending (${r.data?.sent ?? 0} sent so far). Refresh in a moment to check progress.` });
+      else setMsg({ kind: 'ok', text: `Campaign sent${typeof r.data?.sent === 'number' ? ` to ${r.data.sent}` : ''}${r.data?.failed ? `, ${r.data.failed} failed` : ''}.` });
+      await load(); if (selected === id) await loadDetail(id);
+    } else setMsg({ kind: 'error', text: r.error ?? `Could not send the campaign (${r.status})` });
     setBusy(false);
   };
 

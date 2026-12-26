@@ -2,23 +2,29 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { sellerReturnNote, sellerReturns, sellerUpdateReturn } from '@/app/api/seller';
-import { Badge, Button, Card, Empty, Notice, inputCls, run, when } from '@/components/Admin/ui';
+import { Badge, Button, Card, Empty, Notice, Pager, inputCls, run, when } from '@/components/Admin/ui';
 
 const NEXT: Record<string, string[]> = { Requested: ['Approved', 'Rejected'], Approved: ['Received', 'Rejected'], Received: [], Rejected: [], Refunded: [] };
 
 export default function SellerReturns() {
+  const [page, setPage] = useState(1);
   const [rows, setRows] = useState<any[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [busyId, setBusyId] = useState<number | null>(null);
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const load = useCallback(async () => {
-    const r = await sellerReturns({});
-    if (r.status === 200) setRows(r.data.returns); else setMsg({ kind: 'error', text: r.error ?? 'Could not load returns' });
-  }, []);
+    const r = await sellerReturns({ page });
+    if (r.status === 200) { setRows(r.data.returns); setTotal(Number(r.data.total ?? r.data.returns.length)); setError(null); }
+    else { setRows([]); setError(r.error ?? 'Could not load returns'); }
+  }, [page]);
   useEffect(() => { load(); }, [load]);
   return (
     <div className="space-y-4">
       <div><h1 className="text-2xl font-semibold text-gray-900">Returns</h1><p className="mt-1 text-sm text-gray-600">You can approve, reject or mark returns received when the order contains only your items. For mixed orders, and for refunds, the store steps in.</p></div>
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
+      {error && <Notice kind="error">{error}</Notice>}
       <Card>
         {!rows ? <Empty>Loading&hellip;</Empty> : rows.length === 0 ? <Empty>No returns.</Empty> : (
           <ul className="divide-y divide-gray-100">{rows.map(r => (
@@ -28,7 +34,7 @@ export default function SellerReturns() {
               {r.sole_seller && NEXT[r.status]?.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
                   <input aria-label="Note for the customer" className={`${inputCls} w-64`} placeholder="Optional note" maxLength={500} value={notes[r.returnid] ?? ''} onChange={e => setNotes({ ...notes, [r.returnid]: e.target.value })} />
-                  {NEXT[r.status].map(to => <Button key={to} variant={to === 'Rejected' ? 'danger' : 'primary'} onClick={async () => { if (await run(setMsg, () => sellerUpdateReturn(r.returnid, to, notes[r.returnid] || undefined), `Return ${to.toLowerCase()}`)) load(); }}>{to === 'Received' ? 'Mark received' : to === 'Approved' ? 'Approve' : 'Reject'}</Button>)}
+                  {NEXT[r.status].map(to => <Button key={to} variant={to === 'Rejected' ? 'danger' : 'primary'} disabled={busyId === r.returnid} onClick={async () => { setBusyId(r.returnid); if (await run(setMsg, () => sellerUpdateReturn(r.returnid, to, notes[r.returnid] || undefined), `Return ${to.toLowerCase()}`)) load(); setBusyId(null); }}>{to === 'Received' ? 'Mark received' : to === 'Approved' ? 'Approve' : 'Reject'}</Button>)}
                 </div>
               )}
               {!r.sole_seller && !['Refunded', 'Rejected'].includes(r.status) && (
@@ -45,6 +51,7 @@ export default function SellerReturns() {
             </li>
           ))}</ul>
         )}
+        {rows && <Pager page={page} total={total} limit={20} onPage={setPage} />}
       </Card>
     </div>
   );

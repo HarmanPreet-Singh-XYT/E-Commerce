@@ -1,5 +1,5 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client, withTransaction } from '../data/DB';
 import { getConfig } from '../lib/config';
 import { CheckoutError, toHttp } from '../lib/errors';
@@ -81,12 +81,19 @@ const fail = (res: Response, err: unknown) => {
   res.status(status).json(body);
 };
 const paging = (d: { page?: number; limit?: number }) => {
-  const limit = d.limit ?? 20;
-  const page = d.page ?? 1;
+  const limit = Math.min(100, Math.max(1, d.limit ?? 20));
+  const page = Math.min(1_000_000, Math.max(1, d.page ?? 1));
   return { limit, offset: (page - 1) * limit, page };
 };
 
-router.get('/me', (req, res) => { res.json({ userID: req.adminId, role: req.adminRole ?? 'admin' }); });
+router.get('/me', async (req, res) => {
+  let posAccess = true;
+  if (req.adminRole === 'support') {
+    const staff = (await client.query(`SELECT pos_access FROM staff_members WHERE userid = $1 AND active`, [req.userId])).rows[0];
+    posAccess = staff?.pos_access === true;
+  }
+  res.json({ userID: req.adminId, role: req.adminRole ?? 'admin', posAccess });
+});
 
 // ---------------------------------------------------------------- dashboard
 router.get('/stats', async (_req, res) => {
@@ -94,7 +101,7 @@ router.get('/stats', async (_req, res) => {
     const cfg = getConfig();
     const [revenue, byStatus, recent, low, top, customers, returnsOpen, messagesOpen, sellersPending] = await Promise.all([
       client.query(`SELECT COALESCE(SUM(o.totalamount),0) AS gross,
-                           COALESCE(SUM(p.refunded_amount),0) AS refunded,
+                           COALESCE(SUM(GREATEST(p.refunded_amount - COALESCE(p.item_refunded,0), 0)),0) AS refunded,
                            COUNT(*) AS orders
                     FROM orders o JOIN payments p ON p.orderid = o.orderid
                     WHERE o.orderstatus NOT IN ('Failed','Cancelled')`),
@@ -397,6 +404,7 @@ router.get('/returns', adminReturnsQuery, async (req: Request, res: Response) =>
   const args: unknown[] = [];
   const w = d.status ? (args.push(d.status), `WHERE r.status = $1`) : '';
   try {
+    const total = (await client.query(`SELECT COUNT(*)::int AS n FROM return_requests r ${w}`, args)).rows[0].n;
     const rows = await client.query(
       `SELECT r.returnid, r.orderid, r.reason, r.status, r.admin_note, r.createdat, u.email, u.username, o.totalamount,
               (SELECT json_agg(json_build_object('seller', s.company_name, 'decision', n.decision, 'note', n.note) ORDER BY n.createdat)
@@ -404,7 +412,7 @@ router.get('/returns', adminReturnsQuery, async (req: Request, res: Response) =>
               (SELECT COUNT(DISTINCT oi.seller_id)::int FROM orderitems oi WHERE oi.orderid = r.orderid AND oi.seller_id IS NOT NULL) AS sellers
        FROM return_requests r JOIN users u ON u.userid = r.userid JOIN orders o ON o.orderid = r.orderid
        ${w} ORDER BY r.createdat DESC LIMIT ${limit} OFFSET ${offset}`, args);
-    res.json({ page, limit, returns: rows.rows });
+    res.json({ page, limit, total, returns: rows.rows });
   } catch (err) { fail(res, err); }
 });
 
@@ -420,13 +428,16 @@ router.patch('/returns/:id', adminReturnUpdate, async (req: Request, res: Respon
 // ------------------------------------------------------------------ coupons
 router.get('/coupons', async (_req, res) => {
   try {
-    res.json({ coupons: (await client.query(`SELECT c.*, (SELECT COUNT(*)::int FROM usercoupons uc WHERE uc.couponid = c.couponid) AS holders FROM coupons c ORDER BY c.couponid DESC`)).rows });
+    res.json({ coupons: (await client.query(`SELECT c.*, (SELECT COUNT(*)::int FROM usercoupons uc WHERE uc.couponid = c.couponid) AS holders FROM coupons c ORDER BY c.couponid DESC LIMIT 1000`)).rows });
   } catch (err) { fail(res, err); }
 });
 
 router.post('/coupons', adminCouponCreate, async (req: Request, res: Response) => {
   if (!ok(req)) return bad(res);
   const d = matchedData(req);
+  if (d.validfrom && d.validuntil && new Date(d.validfrom).getTime() > new Date(d.validuntil).getTime()) {
+    return res.status(400).json({ error: 'The end date is before the start date.' });
+  }
   try {
     const type = (d.discounttype as string | undefined) ?? 'percentage';
     const freeShip = d.free_shipping ?? (type === 'free_shipping');
@@ -543,7 +554,8 @@ router.post('/shipping-services', checkSchema(serviceBody), async (req: Request,
 });
 router.patch('/shipping-services/:id', checkSchema({
   id: { in: ['params'], isInt: { options: { min: 1, max: 2_147_483_647 } }, toInt: true },
-  ...Object.fromEntries(Object.entries(serviceBody).map(([k, v]) => [k, { ...v, optional: true as const }])),
+  // Keep each field's own optional rule (freeOver allows an explicit null to clear the threshold).
+  ...Object.fromEntries(Object.entries(serviceBody).map(([k, v]) => [k, { ...v, optional: (v as { optional?: unknown }).optional ?? true }])),
 }), async (req: Request, res: Response) => {
   if (!ok(req)) return bad(res);
   const d = matchedData(req);

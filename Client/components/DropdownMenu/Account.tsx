@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { UserIcon } from '@heroicons/react/24/outline';
 import { useApp } from '@/Helpers/AccountDialog';
 import { useAppSelector } from '@/app/hooks';
@@ -23,9 +24,10 @@ const Account = () => {
     sellerMe().then(r => { if (live) setSellerStatus(r.status === 200 ? r.data?.seller?.status ?? null : null); });
     return () => { live = false; };
   }, [appState.loggedIn]);
-  function signOut(){
-    signOutHandler();
-    router.push('/signed-out');
+  async function signOut(){
+    await signOutHandler();
+    // A full navigation drops the in-memory Redux account/cart/wishlist state with the cookie.
+    window.location.assign('/signed-out');
   }
   // Hovering already opens the menu, so a click must not toggle it shut again; leaving, Escape and blur close it.
   return (
@@ -43,27 +45,27 @@ const Account = () => {
           </div>
           <ul className="py-2 text-sm text-gray-700" aria-labelledby="dropdownUserAvatarButton">
             <li>
-              <a href="/account-settings" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Settings</a>
+              <Link href="/account-settings" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Settings</Link>
             </li>
             <li>
-              <a href="/orders" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Orders</a>
+              <Link href="/orders" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Orders</Link>
             </li>
             <li>
-              <a href="/messages" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Messages{unread > 0 ? ` (${unread})` : ''}</a>
+              <Link href="/messages" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Messages{unread > 0 ? ` (${unread})` : ''}</Link>
             </li>
             {isAdmin && (
               <li>
-                <a href="/admin" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Admin panel</a>
+                <Link href="/admin" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Admin panel</Link>
               </li>
             )}
             {sellerStatus && ['approved', 'suspended', 'closed'].includes(sellerStatus) && (
               <li>
-                <a href="/seller" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Seller dashboard</a>
+                <Link href="/seller" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">Seller dashboard</Link>
               </li>
             )}
             {(!sellerStatus || !['approved', 'suspended', 'closed'].includes(sellerStatus)) && (
               <li>
-                <a href="/sell" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">{sellerStatus === 'pending' ? 'Seller application' : 'Sell on our store'}</a>
+                <Link href="/sell" className="block px-4 py-2 hover:bg-gray-100 text-gray-500">{sellerStatus === 'pending' ? 'Seller application' : 'Sell on our store'}</Link>
               </li>
             )}
           </ul>
@@ -76,11 +78,11 @@ const Account = () => {
         <div id="dropdownAvatar" className="z-30 bg-white divide-y divide-gray-100 rounded-lg absolute shadow-sm w-44">
           <div className="px-4 py-3 text-sm text-gray-500 flex gap-2">
             <div>New User?</div>
-            <a href='/sign-up' className='text-primary-800'>Register</a>
+            <Link href='/sign-up' className='text-primary-800'>Register</Link>
           </div>
           <ul className="py-2 text-sm text-gray-700" aria-labelledby="dropdownUserAvatarButton">
             <li>
-              <a href="/sign-in" className="block px-4 py-2 text-primary-800 hover:bg-gray-100">Sign In</a>
+              <Link href="/sign-in" className="block px-4 py-2 text-primary-800 hover:bg-gray-100">Sign In</Link>
             </li>
           </ul>
         </div>

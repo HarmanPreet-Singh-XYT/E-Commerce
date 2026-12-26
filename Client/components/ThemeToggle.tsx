@@ -14,7 +14,7 @@ export default function ThemeToggle() {
   };
   return (
     <button onClick={flip} aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} aria-pressed={dark} title={dark ? 'Light mode' : 'Dark mode'}
-      className="fixed bottom-[4.5rem] right-4 z-40 lg:bottom-4 flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-800 shadow-md hover:bg-gray-50">
+      className="fixed bottom-[9rem] left-4 z-40 lg:bottom-20 flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-800 shadow-md hover:bg-gray-50">
       <i aria-hidden className={`fa-solid ${dark ? 'fa-sun' : 'fa-moon'}`} />
     </button>
   );

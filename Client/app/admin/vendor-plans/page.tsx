@@ -44,13 +44,13 @@ export default function VendorPlans() {
   };
 
   const setPlan = async (seller: any, planid: string) => {
-    await run(setMsg, () => adminSetSellerPlan(seller.seller_id, { planid: planid ? Number(planid) : null, status: planid ? (seller.subscription_status ?? 'active') : undefined }), `${seller.company_name}'s plan updated`);
-    await load();
+    if (!confirm(`Change ${seller.company_name}'s plan to ${planid || 'no plan'}?`)) return;
+    if (await run(setMsg, () => adminSetSellerPlan(seller.seller_id, { planid: planid ? Number(planid) : null, status: planid ? (seller.subscription_status ?? 'active') : undefined }), `${seller.company_name}'s plan updated`)) await load();
   };
   const setStatus = async (seller: any, status: string) => {
     if (!seller.planid) return;
-    await run(setMsg, () => adminSetSellerPlan(seller.seller_id, { planid: Number(seller.planid), status }), `${seller.company_name} is now ${status}`);
-    await load();
+    if (!confirm(`Change ${seller.company_name}'s subscription status to ${status}?`)) return;
+    if (await run(setMsg, () => adminSetSellerPlan(seller.seller_id, { planid: Number(seller.planid), status }), `${seller.company_name} is now ${status}`)) await load();
   };
 
   return (

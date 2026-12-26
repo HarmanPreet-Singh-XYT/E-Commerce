@@ -6,6 +6,13 @@ import { Badge, Button, Card, Empty, Notice, inputCls, money, run } from '@/comp
 type Kind = 'percentage' | 'fixed' | 'free_shipping';
 const blank = { code: '', description: '', discounttype: 'percentage' as Kind, discountpercentage: '10', discountamount: '', label: '', maxdiscountamount: '', minpurchaseamount: '', validuntil: '', usage_limit: '', is_public: true };
 const kindOf = (c: any): Kind => (c.discounttype === 'fixed' || c.discounttype === 'free_shipping' ? c.discounttype : c.free_shipping ? 'free_shipping' : 'percentage');
+const localDate = (v?: string | null) => {
+  if (!v) return '';
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
 
 export default function AdminCoupons() {
   const [coupons, setCoupons] = useState<any[] | null>(null);
@@ -31,7 +38,8 @@ export default function AdminCoupons() {
       label: f.label.trim() || null,
       free_shipping: f.discounttype === 'free_shipping',
       maxdiscountamount: num(f.maxdiscountamount), minpurchaseamount: num(f.minpurchaseamount),
-      validuntil: f.validuntil ? new Date(f.validuntil).toISOString() : null, usage_limit: num(f.usage_limit),
+      // A date picked in the admin's timezone means the end of that local day, not UTC midnight.
+      validuntil: f.validuntil ? new Date(`${f.validuntil}T23:59:59`).toISOString() : null, usage_limit: num(f.usage_limit),
       is_public: f.is_public,
     };
     const ok = editing
@@ -49,7 +57,7 @@ export default function AdminCoupons() {
       discountpercentage: kind === 'percentage' ? String(Number(c.discountpercentage ?? 0)) : '10',
       discountamount: kind === 'fixed' && c.discountamount != null ? String(Number(c.discountamount)) : '',
       label: c.label ?? '', maxdiscountamount: c.maxdiscountamount ?? '', minpurchaseamount: c.minpurchaseamount ?? '',
-      validuntil: c.validuntil ? new Date(c.validuntil).toISOString().slice(0, 10) : '', usage_limit: c.usage_limit ?? '', is_public: c.is_public,
+      validuntil: localDate(c.validuntil), usage_limit: c.usage_limit ?? '', is_public: c.is_public,
     });
     setMsg(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });

@@ -12,6 +12,7 @@ const AccountPrivacy = () => {
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { emailStatusHandler().then(r => { if (r.status === 200) { setVerified(!!r.verified); setPromo(!!r.promotional); } }); }, []);
@@ -44,7 +45,7 @@ const AccountPrivacy = () => {
   const remove = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true); setMsg(null);
-    const r = await deleteAccountHandler(password, useCode ? 'otp' : 'password');
+    const r = await deleteAccountHandler(password, useCode ? 'otp' : 'password', totpCode);
     if (r.status === 200) { router.push('/signed-out'); return; }
     setMsg({ kind: 'error', text: (r as any).data?.error ?? 'Could not delete your account.' });
     setBusy(false);
@@ -87,6 +88,8 @@ const AccountPrivacy = () => {
           : <form onSubmit={remove} className="flex flex-col gap-3 max-w-sm">
               <label htmlFor="delete-password" className="text-sm font-medium">{useCode ? 'Enter the 6-digit code we emailed you' : 'Enter your password to confirm'}</label>
               <input id="delete-password" required type={useCode ? 'text' : 'password'} inputMode={useCode ? 'numeric' : undefined} autoComplete={useCode ? 'one-time-code' : 'current-password'} maxLength={useCode ? 6 : 128} value={password} onChange={e => setPassword(e.target.value)} className="border rounded-lg p-2" />
+              <label htmlFor="delete-totp" className="text-sm font-medium">Authenticator code (if two-step sign-in is on)</label>
+              <input id="delete-totp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={20} placeholder="6-digit code or recovery code" value={totpCode} onChange={e => setTotpCode(e.target.value)} className="border rounded-lg p-2" />
               {!useCode && <button type="button" disabled={busy} onClick={sendCode} className="text-left text-sm underline disabled:opacity-50">Signed up with Google, or no password? Email me a code instead</button>}
               <div className="flex gap-3">
                 <button disabled={busy || !password} className="bg-red-600 text-white py-2 px-6 rounded-xl disabled:opacity-50">Permanently delete</button>

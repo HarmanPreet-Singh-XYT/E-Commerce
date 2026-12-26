@@ -2,7 +2,7 @@ import express, { Request, Response } from 'express';
 import { addCurrency, allCurrencies, baseCode, refreshRates, updateCurrency } from '../lib/currency';
 import bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client, withTransaction } from '../data/DB';
 import { CheckoutError, toHttp } from '../lib/errors';
 import { badRequest } from '../lib/http';
@@ -30,7 +30,7 @@ const url = (opt = false) => ({ in: ['body' as const], ...(opt ? { optional: { o
 /** A site-relative path or a full http(s) link. */
 const link = { in: ['body' as const], optional: { options: { values: 'falsy' as const } }, isString: true as const, trim: true as const, isLength: { options: { max: 255 } }, matches: { options: /^(\/(?!\/)[^\s]*|https?:\/\/[^\s]+)$/ }, errorMessage: 'Use a path like /categories/men or a full http(s) link' };
 const pageOf = (p?: number) => ({ page: p ?? 1, limit: 25, offset: ((p ?? 1) - 1) * 25 });
-const pageQ = { in: ['query' as const], optional: true as const, isInt: { options: { min: 1 } }, toInt: true as const };
+const pageQ = { in: ['query' as const], optional: true as const, isInt: { options: { min: 1, max: 1_000_000 } }, toInt: true as const };
 const check = (req: Request, res: Response) => { const v = validationResult(req); if (!v.isEmpty()) { badRequest(res, v); return false; } return true; };
 
 // Admin image uploads (banners, blog pictures, product photos).
@@ -331,14 +331,16 @@ router.put('/gift-cards/:id', checkSchema({
   id: id(), name: str(1, 100, true),
   expiresOn: { in: ['body'], optional: { options: { values: 'falsy' } }, isISO8601: true },
   recipientEmail: { in: ['body'], optional: { options: { values: 'falsy' } }, isEmail: true, isLength: { options: { max: 100 } } },
-  message: { in: ['body'], optional: { options: { values: 'falsy' } }, isString: true, isLength: { options: { max: 500 } } },
+  message: { in: ['body'], optional: { options: { values: 'undefined' } }, isString: true, isLength: { options: { max: 500 } } },
 }), async (req: Request, res: Response) => {
   if (!check(req, res)) return;
   const d = matchedData(req);
   try {
+    const hasMessage = (req.body as Record<string, unknown>)?.message !== undefined;
     const r = await client.query(
-      `UPDATE giftcards SET cardname = COALESCE($2, cardname), expirydate = COALESCE($3::date, expirydate), recipientemail = COALESCE($4, recipientemail), message = COALESCE($5, message), updatedat = CURRENT_TIMESTAMP
-       WHERE cardid = $1 RETURNING cardid`, [d.id, d.name ?? null, d.expiresOn ?? null, d.recipientEmail ?? null, d.message ?? null]);
+      `UPDATE giftcards SET cardname = COALESCE($2, cardname), expirydate = COALESCE($3::date, expirydate), recipientemail = COALESCE($4, recipientemail),
+              message = CASE WHEN $6 THEN NULLIF($5, '') ELSE message END, updatedat = CURRENT_TIMESTAMP
+       WHERE cardid = $1 RETURNING cardid`, [d.id, d.name ?? null, d.expiresOn ?? null, d.recipientEmail ?? null, d.message ?? null, hasMessage]);
     if (!r.rows[0]) return res.status(404).json({ error: 'Gift card not found' });
     res.json({ ok: true });
   } catch (err) { fail(res, err); }
@@ -435,14 +437,14 @@ router.put('/settings', async (req: Request, res: Response) => {
   const todo: [string, string | null][] = [];
   for (const k of Object.keys(body)) {
     const v = body[k];
-    if (k in TEXT_SETTINGS) {
+    if (Object.hasOwn(TEXT_SETTINGS, k)) {
       // Free-text settings (the announcement bar). null clears it back to the environment value.
       if (v === null) { todo.push([k, null]); continue; }
       if (typeof v !== 'string' || v.length > 500) return res.status(400).json({ error: `${k} must be text up to 500 characters`, fields: [k] });
       todo.push([k, v.trim()]);
       continue;
     }
-    if (!(k in SETTINGS)) return res.status(400).json({ error: `Unknown setting "${k}"`, fields: [k] });
+    if (!Object.hasOwn(SETTINGS, k)) return res.status(400).json({ error: `Unknown setting "${k}"`, fields: [k] });
     const key = k as SettingKey;
     const b = BOUNDS[key];
     if (v === null) { todo.push([key, null]); continue; } // back to the environment value
@@ -473,7 +475,7 @@ router.get('/sellers', async (_req, res) => {
       `SELECT s.seller_id, s.company_name, s.name, s.email, s.phone_number, s.store_url, s.status, s.applied_at, (s.userid IS NOT NULL) AS has_account,
               s.commission_percent, COUNT(p.productid)::int AS products
        FROM sellers s LEFT JOIN products p ON p.seller_id = s.seller_id GROUP BY s.seller_id
-       ORDER BY (s.status = 'pending') DESC, s.company_name`)).rows });
+       ORDER BY (s.status = 'pending') DESC, s.company_name LIMIT 1000`)).rows });
   } catch (err) { fail(res, err); }
 });
 router.post('/sellers', checkSchema(sellerFields), async (req: Request, res: Response) => {
@@ -582,7 +584,7 @@ router.patch('/customers/:id', checkSchema({
     await client.query(
       `UPDATE users SET username = COALESCE($2, username), mobile_number = COALESCE($3, mobile_number), dob = COALESCE($4, dob),
               email = COALESCE($5, email), email_verified_at = CASE WHEN $6 THEN NULL ELSE email_verified_at END WHERE userid = $1`,
-      [d.id, d.username ?? null, d.mobile_number ?? null, d.dob ?? null, emailChanged ? d.email : null, emailChanged]);
+      [d.id, d.username ?? null, d.mobile_number ?? null, d.dob ?? null, emailChanged ? d.email.toLowerCase() : null, emailChanged]);
     // A changed address has to be confirmed again, as when a customer changes it themselves.
     if (emailChanged) void issueEmailVerification(d.id).catch(err => console.error('verification email failed', err));
     res.json({ ok: true });

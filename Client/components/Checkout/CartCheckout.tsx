@@ -9,7 +9,7 @@ import userData from '@/controllers/userData';
 import useAuth from '@/controllers/Authentication';
 import { useApp } from '@/Helpers/AccountDialog';
 import Loading from '../Loading';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { paymentGatewayCartHandler, checkoutCartProductDataHandler, cartCashCheckoutHandler, quoteHandler} from '@/app/api/paymentSystem';
 import { fetchShippingOptions } from '@/app/api/storefront';
 import useCoupon from './useCoupon';
@@ -58,6 +58,7 @@ const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY 
 const CartCheckout = () => {
     const {appState} = useApp();
     const loggedIn = appState.loggedIn;
+    const pathname = usePathname();
     const [paymentCharge, setPaymentCharge] = useState(0);
     // Set when the card provider says it is unavailable, so the page can move the shopper to Payment on delivery.
     const [cardUnavailable, setCardUnavailable] = useState(false);
@@ -191,10 +192,11 @@ const CartCheckout = () => {
     async function sync(){
       const sessionCheck = await checkSession();
       const userDataCheck = await grabUserData();
-      await dataRequest(sessionCheck?.data?.userID);
+      if(!sessionCheck?.success || !sessionCheck?.data?.userID) { router.push('/sign-in?next=/cart-checkout'); return; }
+      await dataRequest(sessionCheck.data.userID);
       if(!found.current) return;
       dataChecked.current = true;
-      if(sessionCheck?.success && userDataCheck?.success) {
+      if(userDataCheck?.success) {
         if(userDataCheck.addresses?.length === 0) {setdialogType('addressRequired');setloading(false);return};
         setAllAddresses((userDataCheck.addresses ?? []) as PickableAddress[]);
         if(sessionCheck.data != undefined) genUserData.current = sessionCheck.data;
@@ -277,7 +279,7 @@ const CartCheckout = () => {
             case 200:
                 setloading(false);
                 orderID.current=createOrder.data.orderid;
-                router.push(`/cart-confirmation/${createOrder.status}`)
+                router.push(`/cart-confirmation/${createOrder.status}?order=${createOrder.data.orderid}`)
                 break;
             default:
                 orderCreationError.current=true;
@@ -362,7 +364,7 @@ const CartCheckout = () => {
 
         <div className="mt-6 sm:mt-8 lg:flex lg:items-start lg:gap-12 xl:gap-16">
         <form action="/" id='informational-form' onSubmit={createOrder} className="min-w-0 flex-1 space-y-8">
-            {allAddresses.length > 0 && <AddressPicker addresses={allAddresses} userID={genUserData.current.userID} returnTo={typeof window !== 'undefined' ? window.location.pathname : '/'} onChanged={async () => { setloading(true); await sync(); }}/>}
+            {allAddresses.length > 0 && <AddressPicker addresses={allAddresses} userID={genUserData.current.userID} returnTo={pathname ?? '/'} onChanged={async () => { setloading(true); await sync(); }}/>}
             <div className="space-y-4">
             <h2 className="text-xl font-semibold text-gray-900">Delivery Details</h2>
             <p className="text-sm text-gray-600">Check where this order should go. Anything you change here is saved to your account when you place the order.</p>
@@ -611,7 +613,7 @@ const CartCheckout = () => {
             <CurrencyNotice online={onlinePayment && !cp.covered} />
             {cardUnavailable && !onlinePayment && <p role='status' className='text-sm text-amber-700'>Card payment is unavailable right now, so we switched you to Payment on delivery. <button type='button' onClick={()=>{setCardUnavailable(false);setonlinePayment(true);setPaymentCharge(0);cp.refresh('card');paymentGateway(genUserData.current.userID)}} className='underline'>Try card again</button></p>}
             {(orderError || (onlinePayment && !cp.covered ? cardError : null)) && <p role='alert' className='text-sm font-medium text-red-600'>{orderError || cardError}{!orderError && <button type='button' onClick={()=>paymentGateway(genUserData.current.userID)} className='ml-2 underline'>Try again</button>}</p>}
-            {(!onlinePayment || cp.covered) && <button form='informational-form' disabled={!loggedIn} type="submit" className="flex w-full items-center justify-center rounded-lg bg-primary-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-800 focus:outline-hidden focus:ring-4  focus:ring-primary-300">Place Order</button>}
+            {(!onlinePayment || cp.covered) && <button form='informational-form' disabled={!loggedIn || loading} type="submit" className="flex w-full items-center justify-center rounded-lg bg-primary-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-800 focus:outline-hidden focus:ring-4  focus:ring-primary-300 disabled:opacity-50">{loading ? 'Placing order…' : 'Place Order'}</button>}
             </div>
             <div id='payment-integration' className={`payment-integration`}>
                 {(clientSecret && onlinePayment && !cp.covered) && (

@@ -137,18 +137,19 @@ export default function Cart() {
                                   <div className='flex gap-10 items-center'>
                                   <p>Qty</p>
                                   <div className='flex items-center justify-center rounded-xl bg-gray-100'>
-                                      <button aria-label="Decrease quantity" onClick={()=>changeValue('decrease',product.cartItemID,product.quantity,product.productID)} className='w-[50px] text-4xl bg-gray-100 rounded-l-lg'>-</button>
+                                      <button aria-label="Decrease quantity" disabled={loading} onClick={()=>changeValue('decrease',product.cartItemID,product.quantity,product.productID)} className='w-[50px] text-4xl bg-gray-100 rounded-l-lg disabled:opacity-50'>-</button>
                                       <p className='bg-gray-100 w-[20px]'>{product.quantity}</p>
-                                      <button aria-label="Increase quantity" onClick={()=>changeValue('increase',product.cartItemID,product.quantity,product.productID)} className='w-[40px] text-4xl bg-gray-100 rounded-r-lg'>+</button>
+                                      <button aria-label="Increase quantity" disabled={loading} onClick={()=>changeValue('increase',product.cartItemID,product.quantity,product.productID)} className='w-[40px] text-4xl bg-gray-100 rounded-r-lg disabled:opacity-50'>+</button>
                                   </div>
                                 
                             </div>
 
                                     <div className="flex">
                                       <button
+                                      disabled={loading}
                                       onClick={()=>removeItem(product.cartItemID,product.productID)}
                                         type="button"
-                                        className="font-medium text-primary-700 hover:text-primary-500"
+                                        className="font-medium text-primary-700 hover:text-primary-500 disabled:opacity-50"
                                       >
                                         Remove
                                       </button>

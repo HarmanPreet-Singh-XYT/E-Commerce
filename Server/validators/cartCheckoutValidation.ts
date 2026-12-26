@@ -1,4 +1,4 @@
-import { checkSchema } from 'express-validator';
+import { checkSchema } from '../lib/expressValidator';
 const userIDSchema = checkSchema({
     userID:{
         errorMessage: 'The userID must be provided',

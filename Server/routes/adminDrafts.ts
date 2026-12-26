@@ -1,5 +1,5 @@
 import express, { Request, Response } from 'express';
-import { checkSchema, matchedData, validationResult } from 'express-validator';
+import { checkSchema, matchedData, validationResult } from '../lib/expressValidator';
 import { client } from '../data/DB';
 import { toHttp } from '../lib/errors';
 import {
@@ -80,11 +80,15 @@ router.patch('/drafts/:id', checkSchema({
     const cur = (await client.query(`SELECT status FROM draft_orders WHERE draftid = $1`, [d.id])).rows[0];
     if (!cur) return res.status(404).json({ error: 'Draft not found' });
     if (cur.status !== 'open') return res.status(409).json({ error: 'Only an open draft can be changed.' });
+    // couponCode is only touched when the request actually includes it, so editing a note
+    // cannot silently wipe the draft's coupon.
+    const hasCoupon = d.couponCode !== undefined;
     await client.query(
       `UPDATE draft_orders SET userid = COALESCE($2, userid), note = COALESCE($3, note),
-              payment_terms = COALESCE($4, payment_terms), coupon_code = $5, updatedat = now()
+              payment_terms = COALESCE($4, payment_terms),
+              coupon_code = CASE WHEN $5::boolean THEN $6 ELSE coupon_code END, updatedat = now()
        WHERE draftid = $1`,
-      [d.id, d.userid ?? null, d.note ?? null, d.paymentTerms ?? null, d.couponCode === '' ? null : (d.couponCode ?? null)]);
+      [d.id, d.userid ?? null, d.note ?? null, d.paymentTerms ?? null, hasCoupon, hasCoupon && d.couponCode !== '' ? d.couponCode : null]);
     await refreshDraftTotal(client, d.id as number);
     res.json(await loadDraft(client, d.id as number));
   } catch (err) { fail(res, err); }
@@ -118,6 +122,9 @@ router.patch('/drafts/:id/items/:itemid', checkSchema({
   if (!ok(req)) return res.status(400).json({ error: 'Validation error' });
   const d = matchedData(req);
   try {
+    const cur = (await client.query(`SELECT status FROM draft_orders WHERE draftid = $1`, [d.id])).rows[0];
+    if (!cur) return res.status(404).json({ error: 'Draft not found' });
+    if (cur.status !== 'open') return res.status(409).json({ error: 'Only an open draft can be changed.' });
     await setDraftItemQuantity(d.id as number, d.itemid as number, d.quantity as number);
     res.json(await loadDraft(client, d.id as number));
   } catch (err) { fail(res, err); }
@@ -129,6 +136,9 @@ router.delete('/drafts/:id/items/:itemid', checkSchema({
   if (!ok(req)) return res.status(400).json({ error: 'Validation error' });
   const d = matchedData(req);
   try {
+    const cur = (await client.query(`SELECT status FROM draft_orders WHERE draftid = $1`, [d.id])).rows[0];
+    if (!cur) return res.status(404).json({ error: 'Draft not found' });
+    if (cur.status !== 'open') return res.status(409).json({ error: 'Only an open draft can be changed.' });
     await removeDraftItem(d.id as number, d.itemid as number);
     res.json(await loadDraft(client, d.id as number));
   } catch (err) { fail(res, err); }

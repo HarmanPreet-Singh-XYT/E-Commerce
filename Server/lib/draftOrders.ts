@@ -93,25 +93,32 @@ export const setDraftItemQuantity = async (draftid: number, draftitemid: number,
  * to pay, so the admin sends them a normal checkout instead.
  */
 export const convertDraft = async (draftid: number, opts: { markPaid?: boolean } = {}): Promise<{ orderid: number }> => {
-  const loaded = await loadDraft(client, draftid);
-  if (!loaded) throw new CheckoutError('INVALID', 'Draft order not found');
-  const { draft, items } = loaded;
-  if (draft.status !== 'open') throw new CheckoutError('INVALID', 'This draft has already been converted or cancelled.');
-  if (!draft.userid) throw new CheckoutError('ADDRESS_MISSING', 'Choose a customer for this draft before converting it.');
-  if (items.length === 0) throw new CheckoutError('EMPTY_CART', 'Add at least one item first.');
-  if (draft.payment_terms === 'card_link') {
-    throw new CheckoutError('INVALID', 'A card-link draft is paid by the customer: send them a checkout instead of converting it.');
-  }
+  const orderid = await withTransaction(async conn => {
+    // Lock the draft and check its state inside the same transaction as the order: a double
+    // click or a retry can never turn one draft into two orders or reserve stock twice.
+    const draft = (await conn.query(
+      `SELECT draftid, userid, coupon_code, status, payment_terms FROM draft_orders WHERE draftid = $1 FOR UPDATE`, [draftid])).rows[0];
+    if (!draft) throw new CheckoutError('INVALID', 'Draft order not found');
+    if (draft.status !== 'open') throw new CheckoutError('INVALID', 'This draft has already been converted or cancelled.');
+    if (!draft.userid) throw new CheckoutError('ADDRESS_MISSING', 'Choose a customer for this draft before converting it.');
+    if (draft.payment_terms === 'card_link') {
+      throw new CheckoutError('INVALID', 'A card-link draft is paid by the customer: send them a checkout instead of converting it.');
+    }
+    const items = (await conn.query(
+      `SELECT productid, colorid, sizeid, quantity FROM draft_order_items WHERE draftid = $1 ORDER BY draftitemid`, [draftid])).rows;
+    if (items.length === 0) throw new CheckoutError('EMPTY_CART', 'Add at least one item first.');
 
-  const { orderid } = await withTransaction(conn =>
-    createOrder(conn, {
+    const { orderid } = await createOrder(conn, {
       userid: draft.userid as number,
       items: items.map(i => ({ productid: i.productid, colorid: i.colorid, sizeid: i.sizeid, quantity: i.quantity })),
       couponCode: draft.coupon_code, method: 'cod', paid: opts.markPaid === true,
-    }));
-
-  await client.query(
-    `UPDATE draft_orders SET status = 'converted', converted_orderid = $2, updatedat = now() WHERE draftid = $1`, [draftid, orderid]);
+    });
+    const marked = await conn.query(
+      `UPDATE draft_orders SET status = 'converted', converted_orderid = $2, updatedat = now() WHERE draftid = $1 AND status = 'open' RETURNING draftid`,
+      [draftid, orderid]);
+    if (!marked.rowCount) throw new CheckoutError('INVALID', 'This draft has already been converted or cancelled.');
+    return orderid;
+  });
   return { orderid };
 };
 

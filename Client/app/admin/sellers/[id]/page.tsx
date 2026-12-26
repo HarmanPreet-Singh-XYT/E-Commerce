@@ -16,6 +16,7 @@ export default function AdminSeller() {
   const [rate, setRate] = useState('');
   const [pay, setPay] = useState({ amount: '', method: 'Bank transfer', reference: '', note: '', viaStripe: false });
   const [caps, setCaps] = useState<any[] | null>(null);
+  const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     const [r, c] = await Promise.all([adminSeller(sid), adminSellerCapabilities(sid)]);
     if (r.status !== 200) { setLoadError(r.status === 404 ? 'Seller not found' : r.error ?? 'Could not load this seller'); return; }
@@ -24,7 +25,14 @@ export default function AdminSeller() {
     if (c.status === 200) setCaps(c.data.capabilities);
   }, [sid]);
   useEffect(() => { load(); }, [load]);
-  const act = async (fn: () => Promise<any>, ok: string, after?: () => void) => { if (await run(setMsg, fn, ok)) { after?.(); await load(); } };
+  const act = async (fn: () => Promise<any>, ok: string, after?: () => void) => {
+    if (busy) return;
+    setBusy(true);
+    const okDone = await run(setMsg, fn, ok);
+    if (okDone) { after?.(); await load(); }
+    setBusy(false);
+    return okDone;
+  };
 
   if (loadError) return <div className="space-y-3"><Notice kind="error">{loadError}</Notice><Link className="text-sm text-primary-700" href="/admin/sellers">&larr; Sellers</Link></div>;
   if (!d) return <p className="text-sm text-gray-500">Loading&hellip;</p>;
@@ -114,13 +122,19 @@ export default function AdminSeller() {
           </Notice>
         )}
         <Card title="Record a payout">
-          <form className="grid gap-3 sm:grid-cols-4" onSubmit={e => { e.preventDefault(); act(() => adminRecordPayout(sid, { amount: Number(pay.amount), method: pay.viaStripe ? undefined : pay.method, viaStripe: pay.viaStripe || undefined, reference: pay.viaStripe ? undefined : pay.reference || undefined, note: pay.note || undefined }), pay.viaStripe ? 'Transferred through Stripe and the seller notified' : 'Payout recorded and the seller notified', () => setPay({ ...pay, amount: '', reference: '', note: '' })); }}>
+          <form className="grid gap-3 sm:grid-cols-4" onSubmit={async e => {
+            e.preventDefault();
+            const amount = Number(pay.amount);
+            if (!Number.isFinite(amount) || amount <= 0) { setMsg({ kind: 'error', text: 'Enter a payout amount above zero.' }); return; }
+            if (!confirm(`${pay.viaStripe ? 'Send' : 'Record'} a payout of ${money(amount)} to ${s.company_name}? This cannot be undone.`)) return;
+            await act(() => adminRecordPayout(sid, { amount, method: pay.viaStripe ? undefined : pay.method, viaStripe: pay.viaStripe || undefined, reference: pay.viaStripe ? undefined : pay.reference || undefined, note: pay.note || undefined }), pay.viaStripe ? 'Transferred through Stripe and the seller notified' : 'Payout recorded and the seller notified', () => setPay({ ...pay, amount: '', reference: '', note: '' }));
+          }}>
             <label className="text-sm text-gray-700">Amount<input required type="number" min="0.01" step="0.01" max={Math.max(0.01, d.balance.available)} className={`${inputCls} mt-1 w-full`} value={pay.amount} onChange={e => setPay({ ...pay, amount: e.target.value })} /></label>
             <label className="flex items-center gap-2 text-sm text-gray-700 sm:col-span-4"><input type="checkbox" disabled={!s.stripe_ready} checked={pay.viaStripe} onChange={e => setPay({ ...pay, viaStripe: e.target.checked })} /> Send it through Stripe now {s.stripe_ready ? <span className="text-xs text-green-700">(seller’s account is connected)</span> : <span className="text-xs text-gray-500">({s.stripe_connected ? 'seller has not finished Stripe setup' : 'seller has not connected Stripe'})</span>}</label>
             <label className="text-sm text-gray-700">Method<input required={!pay.viaStripe} disabled={pay.viaStripe} minLength={2} maxLength={40} className={`${inputCls} mt-1 w-full`} value={pay.method} onChange={e => setPay({ ...pay, method: e.target.value })} /></label>
             <label className="text-sm text-gray-700">Reference<input disabled={pay.viaStripe} maxLength={120} className={`${inputCls} mt-1 w-full`} value={pay.reference} onChange={e => setPay({ ...pay, reference: e.target.value })} placeholder="Transfer id" /></label>
             <label className="text-sm text-gray-700">Note<input maxLength={500} className={`${inputCls} mt-1 w-full`} value={pay.note} onChange={e => setPay({ ...pay, note: e.target.value })} /></label>
-            <div className="sm:col-span-4"><Button disabled={d.balance.available <= 0}>{pay.viaStripe ? 'Pay through Stripe' : 'Record payout'}</Button><span className="ml-3 text-xs text-gray-500">{pay.viaStripe ? 'Moves the money to the seller’s Stripe account from the store’s Stripe balance.' : 'Pay the seller first (bank transfer, PayPal…), then record it here. This does not move any money by itself.'}</span></div>
+            <div className="sm:col-span-4"><Button disabled={busy || d.balance.available <= 0}>{pay.viaStripe ? 'Pay through Stripe' : 'Record payout'}</Button><span className="ml-3 text-xs text-gray-500">{pay.viaStripe ? 'Moves the money to the seller’s Stripe account from the store’s Stripe balance.' : 'Pay the seller first (bank transfer, PayPal…), then record it here. This does not move any money by itself.'}</span></div>
           </form>
           <div className="mt-4">{d.payouts.length === 0 ? <p className="text-sm text-gray-500">No payouts yet.</p> : (
             <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-xs uppercase text-gray-500"><tr><th className="py-2 pr-4">Date</th><th className="pr-4">Method</th><th className="pr-4">Reference</th><th className="text-right">Amount</th></tr></thead>

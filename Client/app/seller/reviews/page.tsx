@@ -1,13 +1,20 @@
 "use client"
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { sellerReviews } from '@/app/api/seller';
-import { Card, Empty, Notice, when } from '@/components/Admin/ui';
+import { Card, Empty, Notice, Pager, when } from '@/components/Admin/ui';
 
 export default function SellerReviews() {
+  const [page, setPage] = useState(1);
   const [rows, setRows] = useState<any[] | null>(null);
+  const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { sellerReviews({}).then(r => r.status === 200 ? setRows(r.data.reviews) : setError(r.error ?? 'Could not load reviews')); }, []);
+  const load = useCallback(async () => {
+    const r = await sellerReviews({ page });
+    if (r.status === 200) { setRows(r.data.reviews); setTotal(Number(r.data.total ?? r.data.reviews.length)); setError(null); }
+    else { setRows([]); setError(r.error ?? 'Could not load reviews'); }
+  }, [page]);
+  useEffect(() => { load(); }, [load]);
   return (
     <div className="space-y-4">
       <div><h1 className="text-2xl font-semibold text-gray-900">Customer reviews</h1><p className="mt-1 text-sm text-gray-600">What shoppers say about your products. To report an abusive review, contact the store.</p></div>
@@ -20,6 +27,7 @@ export default function SellerReviews() {
               <p className="mt-1 text-xs text-gray-500">{r.username} on <Link className="text-primary-700 hover:underline" href={`/product/${r.productid}`}>{r.product}</Link> · {when(r.createdat)}</p></li>
           ))}</ul>
         )}
+        {rows && <Pager page={page} total={total} limit={20} onPage={setPage} />}
       </Card>
     </div>
   );

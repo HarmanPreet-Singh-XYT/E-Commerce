@@ -60,7 +60,7 @@ interface Product {
   sizes: ProductSize[] | [];
   reviews: Review[] | [];
 }
-const ProductDialogs = ({dialogType,setdialogType,setloading,productID,selectedReview,selectedRating,setselectedRating}:{dialogType:string | null,setdialogType:React.Dispatch<React.SetStateAction<string | null>>,setloading:React.Dispatch<React.SetStateAction<boolean>>,productID:number,selectedReview:Review|null,selectedRating:number,setselectedRating:React.Dispatch<React.SetStateAction<number>>}) => {
+const ProductDialogs = ({dialogType,setdialogType,setloading,productID,selectedReview,selectedRating,setselectedRating,onReviewsChanged}:{dialogType:string | null,setdialogType:React.Dispatch<React.SetStateAction<string | null>>,setloading:React.Dispatch<React.SetStateAction<boolean>>,productID:number,selectedReview:Review|null,selectedRating:number,setselectedRating:React.Dispatch<React.SetStateAction<number>>,onReviewsChanged?:()=>void}) => {
     const [stars, setstars] = useState(5);
     const defaultAccount = useAppSelector((state) => state.userState.defaultAccount);
     const [starWarning, setstarWarning] = useState(false);
@@ -82,6 +82,7 @@ const ProductDialogs = ({dialogType,setdialogType,setloading,productID,selectedR
                 setdialogType(null);
                 setloading(false);
                 setWarningType('successful');
+                onReviewsChanged?.();
                 break;
             case 409:
             case 205:
@@ -116,6 +117,7 @@ const ProductDialogs = ({dialogType,setdialogType,setloading,productID,selectedR
                     setdialogType(null);
                     setloading(false);
                     setWarningType('successful');
+                    onReviewsChanged?.();
                     break;
                 case 404:
                 case 205:
@@ -145,6 +147,7 @@ const ProductDialogs = ({dialogType,setdialogType,setloading,productID,selectedR
                     setdialogType(null);
                     setloading(false);
                     setWarningType('deleted');
+                    onReviewsChanged?.();
                     break;
                 case 404:
                 case 205:
@@ -188,8 +191,7 @@ const ProductDialogs = ({dialogType,setdialogType,setloading,productID,selectedR
                         <label>Title</label>
                         <input placeholder='Review Title in 50 characters' required id='title' type='text' minLength={2} maxLength={50} className='border w-[300px] rounded-md py-1 mx-auto'/>
                         <label>Description</label>
-                        <textarea placeholder='Review Description in 500 characters' required id="description" minLength={2} maxLength={1500} rows={4} cols={40} className='border rounded-md py-1 mx-auto'>
-                        </textarea>
+                        <textarea placeholder='Review Description in 500 characters' required id="description" minLength={2} maxLength={1500} rows={4} cols={40} className='border rounded-md py-1 mx-auto' />
                     </div>
                     <div className="flex justify-center gap-4">
                     <button type='button' className='btn-outline' onClick={() => setdialogType(null)}>Cancel</button>
@@ -218,8 +220,7 @@ const ProductDialogs = ({dialogType,setdialogType,setloading,productID,selectedR
                         <label>Title</label>
                         <input defaultValue={selectedReview!=null ? selectedReview.title : ''} placeholder='Review Title in 50 characters' required id='title' type='text' minLength={2} maxLength={50} className='border w-[300px] rounded-md py-1 mx-auto'/>
                         <label>Description</label>
-                        <textarea defaultValue={selectedReview!=null ? selectedReview.comment : ''} placeholder='Review Description in 500 characters' required id="description" minLength={2} maxLength={1500} rows={4} cols={40} className='border rounded-md py-1 mx-auto'>
-                        </textarea>
+                        <textarea defaultValue={selectedReview!=null ? selectedReview.comment : ''} placeholder='Review Description in 500 characters' required id="description" minLength={2} maxLength={1500} rows={4} cols={40} className='border rounded-md py-1 mx-auto' />
                     </div>
                     <div className="flex justify-center gap-4">
                     <button type='button' className='btn-outline' onClick={() => setdialogType(null)}>Cancel</button>
