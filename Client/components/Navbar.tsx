@@ -4,6 +4,7 @@ import React,{useState} from 'react'
 import { navBtns } from '@/app/data'
 import Account from './DropdownMenu/Account';
 import CurrencyPicker from './CurrencyPicker';
+import ThemeToggle from './ThemeToggle';
 import SearchBox from './SearchBox';
 import FreeShippingBanner from './FreeShippingBanner';
 import { useMenu } from '@/Helpers/MenuContext';
@@ -42,6 +43,7 @@ const Navbar = () => {
                     <SearchBox />
                     <div className='gap-5 text-davysilver my-8 hidden sm:flex sm:items-center'>
                         {/* <button><i className="fa-regular fa-user fa-xl"></i></button> */}
+                        <ThemeToggle header />
                         <Account/>
                         <button onClick={toggleFav} aria-label="Open favourites"><HeartIcon width={40}/></button>
                         <button onClick={toggleCart} aria-label="Open cart"><ShoppingBagIcon width={40}/></button>
