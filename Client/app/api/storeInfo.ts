@@ -8,6 +8,7 @@ export type StoreInfo = {
   maintenance?: boolean;
   analytics?: { ga4: string; gtm: string; meta: string; tiktok: string; plausible: string };
   aiConfigured?: boolean;
+  demoMode?: boolean;
 };
 
 /** Store-wide facts for the shop front. */

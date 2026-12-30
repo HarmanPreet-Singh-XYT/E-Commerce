@@ -15,3 +15,14 @@ export default async function signInHandler({email,password,remember,code}:{emai
     return { status: 500, error: 'Internal Server Error' };
   }
 };
+
+/** The "try the demo" button: no credentials, the API picks the shared demo account. */
+export async function demoSignInHandler() {
+  try {
+    const response = await backendClient.post(`/api/user/demo-signin`, {});
+    await setSessionCookie(response.data.token, false, true);
+    return { status: response.status, data: response.data };
+  } catch (error: any) {
+    return { status: error.response?.status ?? 500, data: error.response?.data };
+  }
+};

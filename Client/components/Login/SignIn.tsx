@@ -1,5 +1,5 @@
 import { CheckIcon } from '@heroicons/react/24/outline'
-import React,{useState} from 'react'
+import React,{useEffect,useState} from 'react'
 import { loginFeatures } from '@/app/data';
 import Link from 'next/link';
 import { Checkbox } from '@headlessui/react'
@@ -7,9 +7,12 @@ import useAuth from '@/controllers/Authentication';
 import { useGoogleLogin } from '@react-oauth/google';
 import Loading from '../Loading';
 import { resendConfirmationHandler } from '@/app/api/signup';
+import { fetchStoreInfo } from '@/app/api/storeInfo';
 const SignIn = () => {
     const [enabled, setEnabled] = useState(false)
-    const {checkLogin,checkAuthLogin} = useAuth();
+    const {checkLogin,checkAuthLogin,checkDemoLogin} = useAuth();
+    const [demoMode, setDemoMode] = useState(false);
+    useEffect(()=>{ let live = true; fetchStoreInfo().then(i=>{ if(live) setDemoMode(!!i?.demoMode); }); return ()=>{ live = false; }; },[]);
     const [loading, setloading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
     const [formError, setFormError] = useState<string|null>(null);
@@ -88,6 +91,12 @@ const SignIn = () => {
                                 <h1 className="text-xl font-bold leading-tight tracking-tight text-gray-900 md:text-2xl">
                                     Welcome back
                                 </h1>
+                                {demoMode && (
+                                    <div className='rounded-lg border border-primary-600 p-3'>
+                                        <button type="button" onClick={()=>{setloading(true);checkDemoLogin(setloading)}} className="w-full text-white bg-primary-600 hover:bg-primary-700 focus:ring-4 focus:outline-hidden focus:ring-primary-300 font-medium rounded-lg text-sm px-5 py-2.5 text-center">Sign in as demo account</button>
+                                        <p className='mt-2 text-xs text-gray-600'>No password needed. Tour the admin panel and seller portal; your changes are not saved.</p>
+                                    </div>
+                                )}
                                 <h1 className='font-semibold'>Sign in With</h1>
                                 <div className='flex justify-between gap-2'>
                                     <button onClick={()=>{setloading(true);googleLogin()}} className='px-6 w-4/6 mx-auto py-3 border border-gray-200 rounded-lg text-sm font-medium transition-colors duration-150 hover:bg-gray-700 hover:text-white'>

@@ -49,10 +49,12 @@ import { authRateLimiterMiddleware, clientIp, keyedLimiter, contactLimiter, coup
 import { requireUser } from './lib/auth';
 import { client } from './data/DB';
 import { serveUpload, uploadSettings } from './lib/uploads';
+import { demoMode } from './lib/demo';
 import requireAdmin, { auditAdmin } from './middleware/adminAuth';
 const router = express.Router();
 router.use('/user/signup', authRateLimiterMiddleware);
 router.use('/user/signin', authRateLimiterMiddleware, signinLimiter);
+router.use('/user/demo-signin', authRateLimiterMiddleware);
 router.use('/user/resend-confirmation', authRateLimiterMiddleware);
 router.use('/user/send-forgot-otp', authRateLimiterMiddleware, otpSendLimiter);
 router.use('/user/reset-password', authRateLimiterMiddleware, signinLimiter);
@@ -64,6 +66,7 @@ router.get('/store-info', (_req, res) => {
     freeShippingThreshold: Number.isFinite(t) ? t : null,
     announcement: getStoreText(),
     maintenance: getConfig().maintenanceMode,
+    demoMode: demoMode(),
     analytics: {
       ga4: getTextSetting('ga4Id'), gtm: getTextSetting('gtmId'), meta: getTextSetting('metaPixelId'),
       tiktok: getTextSetting('tiktokPixelId'), plausible: getTextSetting('plausibleDomain'),

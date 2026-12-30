@@ -9,6 +9,7 @@ import rateLimiterMiddleware from './middleware/rateLimit';
 import authenticateToken from './middleware/header_auth';
 import { observeRequests } from './middleware/observe';
 import health from './routes/health';
+import { demoGuard } from './lib/demo';
 
 /** Builds the Express app without listening, so tests can drive it with supertest. */
 export const createApp = (): Express => {
@@ -46,6 +47,7 @@ export const createApp = (): Express => {
   app.get('/', (_req: Request, res: Response) => {
     res.status(200).json({ message: 'Success' });
   });
+  app.use(demoGuard);
   app.use('/api', routes);
   // Anything that reached here with an error: log the cause with the request id, answer without internals.
   app.use((err: any, req: Request, res: Response, next: NextFunction) => {

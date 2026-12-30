@@ -11,6 +11,7 @@ export default async function signOutHandler() {
   } catch { /* still clear the browser cookie below */ }
   try {
     cookieStore.delete('sessionhold');
+    cookieStore.delete('demo');
     return true;
   } catch (error) {
     return false;

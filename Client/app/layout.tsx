@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { Poppins } from "next/font/google";
 import "./globals.css";
 import { STORE_NAME } from "@/Helpers/store";
@@ -10,6 +10,7 @@ import AnalyticsTracker from '@/components/AnalyticsTracker';
 import AnalyticsScripts from '@/components/AnalyticsScripts';
 import MaintenanceGate from '@/components/MaintenanceGate';
 import AiChatWidget from '@/components/AiChatWidget';
+import DemoBanner from '@/components/DemoBanner';
 
 // const inter = Inter({ subsets: ["latin"] });
 // const roboto = Roboto({
@@ -40,6 +41,8 @@ export default async function RootLayout({
 }>) {
   // Set per request by proxy.ts. Reading it also makes every page render per request, which a nonce requires.
   const nonce = (await headers()).get('x-nonce') ?? undefined;
+  const jar = await cookies();
+  const demo = jar.has('demo') && jar.has('sessionhold');
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
@@ -50,7 +53,7 @@ export default async function RootLayout({
       <body className={poppins.className}>
         {/* First focusable element on the page: lets a keyboard user jump past the navigation. */}
         <a href="#main-content" className="skip-link">Skip to content</a>
-        <RefCapture /><AnalyticsTracker /><AnalyticsScripts nonce={nonce} /><MaintenanceGate>{children}</MaintenanceGate><AiChatWidget /><CookieConsent /><ThemeToggle /></body>
+        <RefCapture /><AnalyticsTracker /><AnalyticsScripts nonce={nonce} /><MaintenanceGate>{children}</MaintenanceGate><AiChatWidget /><CookieConsent /><ThemeToggle />{demo && <DemoBanner />}</body>
     </html>
   );
 }

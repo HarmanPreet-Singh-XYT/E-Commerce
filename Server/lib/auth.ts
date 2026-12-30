@@ -40,8 +40,10 @@ export const verifyToken = async (token: string | undefined): Promise<{ userId: 
     return null;
   }
   if (!Number.isInteger(payload.userID)) return null;
-  const { rows } = await client.query(`SELECT role, token_version, disabled_at FROM users WHERE userid = $1`, [payload.userID]);
+  const { rows } = await client.query(`SELECT role, token_version, disabled_at, is_demo FROM users WHERE userid = $1`, [payload.userID]);
   if (!rows[0] || rows[0].disabled_at || (payload.tv ?? 0) !== rows[0].token_version) return null;
+  // Turning demo mode off ends every demo session, so the account can never act as a real admin.
+  if (rows[0].is_demo && process.env.DEMO_MODE !== 'true') return null;
   return { userId: payload.userID as number, role: rows[0].role };
 };
 

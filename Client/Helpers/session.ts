@@ -8,8 +8,12 @@ import { cookies } from 'next/headers';
  *    browser-session cookie. (The JWT inside expires on its own regardless.)
  *  - secure only in production, so http://localhost still works in dev.
  */
-export async function setSessionCookie(token: string, remember = true) {
-  (await cookies()).set({
+export async function setSessionCookie(token: string, remember = true, demo = false) {
+  const jar = await cookies();
+  // Only a hint for showing the demo banner; what the account may do is decided by the API.
+  if (demo) jar.set({ name: 'demo', value: '1', httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/' });
+  else jar.delete('demo');
+  jar.set({
     name: 'sessionhold',
     value: token,
     httpOnly: true,

@@ -12,6 +12,7 @@ import { randomInt } from 'crypto';
 import { googleProfile } from '../controller/auth-controller'
 import { signInSchema,signUpSchema,tokenSchema,googleAuthSchema,googleCompleteSchema } from '../validators/authenticationValidation';
 import { attributeReferral } from '../lib/referrals';
+import { DEMO_EMAIL, demoMode } from '../lib/demo';
 import { matchedData, validationResult } from 'express-validator';
 const saltRounds = 10;
 const router = express.Router();
@@ -127,6 +128,20 @@ router.post('/user/signin/:remember',signInSchema, async (req: Request, res: Res
         return res.status(400).json({ error: 'Validation Error' });
     
 });
+// The "try the demo" button: no credentials, only exists while DEMO_MODE=true (see lib/demo).
+router.post('/user/demo-signin', async (_req: Request, res: Response) => {
+    if (!demoMode()) return res.status(404).json({ error: 'Not found' });
+    try {
+        const user = (await client.query(`SELECT * FROM "${userTable}" WHERE email = $1 AND is_demo AND disabled_at IS NULL`, [DEMO_EMAIL])).rows[0];
+        if (!user) return res.status(503).json({ error: 'The demo account is not available right now.' });
+        const token = await issueToken(user.userid, '2h');
+        res.status(200).json({ message: 'Sign-in successful', token, userData: userPayload(user) });
+    } catch (error) {
+        console.error('[auth]: request failed', error);
+        res.status(500).json({ error: 'Server error' });
+    }
+});
+
 router.post('/user/session-check',tokenSchema, async (req: Request, res: Response) => {
     const result = validationResult(req);
     if(result.isEmpty()){

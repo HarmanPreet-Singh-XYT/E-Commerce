@@ -245,7 +245,7 @@ Admin-editable settings saved in the database (from **Admin → Settings**) win 
 - **Invoices & reminders:** `STORE_NAME`, `STORE_ADDRESS`, `STORE_TAX_ID`, `CART_REMINDERS`, `AUTO_MIGRATE`.
 - **Storage:** `UPLOAD_DIR`, `DISABLE_UPLOADS`, `UPLOAD_STORAGE`, `S3_BUCKET`, `S3_REGION`, `S3_PREFIX`, `S3_PUBLIC_URL`, `S3_ENDPOINT`, `S3_FORCE_PATH_STYLE`.
 - **Integrations:** `REDIS_URL`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `AI_PROVIDER`, `AI_MODEL` (+ per-provider models), `AI_CHAT_DAILY_LIMIT`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `META_APP_SECRET`, `META_WEBHOOK_SECRET`, `META_VERIFY_TOKEN`, `META_PAGE_TOKEN`, `META_PHONE_NUMBER_ID`, `STRIPE_AUTOMATIC_TAX`, `FX_AUTO_REFRESH`, `FX_RATES_URL`, `FX_MARKUP_PERCENT`.
-- **Operations:** `NODE_ENV`, `KEEP_DEMO_ACCOUNT`, `ALERT_WEBHOOK_URL`, `TRUST_PROXY`, `LOG_LEVEL`, `METRICS_TOKEN`, `BOT_PROTECTION`, `BOT_MIN_SECONDS`, `RATE_LIMIT_PER_SECOND`, `AUTH_RATE_LIMIT_PER_MINUTE`, `SHIPPING_FLAT`, `SMTP_PORT`, `SMTP_SECURE`.
+- **Operations:** `NODE_ENV`, `DEMO_MODE`, `KEEP_DEMO_ACCOUNT`, `ALERT_WEBHOOK_URL`, `TRUST_PROXY`, `LOG_LEVEL`, `METRICS_TOKEN`, `BOT_PROTECTION`, `BOT_MIN_SECONDS`, `RATE_LIMIT_PER_SECOND`, `AUTH_RATE_LIMIT_PER_MINUTE`, `SHIPPING_FLAT`, `SMTP_PORT`, `SMTP_SECURE`.
 
 Set `NEXT_PUBLIC_DOMAIN` so links in emails (verification, cart reminders, order tracking) point at your storefront.
 
@@ -318,6 +318,18 @@ Product, blog, seller-store and home pages carry Open Graph and Twitter card tag
    ```
 2. Open `/admin`. Non-admins see an "Admins only" page; anonymous visitors are sent to sign in.
 3. Add support staff either from **Admin → Team** (with section permissions and POS access) or with `--support` above.
+
+### Public demo mode
+
+To let visitors tour the admin panel on a public deployment, set `DEMO_MODE=true` in the server environment (Docker Compose passes it through) and restart the API. The sign-in page then shows **Sign in as demo account**, which needs no password.
+
+- The demo account sees the whole admin area, and the seller portal of one approved shop.
+- Every change is refused by the API, not just hidden in the UI. The exceptions are the demo account's own cart and wishlist.
+- Emails, phone numbers, addresses and gift card codes are masked, and customer exports, invoices and delivery labels are blocked.
+- Names, order totals, finance figures and message text are still visible, so run a public demo on sample data only.
+- Unset the variable and restart to end every demo session.
+
+Your real admin account is unaffected: give it a strong, unique password and turn on two-step sign-in.
 
 ---
 

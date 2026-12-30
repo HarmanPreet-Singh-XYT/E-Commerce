@@ -12,6 +12,7 @@ import { runPreflight } from './lib/preflight';
 import { ensureBaseCurrency } from './lib/currency';
 import { redisDescribe, closeRedis } from './lib/redis';
 import { sendAlert } from './lib/logger';
+import { ensureDemoAccount } from './lib/demo';
 import { disableSeedDemoAccount } from './lib/preflight';
 
 const port = process.env.PORT || 3500;
@@ -30,6 +31,7 @@ const startServer = async () => {
     if (applied.length) console.log(`[db]: applied migrations: ${applied.join(', ')}`);
   }
   await disableSeedDemoAccount(client);
+  if (await ensureDemoAccount()) console.log('[demo]: DEMO_MODE is on: visitors can sign in to a read-only admin demo account');
   const storage = getStorage();
   if (uploadsDisabled()) console.log('[uploads]: uploads are DISABLED (DISABLE_UPLOADS): images can only be added as pasted links');
   else await storage.check().then(

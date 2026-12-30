@@ -2,7 +2,7 @@ import { useApp } from "@/Helpers/AccountDialog"; // Adjust the import path as n
 import { useRouter } from 'next/navigation';
 import { useAppDispatch } from "../app/hooks";
 import { setDefaultAccount } from "@/features/UIUpdates/UserAccount";
-import signInHandler from '@/app/api/signin';
+import signInHandler, { demoSignInHandler } from '@/app/api/signin';
 import signUpHandler from '@/app/api/signup';
 import sessionHandler from "@/app/api/sessionauth";
 import authDataHandler from "@/app/api/googleAuth";
@@ -200,7 +200,22 @@ const useAuth = () => {
       toggleServerError();
     }
     }
-  return { checkLogin, registerUser, checkSession, checkAuthLogin };
+  const checkDemoLogin = async (setloading: React.Dispatch<React.SetStateAction<boolean>>) => {
+    try {
+      const res = await demoSignInHandler();
+      setloading(false);
+      if (res.status === 429) return showMessage('Too many attempts. Please wait a few minutes and try again.');
+      if (res.status !== 200) return toggleServerError();
+      const { userID, userName, email, mobile_number, dob } = res.data.userData;
+      dispatch(setDefaultAccount({ userID, userName, email, mobile_number, dob }));
+      setLoggedIn(true);
+      router.push('/admin');
+    } catch {
+      setloading(false);
+      toggleServerError();
+    }
+  };
+  return { checkLogin, registerUser, checkSession, checkAuthLogin, checkDemoLogin };
 };
 
 export default useAuth;
