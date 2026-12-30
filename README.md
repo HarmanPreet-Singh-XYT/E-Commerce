@@ -144,7 +144,7 @@ npm install
 
 ### 4. Setup Local Databases
 1. Create a PostgreSQL database named `ecommerce` (PostgreSQL 16+; Docker Compose uses PostgreSQL 17).
-2. Restore the initial schema and seed data. `ecommerce.sql` is a binary `pg_dump` archive, so it needs `pg_restore` (not `psql -f`):
+2. Restore the schema and seed data. `ecommerce.sql` is a binary `pg_dump` archive with migrations through `071_demo_account.sql` already applied, so it needs `pg_restore` (not `psql -f`):
    ```sh
    pg_restore -U postgres -d ecommerce --no-owner --no-privileges ecommerce.sql
    ```
@@ -154,7 +154,7 @@ npm install
    ```
    Migrations also grandfather existing customers as email-verified; accounts created afterwards must confirm their email before ordering.
 
-   Prefer a single plain-SQL file? `ecommerce.current.sql` is the same database with migrations through `069_redirects.sql` already applied, so it can be loaded directly with `psql -U postgres -d ecommerce -f ecommerce.current.sql`. The latest migration (`070_audit_fixes.sql`) is applied automatically on server start (or with `npm run migrate`).
+   Prefer a single plain-SQL file? `ecommerce.current.sql` is the same database with migrations through `071_demo_account.sql` already applied, so it can be loaded directly with `psql -U postgres -d ecommerce -f ecommerce.current.sql`. Any newer migration is applied automatically on server start (or with `npm run migrate`).
 
    **Before going live:** the seed data contains a demo customer account (`demo@demo.com`). In production it is switched off at startup unless `KEEP_DEMO_ACCOUNT=true`, but you should delete it (Admin → Customers, or `DELETE FROM users WHERE email = 'demo@demo.com'` if it has no orders) so no well-known login exists on your store.
 

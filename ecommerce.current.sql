@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict bfffU2BwRejgcTcWd1BkayhAyg8gyEh6HfhOPnkkADQZzUcwgJsb5mJJmne8HUv
+\restrict P4XSHc2KGXk47Rdj7M4Hyyfoz1DwcQiicIR0f0AsPViEY480BrhbOTa8eJg2Ujh
 
 -- Dumped from database version 16.15 (Debian 16.15-1.pgdg13+2)
 -- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg13+2)
@@ -64,7 +64,7 @@ CREATE TABLE public.abandoned_checkouts (
     last_activity timestamp with time zone DEFAULT now() NOT NULL,
     createdat timestamp with time zone DEFAULT now() NOT NULL,
     recovered_at timestamp with time zone,
-    CONSTRAINT abandoned_checkouts_status_check CHECK (((status)::text = ANY ((ARRAY['open'::character varying, 'recovered'::character varying, 'dismissed'::character varying])::text[])))
+    CONSTRAINT abandoned_checkouts_status_check CHECK (((status)::text = ANY (ARRAY[('open'::character varying)::text, ('recovered'::character varying)::text, ('dismissed'::character varying)::text])))
 );
 
 
@@ -216,7 +216,7 @@ CREATE TABLE public.affiliate_conversions (
     payoutid integer,
     createdat timestamp with time zone DEFAULT now() NOT NULL,
     approved_at timestamp with time zone,
-    CONSTRAINT affiliate_conversions_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying, 'paid'::character varying, 'cancelled'::character varying])::text[])))
+    CONSTRAINT affiliate_conversions_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('approved'::character varying)::text, ('paid'::character varying)::text, ('cancelled'::character varying)::text])))
 );
 
 
@@ -292,7 +292,7 @@ CREATE TABLE public.affiliates (
     applied_at timestamp with time zone DEFAULT now() NOT NULL,
     decided_at timestamp with time zone,
     CONSTRAINT affiliates_commission_percent_check CHECK (((commission_percent IS NULL) OR ((commission_percent >= (0)::numeric) AND (commission_percent <= (100)::numeric)))),
-    CONSTRAINT affiliates_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying, 'rejected'::character varying, 'suspended'::character varying])::text[])))
+    CONSTRAINT affiliates_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('approved'::character varying)::text, ('rejected'::character varying)::text, ('suspended'::character varying)::text])))
 );
 
 
@@ -326,7 +326,7 @@ CREATE TABLE public.ai_chat_messages (
     role character varying(12) NOT NULL,
     body text NOT NULL,
     createdat timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ai_chat_messages_role_check CHECK (((role)::text = ANY ((ARRAY['user'::character varying, 'assistant'::character varying])::text[])))
+    CONSTRAINT ai_chat_messages_role_check CHECK (((role)::text = ANY (ARRAY[('user'::character varying)::text, ('assistant'::character varying)::text])))
 );
 
 
@@ -477,7 +477,7 @@ CREATE TABLE public.boost_campaigns (
     createdat timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT boost_campaigns_check CHECK ((ends_on >= starts_on)),
     CONSTRAINT boost_campaigns_daily_rate_check CHECK (((daily_rate >= (1)::numeric) AND (daily_rate <= (4)::numeric))),
-    CONSTRAINT boost_campaigns_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'paused'::character varying, 'cancelled'::character varying, 'ended'::character varying])::text[])))
+    CONSTRAINT boost_campaigns_status_check CHECK (((status)::text = ANY (ARRAY[('active'::character varying)::text, ('paused'::character varying)::text, ('cancelled'::character varying)::text, ('ended'::character varying)::text])))
 );
 
 
@@ -544,7 +544,7 @@ CREATE TABLE public.boost_events (
     campaignid integer NOT NULL,
     kind character varying(12) NOT NULL,
     createdat timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT boost_events_kind_check CHECK (((kind)::text = ANY ((ARRAY['impression'::character varying, 'click'::character varying])::text[])))
+    CONSTRAINT boost_events_kind_check CHECK (((kind)::text = ANY (ARRAY[('impression'::character varying)::text, ('click'::character varying)::text])))
 );
 
 
@@ -748,7 +748,7 @@ CREATE TABLE public.channel_messages (
     handled boolean DEFAULT false NOT NULL,
     createdat timestamp with time zone DEFAULT now() NOT NULL,
     direction character varying(8) DEFAULT 'in'::character varying NOT NULL,
-    CONSTRAINT channel_messages_channel_check CHECK (((channel)::text = ANY ((ARRAY['whatsapp'::character varying, 'messenger'::character varying, 'instagram'::character varying, 'telegram'::character varying])::text[])))
+    CONSTRAINT channel_messages_channel_check CHECK (((channel)::text = ANY (ARRAY[('whatsapp'::character varying)::text, ('messenger'::character varying)::text, ('instagram'::character varying)::text, ('telegram'::character varying)::text])))
 );
 
 
@@ -789,7 +789,7 @@ CREATE TABLE public.checkout_sessions (
     charge_minor bigint,
     shipping_service_id integer,
     affiliate_code character varying(32),
-    CONSTRAINT checkout_sessions_source_check CHECK (((source)::text = ANY ((ARRAY['product'::character varying, 'cart'::character varying])::text[])))
+    CONSTRAINT checkout_sessions_source_check CHECK (((source)::text = ANY (ARRAY[('product'::character varying)::text, ('cart'::character varying)::text])))
 );
 
 
@@ -861,7 +861,7 @@ CREATE TABLE public.consignments (
     createdat timestamp with time zone DEFAULT now() NOT NULL,
     shippedat timestamp with time zone,
     deliveredat timestamp with time zone,
-    CONSTRAINT consignments_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'ready'::character varying, 'shipped'::character varying, 'delivered'::character varying, 'cancelled'::character varying])::text[])))
+    CONSTRAINT consignments_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('ready'::character varying)::text, ('shipped'::character varying)::text, ('delivered'::character varying)::text, ('cancelled'::character varying)::text])))
 );
 
 
@@ -933,7 +933,7 @@ CREATE TABLE public.conversation_messages (
     body text NOT NULL,
     createdat timestamp with time zone DEFAULT now() NOT NULL,
     image character varying(255),
-    CONSTRAINT conversation_messages_sender_check CHECK (((sender)::text = ANY ((ARRAY['customer'::character varying, 'seller'::character varying, 'admin'::character varying])::text[])))
+    CONSTRAINT conversation_messages_sender_check CHECK (((sender)::text = ANY (ARRAY[('customer'::character varying)::text, ('seller'::character varying)::text, ('admin'::character varying)::text])))
 );
 
 
@@ -1021,7 +1021,7 @@ CREATE TABLE public.coupons (
     discountamount numeric(12,2),
     label character varying(40),
     CONSTRAINT coupons_discountamount_check CHECK (((discountamount IS NULL) OR (discountamount >= (0)::numeric))),
-    CONSTRAINT coupons_discounttype_check CHECK (((discounttype)::text = ANY ((ARRAY['percentage'::character varying, 'fixed'::character varying, 'free_shipping'::character varying])::text[])))
+    CONSTRAINT coupons_discounttype_check CHECK (((discounttype)::text = ANY (ARRAY[('percentage'::character varying)::text, ('fixed'::character varying)::text, ('free_shipping'::character varying)::text])))
 );
 
 
@@ -1145,7 +1145,7 @@ CREATE TABLE public.delivery_assignments (
     note character varying(500),
     assigned_at timestamp with time zone DEFAULT now() NOT NULL,
     delivered_at timestamp with time zone,
-    CONSTRAINT delivery_assignments_status_check CHECK (((status)::text = ANY ((ARRAY['assigned'::character varying, 'picked_up'::character varying, 'delivered'::character varying, 'failed'::character varying])::text[])))
+    CONSTRAINT delivery_assignments_status_check CHECK (((status)::text = ANY (ARRAY[('assigned'::character varying)::text, ('picked_up'::character varying)::text, ('delivered'::character varying)::text, ('failed'::character varying)::text])))
 );
 
 
@@ -1258,8 +1258,8 @@ CREATE TABLE public.draft_orders (
     created_by integer,
     createdat timestamp with time zone DEFAULT now() NOT NULL,
     updatedat timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT draft_orders_payment_terms_check CHECK (((payment_terms)::text = ANY ((ARRAY['cod'::character varying, 'invoice'::character varying, 'card_link'::character varying])::text[]))),
-    CONSTRAINT draft_orders_status_check CHECK (((status)::text = ANY ((ARRAY['open'::character varying, 'converted'::character varying, 'cancelled'::character varying])::text[])))
+    CONSTRAINT draft_orders_payment_terms_check CHECK (((payment_terms)::text = ANY (ARRAY[('cod'::character varying)::text, ('invoice'::character varying)::text, ('card_link'::character varying)::text]))),
+    CONSTRAINT draft_orders_status_check CHECK (((status)::text = ANY (ARRAY[('open'::character varying)::text, ('converted'::character varying)::text, ('cancelled'::character varying)::text])))
 );
 
 
@@ -1296,7 +1296,7 @@ CREATE TABLE public.email_campaign_recipients (
     error character varying(500),
     sent_at timestamp with time zone,
     createdat timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT email_campaign_recipients_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'sent'::character varying, 'failed'::character varying, 'skipped'::character varying])::text[])))
+    CONSTRAINT email_campaign_recipients_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('sent'::character varying)::text, ('failed'::character varying)::text, ('skipped'::character varying)::text])))
 );
 
 
@@ -1337,8 +1337,8 @@ CREATE TABLE public.email_campaigns (
     createdat timestamp with time zone DEFAULT now() NOT NULL,
     started_at timestamp with time zone,
     finished_at timestamp with time zone,
-    CONSTRAINT email_campaigns_audience_check CHECK (((audience)::text = ANY ((ARRAY['all'::character varying, 'customers'::character varying, 'subscribers'::character varying, 'promotional'::character varying])::text[]))),
-    CONSTRAINT email_campaigns_status_check CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'sending'::character varying, 'sent'::character varying, 'cancelled'::character varying])::text[])))
+    CONSTRAINT email_campaigns_audience_check CHECK (((audience)::text = ANY (ARRAY[('all'::character varying)::text, ('customers'::character varying)::text, ('subscribers'::character varying)::text, ('promotional'::character varying)::text]))),
+    CONSTRAINT email_campaigns_status_check CHECK (((status)::text = ANY (ARRAY[('draft'::character varying)::text, ('sending'::character varying)::text, ('sent'::character varying)::text, ('cancelled'::character varying)::text])))
 );
 
 
@@ -1377,7 +1377,7 @@ CREATE TABLE public.email_log (
     payload jsonb,
     attempts integer DEFAULT 1 NOT NULL,
     next_retry_at timestamp with time zone,
-    CONSTRAINT email_log_status_check CHECK (((status)::text = ANY ((ARRAY['sent'::character varying, 'failed'::character varying, 'skipped'::character varying])::text[])))
+    CONSTRAINT email_log_status_check CHECK (((status)::text = ANY (ARRAY[('sent'::character varying)::text, ('failed'::character varying)::text, ('skipped'::character varying)::text])))
 );
 
 
@@ -1644,7 +1644,7 @@ CREATE TABLE public.newsletter_subscribers (
     confirm_token character varying(64),
     confirmed_at timestamp with time zone,
     token_expires_at timestamp with time zone,
-    CONSTRAINT newsletter_subscribers_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'confirmed'::character varying])::text[])))
+    CONSTRAINT newsletter_subscribers_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('confirmed'::character varying)::text])))
 );
 
 
@@ -1676,7 +1676,7 @@ CREATE TABLE public.notification_settings (
     event character varying(60) NOT NULL,
     channel character varying(20) NOT NULL,
     enabled boolean DEFAULT true NOT NULL,
-    CONSTRAINT notification_settings_channel_check CHECK (((channel)::text = ANY ((ARRAY['email'::character varying, 'sms'::character varying, 'in_app'::character varying])::text[])))
+    CONSTRAINT notification_settings_channel_check CHECK (((channel)::text = ANY (ARRAY[('email'::character varying)::text, ('sms'::character varying)::text, ('in_app'::character varying)::text])))
 );
 
 
@@ -1729,8 +1729,8 @@ CREATE TABLE public.order_risk (
     decision character varying(20),
     note character varying(500),
     createdat timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT order_risk_decision_check CHECK (((decision)::text = ANY ((ARRAY['approve'::character varying, 'hold'::character varying, 'cancel'::character varying])::text[]))),
-    CONSTRAINT order_risk_level_check CHECK (((level)::text = ANY ((ARRAY['low'::character varying, 'medium'::character varying, 'high'::character varying])::text[]))),
+    CONSTRAINT order_risk_decision_check CHECK (((decision)::text = ANY (ARRAY[('approve'::character varying)::text, ('hold'::character varying)::text, ('cancel'::character varying)::text]))),
+    CONSTRAINT order_risk_level_check CHECK (((level)::text = ANY (ARRAY[('low'::character varying)::text, ('medium'::character varying)::text, ('high'::character varying)::text]))),
     CONSTRAINT order_risk_score_check CHECK (((score >= 0) AND (score <= 100)))
 );
 
@@ -1794,8 +1794,9 @@ CREATE TABLE public.orderitems (
     delivered_at timestamp with time zone,
     cancel_reason character varying(200),
     cost_price numeric(12,2),
+    stock_taken jsonb,
     CONSTRAINT orderitems_cost_price_check CHECK (((cost_price IS NULL) OR (cost_price >= (0)::numeric))),
-    CONSTRAINT orderitems_fulfilment_status_check CHECK (((fulfilment_status)::text = ANY ((ARRAY['Pending'::character varying, 'Shipped'::character varying, 'Delivered'::character varying, 'Cancelled'::character varying])::text[])))
+    CONSTRAINT orderitems_fulfilment_status_check CHECK (((fulfilment_status)::text = ANY (ARRAY[('Pending'::character varying)::text, ('Shipped'::character varying)::text, ('Delivered'::character varying)::text, ('Cancelled'::character varying)::text])))
 );
 
 
@@ -1857,7 +1858,9 @@ CREATE TABLE public.orders (
     tax_region character varying(64),
     held_at timestamp with time zone,
     hold_reason character varying(200),
-    CONSTRAINT orders_status_check CHECK (((orderstatus)::text = ANY ((ARRAY['Pending'::character varying, 'Confirmed'::character varying, 'Processing'::character varying, 'Shipped'::character varying, 'Delivered'::character varying, 'Cancelled'::character varying, 'Failed'::character varying, 'Refunded'::character varying])::text[])))
+    balance_paid_amount numeric(12,2) DEFAULT 0 NOT NULL,
+    balance_refunded_amount numeric(12,2) DEFAULT 0 NOT NULL,
+    CONSTRAINT orders_status_check CHECK (((orderstatus)::text = ANY (ARRAY[('Pending'::character varying)::text, ('Confirmed'::character varying)::text, ('Processing'::character varying)::text, ('Shipped'::character varying)::text, ('Delivered'::character varying)::text, ('Cancelled'::character varying)::text, ('Failed'::character varying)::text, ('Refunded'::character varying)::text])))
 );
 
 
@@ -1929,7 +1932,7 @@ CREATE TABLE public.payment_attempts (
     outcome character varying(12) NOT NULL,
     ip_hash character varying(64),
     createdat timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT payment_attempts_outcome_check CHECK (((outcome)::text = ANY ((ARRAY['succeeded'::character varying, 'failed'::character varying])::text[])))
+    CONSTRAINT payment_attempts_outcome_check CHECK (((outcome)::text = ANY (ARRAY[('succeeded'::character varying)::text, ('failed'::character varying)::text])))
 );
 
 
@@ -2046,7 +2049,7 @@ CREATE TABLE public.pos_sales (
     total numeric(12,2) NOT NULL,
     note character varying(500),
     createdat timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT pos_sales_payment_method_check CHECK (((payment_method)::text = ANY ((ARRAY['cash'::character varying, 'card'::character varying, 'transfer'::character varying])::text[])))
+    CONSTRAINT pos_sales_payment_method_check CHECK (((payment_method)::text = ANY (ARRAY[('cash'::character varying)::text, ('card'::character varying)::text, ('transfer'::character varying)::text])))
 );
 
 
@@ -2294,7 +2297,7 @@ CREATE TABLE public.products (
     CONSTRAINT products_preorder_deposit_percent_check CHECK (((preorder_deposit_percent IS NULL) OR ((preorder_deposit_percent >= 0) AND (preorder_deposit_percent <= 100)))),
     CONSTRAINT products_return_window_days_check CHECK (((return_window_days IS NULL) OR ((return_window_days >= 0) AND (return_window_days <= 365)))),
     CONSTRAINT products_stock_nonneg CHECK ((stock >= 0)),
-    CONSTRAINT products_tax_class_check CHECK (((tax_class)::text = ANY ((ARRAY['standard'::character varying, 'reduced'::character varying, 'zero'::character varying, 'exempt'::character varying])::text[]))),
+    CONSTRAINT products_tax_class_check CHECK (((tax_class)::text = ANY (ARRAY[('standard'::character varying)::text, ('reduced'::character varying)::text, ('zero'::character varying)::text, ('exempt'::character varying)::text]))),
     CONSTRAINT products_weight_grams_check CHECK (((weight_grams IS NULL) OR ((weight_grams >= 0) AND (weight_grams <= 1000000)))),
     CONSTRAINT products_width_mm_check CHECK (((width_mm IS NULL) OR ((width_mm >= 0) AND (width_mm <= 100000))))
 );
@@ -2373,7 +2376,7 @@ CREATE TABLE public.quotes (
     updatedat timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT quotes_offered_price_check CHECK (((offered_price IS NULL) OR (offered_price >= (0)::numeric))),
     CONSTRAINT quotes_quantity_check CHECK (((quantity > 0) AND (quantity <= 99))),
-    CONSTRAINT quotes_status_check CHECK (((status)::text = ANY ((ARRAY['requested'::character varying, 'offer_sent'::character varying, 'accepted'::character varying, 'declined'::character varying, 'closed'::character varying])::text[])))
+    CONSTRAINT quotes_status_check CHECK (((status)::text = ANY (ARRAY[('requested'::character varying)::text, ('offer_sent'::character varying)::text, ('accepted'::character varying)::text, ('declined'::character varying)::text, ('closed'::character varying)::text])))
 );
 
 
@@ -2445,7 +2448,7 @@ CREATE TABLE public.referrals (
     status character varying(20) DEFAULT 'pending'::character varying NOT NULL,
     createdat timestamp with time zone DEFAULT now() NOT NULL,
     qualified_at timestamp with time zone,
-    CONSTRAINT referrals_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'rewarded'::character varying, 'cancelled'::character varying])::text[])))
+    CONSTRAINT referrals_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('rewarded'::character varying)::text, ('cancelled'::character varying)::text])))
 );
 
 
@@ -2482,7 +2485,7 @@ CREATE TABLE public.return_requests (
     admin_note text,
     createdat timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updatedat timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    CONSTRAINT return_requests_status_check CHECK (((status)::text = ANY ((ARRAY['Requested'::character varying, 'Approved'::character varying, 'Rejected'::character varying, 'Received'::character varying, 'Refunded'::character varying])::text[])))
+    CONSTRAINT return_requests_status_check CHECK (((status)::text = ANY (ARRAY[('Requested'::character varying)::text, ('Approved'::character varying)::text, ('Rejected'::character varying)::text, ('Received'::character varying)::text, ('Refunded'::character varying)::text])))
 );
 
 
@@ -2516,7 +2519,7 @@ CREATE TABLE public.return_seller_notes (
     decision character varying(10) NOT NULL,
     note text,
     createdat timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT return_seller_notes_decision_check CHECK (((decision)::text = ANY ((ARRAY['Agree'::character varying, 'Disagree'::character varying])::text[])))
+    CONSTRAINT return_seller_notes_decision_check CHECK (((decision)::text = ANY (ARRAY[('Agree'::character varying)::text, ('Disagree'::character varying)::text])))
 );
 
 
@@ -2574,7 +2577,7 @@ CREATE TABLE public.riders (
     decision_note character varying(500),
     applied_at timestamp with time zone DEFAULT now() NOT NULL,
     decided_at timestamp with time zone,
-    CONSTRAINT riders_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying, 'rejected'::character varying, 'suspended'::character varying])::text[])))
+    CONSTRAINT riders_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('approved'::character varying)::text, ('rejected'::character varying)::text, ('suspended'::character varying)::text])))
 );
 
 
@@ -2689,7 +2692,7 @@ CREATE TABLE public.seller_access_requests (
     decided_by integer,
     decided_at timestamp with time zone,
     createdat timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT seller_access_requests_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying, 'rejected'::character varying])::text[])))
+    CONSTRAINT seller_access_requests_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('approved'::character varying)::text, ('rejected'::character varying)::text])))
 );
 
 
@@ -2859,7 +2862,7 @@ CREATE TABLE public.seller_subscriptions (
     stripe_subscription_id character varying(255),
     stripe_customer_id character varying(255),
     cancel_at_period_end boolean DEFAULT false NOT NULL,
-    CONSTRAINT seller_subscriptions_status_check CHECK (((status)::text = ANY ((ARRAY['trial'::character varying, 'active'::character varying, 'past_due'::character varying, 'cancelled'::character varying])::text[])))
+    CONSTRAINT seller_subscriptions_status_check CHECK (((status)::text = ANY (ARRAY[('trial'::character varying)::text, ('active'::character varying)::text, ('past_due'::character varying)::text, ('cancelled'::character varying)::text])))
 );
 
 
@@ -2906,7 +2909,7 @@ CREATE TABLE public.sellers (
     CONSTRAINT sellers_commission_percent_check CHECK (((commission_percent IS NULL) OR ((commission_percent >= (0)::numeric) AND (commission_percent <= (100)::numeric)))),
     CONSTRAINT sellers_free_shipping_over_check CHECK (((free_shipping_over IS NULL) OR (free_shipping_over >= (0)::numeric))),
     CONSTRAINT sellers_shipping_rate_check CHECK (((shipping_rate IS NULL) OR (shipping_rate >= (0)::numeric))),
-    CONSTRAINT sellers_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying, 'rejected'::character varying, 'suspended'::character varying, 'closed'::character varying])::text[])))
+    CONSTRAINT sellers_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('approved'::character varying)::text, ('rejected'::character varying)::text, ('suspended'::character varying)::text, ('closed'::character varying)::text])))
 );
 
 
@@ -2967,7 +2970,7 @@ CREATE TABLE public.settlement_runs (
     createdat timestamp with time zone DEFAULT now() NOT NULL,
     paidat timestamp with time zone,
     CONSTRAINT settlement_runs_check CHECK ((period_end >= period_start)),
-    CONSTRAINT settlement_runs_status_check CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'paid'::character varying, 'cancelled'::character varying])::text[]))),
+    CONSTRAINT settlement_runs_status_check CHECK (((status)::text = ANY (ARRAY[('draft'::character varying)::text, ('paid'::character varying)::text, ('cancelled'::character varying)::text]))),
     CONSTRAINT settlement_runs_total_check CHECK ((total >= (0)::numeric))
 );
 
@@ -3171,7 +3174,7 @@ CREATE TABLE public.stock_transfers (
     createdat timestamp with time zone DEFAULT now() NOT NULL,
     completedat timestamp with time zone,
     CONSTRAINT stock_transfers_check CHECK ((from_location <> to_location)),
-    CONSTRAINT stock_transfers_status_check CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'ready'::character varying, 'in_transit'::character varying, 'completed'::character varying, 'cancelled'::character varying])::text[])))
+    CONSTRAINT stock_transfers_status_check CHECK (((status)::text = ANY (ARRAY[('draft'::character varying)::text, ('ready'::character varying)::text, ('in_transit'::character varying)::text, ('completed'::character varying)::text, ('cancelled'::character varying)::text])))
 );
 
 
@@ -3222,7 +3225,7 @@ CREATE TABLE public.tax_rates (
     createdat timestamp with time zone DEFAULT now() NOT NULL,
     updatedat timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT tax_rates_rate_percent_check CHECK (((rate_percent >= (0)::numeric) AND (rate_percent <= (100)::numeric))),
-    CONSTRAINT tax_rates_tax_class_check CHECK (((tax_class)::text = ANY ((ARRAY['standard'::character varying, 'reduced'::character varying, 'zero'::character varying, 'exempt'::character varying])::text[])))
+    CONSTRAINT tax_rates_tax_class_check CHECK (((tax_class)::text = ANY (ARRAY[('standard'::character varying)::text, ('reduced'::character varying)::text, ('zero'::character varying)::text, ('exempt'::character varying)::text])))
 );
 
 
@@ -3316,7 +3319,8 @@ CREATE TABLE public.users (
     stripe_customer_id character varying(64),
     referral_code character varying(16),
     tax_exempt boolean DEFAULT false NOT NULL,
-    tax_id character varying(40)
+    tax_id character varying(40),
+    is_demo boolean DEFAULT false NOT NULL
 );
 
 
@@ -3350,7 +3354,7 @@ CREATE TABLE public.variant_presets (
     name character varying(50) NOT NULL,
     value character varying(100),
     createdat timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT variant_presets_kind_check CHECK (((kind)::text = ANY ((ARRAY['color'::character varying, 'size'::character varying])::text[])))
+    CONSTRAINT variant_presets_kind_check CHECK (((kind)::text = ANY (ARRAY[('color'::character varying)::text, ('size'::character varying)::text])))
 );
 
 
@@ -3432,7 +3436,7 @@ CREATE TABLE public.webhook_deliveries (
     next_retry_at timestamp with time zone DEFAULT now() NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     delivered_at timestamp with time zone,
-    CONSTRAINT webhook_deliveries_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'delivered'::character varying, 'failed'::character varying, 'abandoned'::character varying])::text[])))
+    CONSTRAINT webhook_deliveries_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('delivered'::character varying)::text, ('failed'::character varying)::text, ('abandoned'::character varying)::text])))
 );
 
 
@@ -3467,7 +3471,8 @@ CREATE TABLE public.webhook_endpoints (
     secret_hash character varying(64) NOT NULL,
     secret_hint character varying(12) NOT NULL,
     active boolean DEFAULT true NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    secret character varying(200)
 );
 
 
@@ -4590,14 +4595,14 @@ INSERT INTO public.loyalty_settings (id, spend_per_point, point_value, min_redee
 -- Data for Name: orderitems; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.orderitems (orderitemid, orderid, productid, quantity, shippingid, paymentid, colorid, sizeid, unit_price, seller_id, commission_percent, seller_earning, fulfilment_status, tracking_number, carrier, shipped_at, delivered_at, cancel_reason, cost_price) VALUES (95758094, 16176577, 20000020, 1, 42228873, 86243815, 20000020, 20000020, NULL, NULL, NULL, 0.00, 'Pending', NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO public.orderitems (orderitemid, orderid, productid, quantity, shippingid, paymentid, colorid, sizeid, unit_price, seller_id, commission_percent, seller_earning, fulfilment_status, tracking_number, carrier, shipped_at, delivered_at, cancel_reason, cost_price, stock_taken) VALUES (95758094, 16176577, 20000020, 1, 42228873, 86243815, 20000020, 20000020, NULL, NULL, NULL, 0.00, 'Pending', NULL, NULL, NULL, NULL, NULL, NULL, NULL);
 
 
 --
 -- Data for Name: orders; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.orders (orderid, userid, totalamount, orderstatus, createdat, updatedat, order_code, subtotal, discount_amount, tax_amount, coupon_code, cancelled_at, delivered_at, contact_email, gift_card_id, gift_card_amount, gift_restored, is_preorder, preorder_release_date, balance_due, balance_paid_at, balance_requested_at, balance_payment_intent, affiliate_id, affiliate_code, credit_amount, points_used, points_discount, points_earned, tax_breakdown, tax_country, tax_region, held_at, hold_reason) VALUES (16176577, 666574596, 30.00, 'Confirmed', '2024-07-17 16:48:18.792033', '2024-07-17 16:48:18.792033', 'IN', NULL, 0.00, 0.00, NULL, NULL, NULL, NULL, NULL, 0.00, false, false, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, 0.00, 0, 0.00, 0, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO public.orders (orderid, userid, totalamount, orderstatus, createdat, updatedat, order_code, subtotal, discount_amount, tax_amount, coupon_code, cancelled_at, delivered_at, contact_email, gift_card_id, gift_card_amount, gift_restored, is_preorder, preorder_release_date, balance_due, balance_paid_at, balance_requested_at, balance_payment_intent, affiliate_id, affiliate_code, credit_amount, points_used, points_discount, points_earned, tax_breakdown, tax_country, tax_region, held_at, hold_reason, balance_paid_amount, balance_refunded_amount) VALUES (16176577, 666574596, 30.00, 'Confirmed', '2024-07-17 16:48:18.792033', '2024-07-17 16:48:18.792033', 'IN', NULL, 0.00, 0.00, NULL, NULL, NULL, NULL, NULL, 0.00, false, false, NULL, 0.00, NULL, NULL, NULL, NULL, NULL, 0.00, 0, 0.00, 0, NULL, NULL, NULL, NULL, NULL, 0.00, 0.00);
 
 
 --
@@ -5036,6 +5041,8 @@ INSERT INTO public.schema_migrations (name, applied_at) VALUES ('066_api_keys_an
 INSERT INTO public.schema_migrations (name, applied_at) VALUES ('067_cart_reminder_sequence.sql', '2026-11-16 04:01:19.592122');
 INSERT INTO public.schema_migrations (name, applied_at) VALUES ('068_order_risk.sql', '2026-11-16 04:01:19.593848');
 INSERT INTO public.schema_migrations (name, applied_at) VALUES ('069_redirects.sql', '2026-11-16 04:01:19.597764');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('070_audit_fixes.sql', '2026-12-30 19:51:16.604932');
+INSERT INTO public.schema_migrations (name, applied_at) VALUES ('071_demo_account.sql', '2026-12-30 19:51:16.612667');
 
 
 --
@@ -5183,7 +5190,7 @@ INSERT INTO public.usercoupons (usercouponid, userid, couponid, usedat, createda
 -- Data for Name: users; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.users (userid, username, email, password, mobile_number, dob, creation_ip, role, createdat, updatedat, update_ip, otp, promotional, token_version, otp_attempts, email_verified_at, email_verify_hash, email_verify_expires, deleted_at, is_guest, guest_contact_email, signup_unconfirmed, disabled_at, totp_secret, totp_pending, totp_enabled_at, totp_last_step, totp_recovery, stripe_customer_id, referral_code, tax_exempt, tax_id) VALUES (666574596, 'Demo Account', 'demo@demo.com', '$2b$10$fWjFMIahgNNVoTX3hzAplOKtQw3.rt3H1v1awmuSDGf1QPr30qrbu', '5345244353', '2024-07-16', '::1', 'customer', '2024-06-19 14:12:00.773511', '2026-11-16 04:01:19.434672', '::1', NULL, true, 0, 0, '2024-06-19 14:12:00.773511', NULL, NULL, NULL, false, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, NULL);
+INSERT INTO public.users (userid, username, email, password, mobile_number, dob, creation_ip, role, createdat, updatedat, update_ip, otp, promotional, token_version, otp_attempts, email_verified_at, email_verify_hash, email_verify_expires, deleted_at, is_guest, guest_contact_email, signup_unconfirmed, disabled_at, totp_secret, totp_pending, totp_enabled_at, totp_last_step, totp_recovery, stripe_customer_id, referral_code, tax_exempt, tax_id, is_demo) VALUES (666574596, 'Demo Account', 'demo@demo.com', '$2b$10$fWjFMIahgNNVoTX3hzAplOKtQw3.rt3H1v1awmuSDGf1QPr30qrbu', '5345244353', '2024-07-16', '::1', 'customer', '2024-06-19 14:12:00.773511', '2026-11-16 04:01:19.434672', '::1', NULL, true, 0, 0, '2024-06-19 14:12:00.773511', NULL, NULL, NULL, false, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, NULL, false);
 
 
 --
@@ -7343,7 +7350,7 @@ CREATE INDEX referrals_referrer_idx ON public.referrals USING btree (referrer_us
 -- Name: return_requests_open_uniq; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX return_requests_open_uniq ON public.return_requests USING btree (orderid) WHERE ((status)::text = ANY ((ARRAY['Requested'::character varying, 'Approved'::character varying, 'Received'::character varying])::text[]));
+CREATE UNIQUE INDEX return_requests_open_uniq ON public.return_requests USING btree (orderid) WHERE ((status)::text = ANY (ARRAY[('Requested'::character varying)::text, ('Approved'::character varying)::text, ('Received'::character varying)::text]));
 
 
 --
@@ -8533,5 +8540,5 @@ ALTER TABLE ONLY public.wishlistitems
 -- PostgreSQL database dump complete
 --
 
-\unrestrict bfffU2BwRejgcTcWd1BkayhAyg8gyEh6HfhOPnkkADQZzUcwgJsb5mJJmne8HUv
+\unrestrict P4XSHc2KGXk47Rdj7M4Hyyfoz1DwcQiicIR0f0AsPViEY480BrhbOTa8eJg2Ujh
 
