@@ -38,10 +38,13 @@ export const detectImage = (b: Buffer): 'jpg' | 'png' | 'gif' | 'webp' | null =>
   return null;
 };
 
-/** What an image link may be: a file uploaded here, or a full http(s) link to one hosted elsewhere. */
+/** A picture shipped with the storefront (Client/public/assets); the seed data points at these. No ".." segments. */
+const BUNDLED_IMAGE_REF = /^\/assets\/(?:[\w-]+\/)*[\w-]+\.(?:jpe?g|png|webp|gif)$/i;
+
+/** What an image link may be: a file uploaded here, one shipped with the storefront, or a full http(s) link. */
 export const isImageRef = (v: unknown): boolean => {
   if (typeof v !== 'string' || v.length > 255) return false;
-  if (UPLOAD_IMAGE_REF.test(v)) return true;
+  if (UPLOAD_IMAGE_REF.test(v) || BUNDLED_IMAGE_REF.test(v)) return true;
   try { const u = new URL(v); return u.protocol === 'http:' || u.protocol === 'https:'; } catch { return false; }
 };
 export const IMAGE_REF_MESSAGE = 'Upload an image, or use a full http(s) link';

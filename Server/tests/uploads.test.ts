@@ -5,6 +5,7 @@ import path from 'path';
 import request from 'supertest';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { api, app, db, makeUser, resetData } from './helpers';
+import { isImageRef } from '../lib/uploads';
 
 process.env.UPLOAD_DIR = mkdtempSync(path.join(os.tmpdir(), 'uploads-test-'));
 beforeEach(resetData);
@@ -244,5 +245,12 @@ describe('pictures in messages', () => {
     expect((await api.post('/api/messages', { ...msg, body: '' }, buyer.token)).status).toBe(400);
     expect((await upload('/api/messages/upload', PNG, 'image/png')).status).toBe(401);
     expect((await upload('/api/messages/upload', Buffer.from('not a picture'), 'image/png', buyer.token)).status).toBeGreaterThanOrEqual(400);
+  });
+});
+
+describe('pictures shipped with the storefront', () => {
+  it('are accepted as image links, but other local paths are not', () => {
+    expect(isImageRef('/assets/images/products/clothes-1.jpg')).toBe(true);
+    for (const bad of ['/assets/../secret.jpg', '/assets/icon.svg', '/etc/passwd', '//evil.test/a.jpg', 'javascript:alert(1)']) expect(isImageRef(bad)).toBe(false);
   });
 });
