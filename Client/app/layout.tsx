@@ -3,6 +3,7 @@ import { cookies, headers } from "next/headers";
 import { Poppins } from "next/font/google";
 import "./globals.css";
 import { STORE_NAME } from "@/Helpers/store";
+import { Analytics } from '@vercel/analytics/next';
 import CookieConsent from '@/components/CookieConsent';
 import ThemeToggle from '@/components/ThemeToggle';
 import RefCapture from '@/components/RefCapture';
@@ -53,7 +54,7 @@ export default async function RootLayout({
       <body className={poppins.className}>
         {/* First focusable element on the page: lets a keyboard user jump past the navigation. */}
         <a href="#main-content" className="skip-link">Skip to content</a>
-        <RefCapture /><AnalyticsTracker /><AnalyticsScripts nonce={nonce} /><MaintenanceGate>{children}</MaintenanceGate><AiChatWidget /><CookieConsent /><ThemeToggle />{demo && <DemoBanner />}</body>
+        <RefCapture /><AnalyticsTracker /><AnalyticsScripts nonce={nonce} /><MaintenanceGate>{children}</MaintenanceGate><AiChatWidget /><CookieConsent /><ThemeToggle />{demo && <DemoBanner />}<Analytics /></body>
     </html>
   );
 }
